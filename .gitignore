@@ -18,3 +18,6 @@
 /qa/
 /eyeball/
 __pycache__/
+/_donor/
+/qa_*/
+/*.cycstate

@@ -6,3 +6,35 @@
 name = "Mega Man 2"
 output_prefix = "mega-man-2"
 console = "nes"
+
+# BEGIN mm4 backports hook sites (tools/bp_hook_sites.py)
+[[mod_function_hook]]
+id = "mm2.bp.dispatch"   # _run_megaman: status dispatch (LDX zmegaman_status)
+addr = 0x84F9
+length = 8
+crc32 = 0xBB76BAB3
+
+[[mod_function_hook]]
+id = "mm2.bp.after-run"   # main loop: after JSR _run_megaman (JSR _run_weapons_trajectory)
+addr = 0x823C
+length = 8
+crc32 = 0x5D90E3D0
+
+[[mod_function_hook]]
+id = "mm2.bp.object-begin"   # _object_common: an object is about to be drawn ($2B = its slot)
+addr = 0xCE69
+length = 8
+crc32 = 0x4C42837D
+
+[[mod_function_hook]]
+id = "mm2.bp.sprites-done"   # _draw_sprites_done: OAM is built ($06 = next free index)
+addr = 0xCCE5
+length = 8
+crc32 = 0x5C52E378
+
+[[mod_function_hook]]
+id = "mm2.bp.contact"   # _object_hit: CMP weapon_collision_ycoord,Y with A = |Mega Man y - enemy y|
+addr = 0xE58A
+length = 8
+crc32 = 0x9B751A26
+# END mm4 backports hook sites

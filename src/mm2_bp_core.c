@@ -1,0 +1,285 @@
+/*
+ * mm2_bp_core.c - the backports' configuration, host callbacks and records.
+ *
+ * Two independent features (slide, charge) share this glue: activation
+ * plugins (mods/backports_plugin.c) call mm2_bp_set_feature(); the host
+ * callbacks (power_on, frame_begin, frame_end, audio_mix, options, TCP) are
+ * exposed as one CycHostExtras fragment, which mm2_host.c merges with the
+ * other mods' fragments into the game's single cyc_host_extras().
+ */
+#include "mm2_bp.h"
+
+#include "cyc_host_extras.h"
+#include "mod_runtime.h"
+#include "mod_function_hooks.h"
+#include "mod_savestate.h"
+#ifdef CYC_WITH_SDL
+#include "cyc_tcp.h"
+#endif
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+const uint8_t *mm2_bp_ram;
+Mm2BpConfig g_bp;
+int g_bp_log;
+
+static uint64_t s_frame;
+static uint64_t s_hits[8];
+static FILE *s_log;
+static long s_chr_dump_frame = -1;
+static const char *s_chr_dump_path;
+
+uint64_t mm2_bp_frame(void) { return s_frame; }
+
+void mm2_bp_logf(const char *fmt, ...) {
+    if (!s_log) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(s_log, fmt, ap);
+    va_end(ap);
+}
+
+bool mm2_bp_chr_upload(uint16_t ppu_addr, const uint8_t *tile16) {
+    for (int i = 0; i < 16; i++)
+        if (!cyc_mod_chr_poke((uint16_t)(ppu_addr + i), tile16[i])) return false;
+    return true;
+}
+
+/* ---- features ---- */
+
+void mm2_bp_set_feature(int which, int enabled) {
+    if (which == 0) mm2_slide_configure(enabled);
+    else mm2_charge_configure(enabled);
+    mm2_bp_refresh_hooks();
+}
+
+void mm2_bp_reset_features(void) {
+    mm2_slide_configure(0);
+    mm2_charge_configure(0);
+    memset(&g_bp, 0, sizeof g_bp);
+    mm2_bp_refresh_hooks();
+}
+
+/* ---- the mods' savestate record ---- */
+
+static int record_get(uint8_t *buf, int cap) {
+    int n = 0;
+    if (cap < 8) return -1;
+    memcpy(buf, "BP01", 4);
+    buf[4] = (uint8_t)g_bp.slide;
+    buf[5] = (uint8_t)g_bp.charge;
+    buf[6] = buf[7] = 0;
+    n = 8;
+    int a = mm2_slide_state_get(buf + n + 2, cap - n - 2);
+    if (a < 0) return -1;
+    buf[n] = (uint8_t)a;
+    buf[n + 1] = (uint8_t)(a >> 8);
+    n += 2 + a;
+    if (cap - n < 2) return -1;
+    int b = mm2_charge_state_get(buf + n + 2, cap - n - 2);
+    if (b < 0) return -1;
+    buf[n] = (uint8_t)b;
+    buf[n + 1] = (uint8_t)(b >> 8);
+    return n + 2 + b;
+}
+
+static int record_valid(const uint8_t *buf, int len) {
+    if (!buf || len == 0) return 1;                  /* a state from before the mods: nothing to restore */
+    if (len < 12 || memcmp(buf, "BP01", 4)) return 0;
+    /* a state saved with a feature on needs it on now: its hooks drive guest state */
+    if (buf[4] != (uint8_t)g_bp.slide || buf[5] != (uint8_t)g_bp.charge) return 0;
+    return 1;
+}
+
+static int record_set(const uint8_t *buf, int len) {
+    if (!record_valid(buf, len)) return 0;
+    if (len == 0) { mm2_slide_reset(); mm2_charge_reset(); return 1; }
+    int n = 8;
+    int a = buf[n] | buf[n + 1] << 8;
+    if (n + 2 + a + 2 > len) return 0;
+    if (!mm2_slide_state_set(buf + n + 2, a)) return 0;
+    n += 2 + a;
+    int b = buf[n] | buf[n + 1] << 8;
+    if (n + 2 + b > len) return 0;
+    return mm2_charge_state_set(buf + n + 2, b);
+}
+
+/* ---- host callbacks ---- */
+
+static void x_power_on(void *ctx) {
+    (void)ctx;
+    mm2_bp_ram = cyc_cpu_ram();
+    s_frame = 0;
+    mm2_slide_reset();
+    mm2_charge_reset();
+    mm2_audio_reset();
+}
+
+static void log_state(void);
+
+static void x_frame_end(void *ctx) {
+    (void)ctx;
+    s_frame++;
+    if (g_bp.slide) mm2_slide_frame_end();
+    if (g_bp.charge) mm2_charge_frame_end();
+    if (s_log) log_state();
+    if (s_chr_dump_path && (long)s_frame == s_chr_dump_frame) {
+        size_t n = 0;
+        const uint8_t *chr = cyc_chr_ram(&n);
+        FILE *f = chr ? fopen(s_chr_dump_path, "wb") : NULL;
+        if (f) { fwrite(chr, 1, n, f); fclose(f); }
+    }
+}
+
+static void x_audio_mix(void *ctx, int16_t *samples, size_t count) {
+    (void)ctx;
+    if (g_bp.slide || g_bp.charge) mm2_audio_mix(samples, count);
+}
+
+static void x_state_loaded(void *ctx) {
+    (void)ctx;
+    mm2_audio_reset();
+}
+
+static const CycHostOption OPTIONS[] = {
+    { "--mm2bp-log", true, "FILE: one JSON line per frame (the backports' state; probes)" },
+    { "--mm2bp-chr-dump", true, "FRAME:FILE: write CHR RAM after that frame (probes)" },
+    { "--slide", true, "on | off: the MM4 slide backport (overrides Mods; needs --mm4-rom)" },
+    { "--charge", true, "on | off: the MM4 charged buster backport (overrides Mods; needs --mm4-rom)" },
+    { "--mm4-rom", true, "FILE: the Mega Man 4 (USA) image the backports read" },
+};
+
+static bool x_option(void *ctx, const char *name, const char *value) {
+    (void)ctx;
+    if (!strcmp(name, "--mm2bp-log")) {
+        s_log = fopen(value, "w");
+        return s_log != NULL;
+    }
+    if (!strcmp(name, "--mm2bp-chr-dump")) {
+        char *colon = strchr((char *)value, ':');
+        if (!colon) return false;
+        s_chr_dump_frame = atol(value);
+        s_chr_dump_path = colon + 1;
+        return s_chr_dump_frame > 0;
+    }
+    if (!strcmp(name, "--mm4-rom")) {
+        char why[160];
+        if (!mm4_donor_load(value, why, sizeof why)) { fprintf(stderr, "--mm4-rom: %s\n", why); return false; }
+        return true;
+    }
+    if (!strcmp(name, "--slide") || !strcmp(name, "--charge")) {
+        int on;
+        if (!strcmp(value, "on")) on = 1;
+        else if (!strcmp(value, "off")) on = 0;
+        else return false;
+        if (on && !g_mm4.prg) { fprintf(stderr, "%s on needs --mm4-rom FILE first\n", name); return false; }
+        mm2_bp_set_feature(!strcmp(name, "--slide") ? 0 : 1, on);
+        return true;
+    }
+    return false;
+}
+
+static void log_state(void) {
+    char buf[1024];
+    int n = snprintf(buf, sizeof buf, "{\"frame\":%llu,\"status\":%u,\"x\":%u,\"y\":%u,\"flag\":%u,", (unsigned long long)s_frame,
+                     RAM(Z_status), RAM(A_obj_x), RAM(A_obj_y), RAM(A_obj_flag));
+    n += mm2_slide_json(buf + n, (int)sizeof buf - n);
+    buf[n++] = ',';
+    n += mm2_charge_json(buf + n, (int)sizeof buf - n);
+    fprintf(s_log, "%.*s}\n", n, buf);
+}
+
+#ifdef CYC_WITH_SDL
+static void tcp_state(int id, const char *line) {
+    (void)line;
+    char f[1024];
+    int n = snprintf(f, sizeof f, "\"slide_on\":%d,\"charge_on\":%d,", g_bp.slide, g_bp.charge);
+    n += mm2_slide_json(f + n, (int)sizeof f - n);
+    f[n++] = ',';
+    n += mm2_charge_json(f + n, (int)sizeof f - n);
+    f[n] = 0;
+    cyc_tcp_ok(id, f);
+}
+
+static void x_tcp_setup(void *ctx) {
+    (void)ctx;
+    cyc_tcp_register("mm2_bp_state", "MM4 backports: slide and charge state", tcp_state);
+}
+#endif
+
+static const CycHostExtras EXTRAS = {
+    .ctx = NULL,
+    .power_on = x_power_on,
+    .frame_end = x_frame_end,
+    .options = OPTIONS,
+    .option_count = sizeof OPTIONS / sizeof OPTIONS[0],
+    .option = x_option,
+    .audio_mix = x_audio_mix,
+    .state_loaded = x_state_loaded,
+#ifdef CYC_WITH_SDL
+    .tcp_setup = x_tcp_setup,
+#endif
+};
+
+const CycHostExtras *mm2_bp_extras(void) { return &EXTRAS; }
+
+/* ---- hook sites ----
+ * One plugin id per site (game.toml [[mod_function_hook]]); a site is enabled while a feature that
+ * uses it is on.  Callbacks return nonzero when they handled the routine (see cyc_hooks.h). */
+enum { USE_SLIDE = 1, USE_CHARGE = 2 };
+typedef struct { const char *id; uint16_t addr; int (*cb)(uint16_t); int use; } Site;
+
+static int h_dispatch(uint16_t a) {
+    (void)a;
+    s_hits[0]++;
+    if (g_bp.charge) mm2_charge_dispatch();        /* reads the pad before the slide steers it */
+    if (g_bp.slide) mm2_slide_dispatch();
+    return 0;
+}
+static int h_after_run(uint16_t a) {
+    (void)a;
+    s_hits[1]++;
+    if (g_bp.slide) mm2_slide_after_run();
+    if (g_bp.charge) mm2_charge_after_run();
+    return 0;
+}
+static int h_object_begin(uint16_t a) {
+    (void)a;
+    s_hits[2]++;
+    if (g_bp.slide && mm2_slide_object_begin()) return 1;
+    if (g_bp.charge && mm2_charge_object_begin()) return 1;
+    return 0;
+}
+static int h_sprites_done(uint16_t a) {
+    (void)a;
+    s_hits[3]++;
+    if (g_bp.slide) mm2_slide_sprites_done();
+    if (g_bp.charge) mm2_charge_sprites_done();
+    return 0;
+}
+static int h_contact(uint16_t a) { (void)a; s_hits[4]++; return g_bp.slide ? mm2_slide_contact() : 0; }
+
+static const Site SITES[] = {
+    { "mm2.bp.dispatch",     0x84F9, h_dispatch,     USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.after-run",    0x823C, h_after_run,    USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.object-begin", 0xCE69, h_object_begin, USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.sprites-done", 0xCCE5, h_sprites_done, USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.contact",      0xE58A, h_contact,      USE_SLIDE },
+};
+
+void mm2_bp_refresh_hooks(void) {
+    int on = (g_bp.slide ? USE_SLIDE : 0) | (g_bp.charge ? USE_CHARGE : 0);
+    for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
+        nes_mod_set_function_hook_enabled(SITES[i].id, (SITES[i].use & on) != 0);
+}
+
+void mm2_bp_register(void) {
+    for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
+        nes_mod_register_function_entry_plugin(SITES[i].id, SITES[i].addr, SITES[i].cb);
+    mm2_charge_register();
+    nes_mod_register_savestate_hook("mm2.backports", record_get, record_set);
+    nes_mod_register_savestate_validator("mm2.backports", record_valid);
+}

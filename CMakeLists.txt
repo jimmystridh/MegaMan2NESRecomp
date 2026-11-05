@@ -32,6 +32,16 @@ if(NOT EXISTS "${NESRECOMP_ROOT}/runner/cyc/project.cmake")
     message(FATAL_ERROR "Mega Man 2 requires the cycle engine; set NESRECOMP_ROOT to a current NESRecomp checkout")
 endif()
 
+# Host-side sources of the mods (each mod's own files; merged by src/mm2_host.c).
+set(MM2_HOST_EXTRAS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_host.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_core.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_donor.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_slide.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_charge.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_audio.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/backports_plugin.c")
+
 message(STATUS "Mega Man 2: ${megaman2_variant} payload, ${megaman2_region} timing")
 include("${NESRECOMP_ROOT}/runner/cyc/project.cmake")
 nesrecomp_add_cycle_game(MegaMan2Recomp
@@ -41,4 +51,14 @@ nesrecomp_add_cycle_game(MegaMan2Recomp
     SEED_FILE "${NESRECOMP_CYCLE_SEEDS}"
     GAME_ID "mega-man-2-${megaman2_variant}"
     PLAYERS 1
-    REGION "${megaman2_region}")
+    REGION "${megaman2_region}"
+    MODS GAME_ID "mega-man-2-${megaman2_variant}"
+    HOST_EXTRAS ${MM2_HOST_EXTRAS})
+target_include_directories(MegaMan2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+# The preloaded mod catalog beside the executable (packages only: the player's
+# selection, state.toml, is written there by the launcher).
+add_custom_command(TARGET MegaMan2Recomp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded" "$<TARGET_FILE_DIR:MegaMan2Recomp>/mods"
+    COMMENT "Staging the preloaded mod packages")

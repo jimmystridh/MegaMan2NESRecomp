@@ -1,0 +1,57 @@
+format_version = 1
+id = "mega-man-2-usa.backport.mm4"
+version = "1.0.0"
+name = "Mega Man 4 Backports (Experimental)"
+author = "NESRecomp"
+description = "Mega Man 4's slide and charged Mega Buster in Mega Man 2. Needs your own Mega Man 4 (USA) ROM; nothing from it is included here. Stock play is unchanged while the features are off."
+license = "MIT"
+resolver = "declarative"
+save_compatibility = "stock"
+
+[[target]]
+game_id = "mega-man-2-usa"
+rom_crc32 = "0fcfc04d"
+
+[[feature]]
+id = "slide"
+name = "Slide (from Mega Man 4)"
+description = "Press Down + A on the ground to slide, with Mega Man 4's speed, length, low hitbox and dust. You stay low under a ceiling until it clears."
+group = "Gameplay"
+default_enabled = false
+experimental = true
+
+[[plugin]]
+feature = "slide"
+id = "mega-man-2-usa.backport.slide"
+
+[[external_rom]]
+feature = "slide"
+id = "mm4-usa"
+label = "Mega Man 4 ROM"
+description = "Select a legally owned Mega Man 4 (USA) ROM. Its graphics and constants are read at launch and never copied."
+format = "nes"
+identity = "Mega Man 4 (USA)"
+size = 524288
+normalized_sha1 = "673a888c468abe33fb0b3f063c6837dd21d5d32b"
+
+[[feature]]
+id = "charge"
+name = "Charged Mega Buster (from Mega Man 4)"
+description = "Hold B with the Mega Buster to charge: Mega Man flashes, then fires Mega Man 4's half and full charge shots, with their sounds and damage."
+group = "Gameplay"
+default_enabled = false
+experimental = true
+
+[[plugin]]
+feature = "charge"
+id = "mega-man-2-usa.backport.charge"
+
+[[external_rom]]
+feature = "charge"
+id = "mm4-usa"
+label = "Mega Man 4 ROM"
+description = "Select a legally owned Mega Man 4 (USA) ROM. Its graphics, constants and sound data are read at launch and never copied."
+format = "nes"
+identity = "Mega Man 4 (USA)"
+size = 524288
+normalized_sha1 = "673a888c468abe33fb0b3f063c6837dd21d5d32b"
