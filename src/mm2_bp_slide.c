@@ -220,7 +220,7 @@ static int wall_ahead(int dir) {   /* Mega Man 4: one point at x+-15, y+4 */
 static int can_start(void) {
     uint8_t st = RAM(Z_status);
     if (!(st == 3 || st == 4 || st == 5 || st == 7 || st == 8)) return 0;     /* on the ground */
-    if (RAM(Z_ladder)) return 0;
+    if (RAM(Z_ladder) > 1) return 0;               /* on a ladder's top ($35 = 1) Mega Man 4 slides as well */
     if (RAM(Z_out_of_screen)) return 0;
     if (RAM(Z_scroll_dir)) return 0;
     if (RAM(Z_boss_ai) == 0xFF) return 0;
@@ -278,8 +278,9 @@ static void slide_pre(void) {
         dirbit = S.dir ? BTN_RIGHT : BTN_LEFT;
     }
     /* the game's turn/run code sees the slide direction held; no shooting while sliding */
-    held = (uint8_t)((held & ~(BTN_LEFT | BTN_RIGHT | BTN_B)) | dirbit);
-    fresh &= (uint8_t)~(BTN_B | BTN_LEFT | BTN_RIGHT);
+    /* no climbing while sliding: Up/Down must not reach the game's ladder code (Down at a ladder top climbs down) */
+    held = (uint8_t)((held & ~(BTN_LEFT | BTN_RIGHT | BTN_B | BTN_UP | BTN_DOWN)) | dirbit);
+    fresh &= (uint8_t)~(BTN_B | BTN_LEFT | BTN_RIGHT | BTN_UP | BTN_DOWN);
     fresh |= dirbit;
     POKE(Z_joy_held, held);
     POKE(Z_joy_new, fresh);
