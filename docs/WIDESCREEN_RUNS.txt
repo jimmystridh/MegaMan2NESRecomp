@@ -1,0 +1,137 @@
+bank 0: Heat Man / Wily 1
+  robot master # 0 screens  0- 7 next: down     wide run        view chain  0- 7
+  robot master # 1 screens  8- 8 next: down     shaft/corridor  view chain  8- 8  <- nothing beside it in the map: centered, black margins
+  robot master # 2 screens  9-19 next: down     wide run        view chain  9-19
+  robot master # 3 screens 20-20 next: down     shaft/corridor  view chain 20-20  <- nothing beside it in the map: centered, black margins
+  robot master # 4 screens 21-21 next: door ->  shaft/corridor  view chain 21-23
+  robot master # 5 screens 22-22 next: door ->  shaft/corridor  view chain 21-23
+  robot master # 6 screens 23-23 next: end      boss arena      view chain 21-23
+  wily         # 7 screens 24-32 next: up       wide run        view chain 24-32
+  wily         # 8 screens 33-33 next: up       shaft/corridor  view chain 33-33  <- nothing beside it in the map: centered, black margins
+  wily         # 9 screens 34-34 next: up       shaft/corridor  view chain 34-34  <- nothing beside it in the map: centered, black margins
+  wily         #10 screens 35-35 next: up       shaft/corridor  view chain 35-35  <- nothing beside it in the map: centered, black margins
+  wily         #11 screens 36-36 next: up       shaft/corridor  view chain 36-36  <- nothing beside it in the map: centered, black margins
+  wily         #12 screens 37-37 next: up       shaft/corridor  view chain 37-37  <- nothing beside it in the map: centered, black margins
+  wily         #13 screens 38-42 next: end      wide run        view chain 38-42
+bank 1: Air Man / Wily 2
+  robot master # 0 screens  0- 9 next: down     wide run        view chain  0- 9
+  robot master # 1 screens 10-10 next: down     shaft/corridor  view chain 10-10  <- nothing beside it in the map: centered, black margins
+  robot master # 2 screens 11-19 next: door ->  wide run        view chain 11-21
+  robot master # 3 screens 20-20 next: door ->  shaft/corridor  view chain 11-21
+  robot master # 4 screens 21-21 next: end      boss arena      view chain 11-21
+  wily         # 5 screens 24-29 next: down     wide run        view chain 24-29
+  wily         # 6 screens 30-30 next: down     shaft/corridor  view chain 30-30  <- nothing beside it in the map: centered, black margins
+  wily         # 7 screens 31-31 next: down     shaft/corridor  view chain 31-31  <- nothing beside it in the map: centered, black margins
+  wily         # 8 screens 32-32 next: down     shaft/corridor  view chain 32-32  <- nothing beside it in the map: centered, black margins
+  wily         # 9 screens 33-38 next: down     wide run        view chain 33-38
+  wily         #10 screens 39-39 next: down     shaft/corridor  view chain 39-39  <- nothing beside it in the map: centered, black margins
+  wily         #11 screens 40-40 next: down     shaft/corridor  view chain 40-40  <- nothing beside it in the map: centered, black margins
+  wily         #12 screens 41-41 next: end      boss arena      view chain 41-41  <- nothing beside it in the map: centered, black margins
+bank 2: Wood Man / Wily 3
+  robot master # 0 screens  0- 4 next: down     wide run        view chain  0- 4
+  robot master # 1 screens  5- 5 next: down     shaft/corridor  view chain  5- 5  <- nothing beside it in the map: centered, black margins
+  robot master # 2 screens  6- 6 next: door ->  shaft/corridor  view chain  6- 9
+  robot master # 3 screens  7- 7 next: door ->  shaft/corridor  view chain  6- 9
+  robot master # 4 screens  8- 8 next: door ->  shaft/corridor  view chain  6- 9
+  robot master # 5 screens  9- 9 next: up       shaft/corridor  view chain  6- 9
+  robot master # 6 screens 10-10 next: up       shaft/corridor  view chain 10-10  <- nothing beside it in the map: centered, black margins
+  robot master # 7 screens 11-15 next: down     wide run        view chain 11-15
+  robot master # 8 screens 16-16 next: down     shaft/corridor  view chain 16-16  <- nothing beside it in the map: centered, black margins
+  robot master # 9 screens 17-17 next: down     shaft/corridor  view chain 17-17  <- nothing beside it in the map: centered, black margins
+  robot master #10 screens 18-18 next: down     shaft/corridor  view chain 18-18  <- nothing beside it in the map: centered, black margins
+  robot master #11 screens 19-21 next: door ->  wide run        view chain 19-23
+  robot master #12 screens 22-22 next: door ->  shaft/corridor  view chain 19-23
+  robot master #13 screens 23-23 next: end      boss arena      view chain 19-23
+  wily         #14 screens 24-24 next: down     shaft/corridor  view chain 24-24  <- nothing beside it in the map: centered, black margins
+  wily         #15 screens 25-25 next: down     shaft/corridor  view chain 25-25  <- nothing beside it in the map: centered, black margins
+  wily         #16 screens 26-26 next: down     shaft/corridor  view chain 26-26  <- nothing beside it in the map: centered, black margins
+  wily         #17 screens 27-31 next: down     wide run        view chain 27-31
+  wily         #18 screens 32-32 next: down     shaft/corridor  view chain 32-32  <- nothing beside it in the map: centered, black margins
+  wily         #19 screens 33-33 next: down     shaft/corridor  view chain 33-33  <- nothing beside it in the map: centered, black margins
+  wily         #20 screens 34-34 next: down     shaft/corridor  view chain 34-34  <- nothing beside it in the map: centered, black margins
+  wily         #21 screens 35-35 next: down     shaft/corridor  view chain 35-35  <- nothing beside it in the map: centered, black margins
+  wily         #22 screens 36-38 next: door ->  wide run        view chain 36-39
+  wily         #23 screens 39-39 next: end      boss arena      view chain 36-39
+bank 3: Bubble Man / Wily 4
+  robot master # 0 screens  0- 4 next: down     wide run        view chain  0- 4
+  robot master # 1 screens  5- 5 next: down     shaft/corridor  view chain  5- 5  <- nothing beside it in the map: centered, black margins
+  robot master # 2 screens  6- 6 next: down     shaft/corridor  view chain  6- 6  <- nothing beside it in the map: centered, black margins
+  robot master # 3 screens  7- 7 next: down     shaft/corridor  view chain  7- 7  <- nothing beside it in the map: centered, black margins
+  robot master # 4 screens  8-14 next: door ->  wide run        view chain  8-21
+  robot master # 5 screens 15-19 next: door ->  wide run        view chain  8-21
+  robot master # 6 screens 20-20 next: door ->  shaft/corridor  view chain  8-21
+  robot master # 7 screens 21-21 next: end      boss arena      view chain  8-21
+  wily         # 8 screens 24-24 next: up       shaft/corridor  view chain 24-24  <- nothing beside it in the map: centered, black margins
+  wily         # 9 screens 25-25 next: up       shaft/corridor  view chain 25-25  <- nothing beside it in the map: centered, black margins
+  wily         #10 screens 26-26 next: up       shaft/corridor  view chain 26-26  <- nothing beside it in the map: centered, black margins
+  wily         #11 screens 27-27 next: up       shaft/corridor  view chain 27-27  <- nothing beside it in the map: centered, black margins
+  wily         #12 screens 28-28 next: up       shaft/corridor  view chain 28-28  <- nothing beside it in the map: centered, black margins
+  wily         #13 screens 29-29 next: up       shaft/corridor  view chain 29-29  <- nothing beside it in the map: centered, black margins
+  wily         #14 screens 30-31 next: down     wide run        view chain 30-31
+  wily         #15 screens 32-32 next: down     shaft/corridor  view chain 32-32  <- nothing beside it in the map: centered, black margins
+  wily         #16 screens 33-33 next: down     shaft/corridor  view chain 33-33  <- nothing beside it in the map: centered, black margins
+  wily         #17 screens 34-34 next: down     shaft/corridor  view chain 34-34  <- nothing beside it in the map: centered, black margins
+  wily         #18 screens 35-35 next: down     shaft/corridor  view chain 35-35  <- nothing beside it in the map: centered, black margins
+  wily         #19 screens 36-39 next: door ->  wide run        view chain 36-40
+  wily         #20 screens 40-40 next: end      boss arena      view chain 36-40
+bank 4: Quick Man / Wily 5
+  robot master # 0 screens  0- 0 next: down     shaft/corridor  view chain  0- 0  <- nothing beside it in the map: centered, black margins
+  robot master # 1 screens  1- 1 next: down     shaft/corridor  view chain  1- 1  <- nothing beside it in the map: centered, black margins
+  robot master # 2 screens  2- 2 next: down     shaft/corridor  view chain  2- 2  <- nothing beside it in the map: centered, black margins
+  robot master # 3 screens  3- 3 next: down     shaft/corridor  view chain  3- 3  <- nothing beside it in the map: centered, black margins
+  robot master # 4 screens  4- 4 next: down     shaft/corridor  view chain  4- 4  <- nothing beside it in the map: centered, black margins
+  robot master # 5 screens  5- 5 next: down     shaft/corridor  view chain  5- 5  <- nothing beside it in the map: centered, black margins
+  robot master # 6 screens  6- 6 next: down     shaft/corridor  view chain  6- 6  <- nothing beside it in the map: centered, black margins
+  robot master # 7 screens  7-11 next: down     wide run        view chain  7-11
+  robot master # 8 screens 12-12 next: down     shaft/corridor  view chain 12-12  <- nothing beside it in the map: centered, black margins
+  robot master # 9 screens 13-13 next: down     shaft/corridor  view chain 13-13  <- nothing beside it in the map: centered, black margins
+  robot master #10 screens 14-14 next: down     shaft/corridor  view chain 14-14  <- nothing beside it in the map: centered, black margins
+  robot master #11 screens 15-15 next: down     shaft/corridor  view chain 15-15  <- nothing beside it in the map: centered, black margins
+  robot master #12 screens 16-16 next: down     shaft/corridor  view chain 16-16  <- nothing beside it in the map: centered, black margins
+  robot master #13 screens 17-17 next: down     shaft/corridor  view chain 17-17  <- nothing beside it in the map: centered, black margins
+  robot master #14 screens 18-18 next: down     shaft/corridor  view chain 18-18  <- nothing beside it in the map: centered, black margins
+  robot master #15 screens 19-21 next: door ->  wide run        view chain 19-23
+  robot master #16 screens 22-22 next: door ->  shaft/corridor  view chain 19-23
+  robot master #17 screens 23-23 next: end      boss arena      view chain 19-23
+  wily         #18 screens 24-24 next: end      boss arena      view chain 24-24  <- nothing beside it in the map: centered, black margins
+bank 5: Flash Man / Wily 6
+  robot master # 0 screens  0- 6 next: down     wide run        view chain  0- 6
+  robot master # 1 screens  7- 7 next: down     shaft/corridor  view chain  7- 7  <- nothing beside it in the map: centered, black margins
+  robot master # 2 screens  8- 8 next: down     shaft/corridor  view chain  8- 8  <- nothing beside it in the map: centered, black margins
+  robot master # 3 screens  9- 9 next: down     shaft/corridor  view chain  9- 9  <- nothing beside it in the map: centered, black margins
+  robot master # 4 screens 10-10 next: down     shaft/corridor  view chain 10-10  <- nothing beside it in the map: centered, black margins
+  robot master # 5 screens 11-11 next: down     shaft/corridor  view chain 11-11  <- nothing beside it in the map: centered, black margins
+  robot master # 6 screens 12-12 next: down     shaft/corridor  view chain 12-12  <- nothing beside it in the map: centered, black margins
+  robot master # 7 screens 13-17 next: door ->  wide run        view chain 13-19
+  robot master # 8 screens 18-18 next: door ->  shaft/corridor  view chain 13-19
+  robot master # 9 screens 19-19 next: end      boss arena      view chain 13-19
+  wily         #10 screens 24-24 next: down     shaft/corridor  view chain 24-24  <- nothing beside it in the map: centered, black margins
+  wily         #11 screens 25-25 next: down     shaft/corridor  view chain 25-25  <- nothing beside it in the map: centered, black margins
+  wily         #12 screens 26-26 next: down     shaft/corridor  view chain 26-26  <- nothing beside it in the map: centered, black margins
+  wily         #13 screens 27-32 next: door ->  wide run        view chain 27-33
+  wily         #14 screens 33-33 next: end      boss arena      view chain 27-33
+bank 6: Metal Man
+  robot master # 0 screens  0- 9 next: down     wide run        view chain  0- 9
+  robot master # 1 screens 10-10 next: down     shaft/corridor  view chain 10-10  <- nothing beside it in the map: centered, black margins
+  robot master # 2 screens 11-19 next: door ->  wide run        view chain 11-21
+  robot master # 3 screens 20-20 next: door ->  shaft/corridor  view chain 11-21
+  robot master # 4 screens 21-21 next: end      boss arena      view chain 11-21
+bank 7: Crash Man
+  robot master # 0 screens  0- 0 next: up       shaft/corridor  view chain  0- 0  <- nothing beside it in the map: centered, black margins
+  robot master # 1 screens  1- 1 next: up       shaft/corridor  view chain  1- 1  <- nothing beside it in the map: centered, black margins
+  robot master # 2 screens  2- 3 next: up       wide run        view chain  2- 3
+  robot master # 3 screens  4- 4 next: up       shaft/corridor  view chain  4- 4  <- nothing beside it in the map: centered, black margins
+  robot master # 4 screens  5- 5 next: up       shaft/corridor  view chain  5- 5  <- nothing beside it in the map: centered, black margins
+  robot master # 5 screens  6- 6 next: up       shaft/corridor  view chain  6- 6  <- nothing beside it in the map: centered, black margins
+  robot master # 6 screens  7- 8 next: up       wide run        view chain  7- 8
+  robot master # 7 screens  9- 9 next: up       shaft/corridor  view chain  9- 9  <- nothing beside it in the map: centered, black margins
+  robot master # 8 screens 10-10 next: up       shaft/corridor  view chain 10-10  <- nothing beside it in the map: centered, black margins
+  robot master # 9 screens 11-11 next: up       shaft/corridor  view chain 11-11  <- nothing beside it in the map: centered, black margins
+  robot master #10 screens 12-12 next: up       shaft/corridor  view chain 12-12  <- nothing beside it in the map: centered, black margins
+  robot master #11 screens 13-13 next: up       shaft/corridor  view chain 13-13  <- nothing beside it in the map: centered, black margins
+  robot master #12 screens 14-14 next: up       shaft/corridor  view chain 14-14  <- nothing beside it in the map: centered, black margins
+  robot master #13 screens 15-15 next: up       shaft/corridor  view chain 15-15  <- nothing beside it in the map: centered, black margins
+  robot master #14 screens 16-17 next: door ->  wide run        view chain 16-19
+  robot master #15 screens 18-18 next: door ->  shaft/corridor  view chain 16-19
+  robot master #16 screens 19-19 next: end      boss arena      view chain 16-19
+76 of 128 runs have nothing beside them in the map

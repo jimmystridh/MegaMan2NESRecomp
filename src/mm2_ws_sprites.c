@@ -230,17 +230,21 @@ static int save_frame(uint8_t *data, int cap) {
     memcpy(data, &g_mm2_frame, sizeof g_mm2_frame);
     return sizeof g_mm2_frame;
 }
+/* A record of another layout (a state saved by an earlier build of the mod) loads as an empty
+ * frame: the first picture after it is the native one and the next OAM DMA latches a real one. */
 static int validate_frame(const uint8_t *data, int len) {
-    uint32_t version;
-    if (!len) return 1;
-    if (len != (int)sizeof g_mm2_frame) return 0;
-    memcpy(&version, data, sizeof version);
-    return version == 3;
+    (void)data;
+    (void)len;
+    return 1;
 }
 static int load_frame(const uint8_t *data, int len) {
-    if (!len) { memset(&g_mm2_frame, 0, sizeof g_mm2_frame); g_mm2_frame.version = 3; return 1; }
-    if (!validate_frame(data, len)) return 0;
-    memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
+    uint32_t version = 0;
+    memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
+    g_mm2_frame.version = 3;
+    if (len == (int)sizeof g_mm2_frame) {
+        memcpy(&version, data, sizeof version);
+        if (version == 3) memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
+    }
     page_reset();
     return 1;
 }

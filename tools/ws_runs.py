@@ -40,12 +40,24 @@ def main():
             wily, _ = runs(table, 24, nxt)
             sets.append(('wily', wily))
         for label, rs in sets:
-            for idx, a, b, d in rs:
+            for n, (idx, a, b, d) in enumerate(rs):
+                # screens joined by door links ($20 flags) are side by side in the map
+                l, r = a, b
+                k = n
+                while k > 0 and rs[k - 1][3] == 'door ->':
+                    k -= 1
+                    l = rs[k][1]
+                k = n
+                while k < len(rs) - 1 and rs[k][3] == 'door ->':
+                    k += 1
+                    r = rs[k][2]
                 kind = 'wide run' if b > a else ('boss arena' if d == 'end' else 'shaft/corridor')
+                wide = r - l + 1
                 total += 1
-                total_single += b == a
-                print(f'  {label:12s} #{idx:2d} screens {a:2d}-{b:2d} ({b - a + 1} wide) next: {d:8s} {kind}')
-    print(f'{total_single} of {total} runs are one screen wide')
+                total_single += wide == 1
+                note = '' if wide > 1 else '  <- nothing beside it in the map: centered, black margins'
+                print(f'  {label:12s} #{idx:2d} screens {a:2d}-{b:2d} next: {d:8s} {kind:15s} view chain {l:2d}-{r:2d}{note}')
+    print(f'{total_single} of {total} runs have nothing beside them in the map')
 
 
 if __name__ == '__main__':

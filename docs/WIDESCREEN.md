@@ -64,6 +64,33 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   before; one deep inside the picture is never touched. The same is done per
   weapon (`_run_weapons_trajectory`). Boss rooms and shafts (single-screen
   runs) have no margin, so they run the original logic.
+* **Rooms joined by doors.** A run's table entry (`$B400` of the stage bank, the
+  one `_load_stage_scrolling` reads) has a `$20` flag when its exit is a door into the
+  next run: those screens sit side by side in the map. The wide view shows the whole
+  chain (a boss corridor, the boss arena beyond its door, the corridor behind the arena),
+  because the terrain is real on both sides; spawning stays limited to the current run.
+  `python tools/ws_runs.py` lists every run, its chain and which have nothing beside them
+  (`docs/WIDESCREEN_RUNS.txt`): 76 of 128 runs, the vertical shafts and the Wily arenas that
+  no door joins, keep black margins because the map has no screen beside them.
+* **Vertical transitions.** The two nametables hold the screen being left and the screen
+  scrolled into; each line picks its screen from the scroll's vertical bit, and the margins
+  draw each screen's own neighbours (a wide run above a shaft keeps its terrain beside it
+  while it scrolls out; the shaft, a one-screen run, has nothing).
+* **Previews (4:3 spawns).** The spawn window is widened as in the default mode, but an
+  object that appears outside the native picture is *frozen*: it is drawn (animated in
+  place) and untouched by its handler (the dispatch `jmp ($0008)` is pointed at an RTS), so it
+  cannot move, hit or be hit, until it enters the native picture, which is exactly when the
+  original window would have created it. It then runs from the state it was created in. A
+  preview that leaves the wide window is deleted the way the original deletes it
+  (`_set_object_is_oob`), and the spawn table retreats past it as in the original.
+* **Slots.** The 16 enemy/item slots can run out. While fewer than 4 are free the spawn
+  window falls back to the original one, so margin previews never take the slots the
+  original window's entries need; entries are taken nearest the camera first (the table is
+  sorted by X). `slot_full_events` in the log counts the entries the original code itself
+  would lose.
+* **Standing on platforms.** `_check_stand_object` compares 8-bit camera-relative X; for a
+  platform beyond the picture the camera is placed on Mega Man (or out of reach for one
+  128 or more pixels away) for that one subtraction.
 * **Screens that stay native.** Anything that is not a stage's map
   (title, stage select, menus, password, get-weapon, cutscenes, the Wily castle
   map, ending), vertical screen transitions, and boss arenas the game draws
