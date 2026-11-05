@@ -1,0 +1,67 @@
+"""Run QA routes through the widescreen mod and collect evidence.
+
+usage: ws_route.py OUTROOT MODE ROUTE [ROUTE...] [--exe EXE] [--shot-every N] [--jobs N]
+
+MODE: off (mod off: hashes, compared with --baseline-root when given),
+      wide (32:9 widened spawns), classic (32:9 4:3 spawns), w256 (mod on at stock width),
+      fit (Fit at --present-size 1920x1080) or any `--widescreen` value plus
+      `,classic`/`,widened` e.g. `21:9,classic`.
+Per route: OUTROOT/MODE/<route>/{input.txt,hash,log.jsonl,run.log,p_*.png}.
+Routes are cyc-host input schedules (see qa_route.py for the +N / INCLUDE syntax).
+"""
+import argparse, subprocess, sys, json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qa_route
+
+ROOT = Path(__file__).resolve().parent.parent
+
+def mode_args(mode):
+    if mode == 'off':
+        return []
+    if mode == 'w256':
+        return ['--widescreen', '16:9', '--present-size', '256x240']
+    parts = mode.split(',')
+    a = ['--widescreen', parts[0]]
+    if parts[0] == 'fit':
+        a += ['--present-size', '1920x1080']
+    if len(parts) > 1:
+        a += ['--widescreen-spawns', parts[1]]
+    return a
+
+def run_one(args, route):
+    name = Path(route).stem
+    out = Path(args.outroot) / args.mode.replace(':', '-').replace(',', '_') / name
+    out.mkdir(parents=True, exist_ok=True)
+    qa_route.STATES.clear()
+    last, lines = qa_route.expand(route)
+    frames = args.frames or last + 120
+    (out / 'input.txt').write_text('\n'.join(lines) + '\n')
+    cmd = [args.exe, args.rom, '--frames', str(frames), '--input', str(out / 'input.txt'), '--no-save',
+           '--hash-out', str(out / 'hash')]
+    for f, n in qa_route.STATES:
+        cmd += ['--save-state', f'{f}:{out / (n + ".cycstate")}']
+    ma = mode_args(args.mode)
+    if args.mode != 'off':
+        cmd += ma + ['--present-out', str(out / 'p.png'), '--present-every', str(args.shot_every),
+                     '--widescreen-log', str(out / 'log.jsonl')]
+    with open(out / 'run.log', 'w') as f:
+        rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT).returncode
+    return name, rc, out
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('outroot'); ap.add_argument('mode'); ap.add_argument('routes', nargs='+')
+    ap.add_argument('--exe', default=str(ROOT / 'build_ws' / 'MegaMan2Recomp.exe'))
+    ap.add_argument('--rom', default=str(ROOT / 'Mega Man 2 (USA).nes'))
+    ap.add_argument('--shot-every', type=int, default=120)
+    ap.add_argument('--frames', type=int)
+    ap.add_argument('--jobs', type=int, default=4)
+    a = ap.parse_args()
+    with ThreadPoolExecutor(a.jobs) as ex:
+        for name, rc, out in ex.map(lambda r: run_one(a, r), a.routes):
+            print(name, 'rc', rc, out, flush=True)
+
+if __name__ == '__main__':
+    main()

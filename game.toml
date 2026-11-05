@@ -6,3 +6,101 @@
 name = "Mega Man 2"
 output_prefix = "mega-man-2"
 console = "nes"
+
+# Widescreen mod hook sites (tools/hook_sites.py): inert unless the mod enables them.
+[[mod_function_hook]]
+id = "mm2.widescreen.sprites-init"   # _init_sprites: a new OAM page is built (reset the wide sprite list)
+addr = 0xCC6C
+length = 8
+crc32 = 0x00A8D624
+
+[[mod_function_hook]]
+id = "mm2.widescreen.sprites"   # _sprites: a gameplay frame draws its objects (scene gate)
+addr = 0xCC77
+length = 8
+crc32 = 0x66667B60
+
+[[mod_function_hook]]
+id = "mm2.widescreen.object-begin"   # _object_common: object slot X is drawn, X = slot
+addr = 0xCE69
+length = 8
+crc32 = 0x4C42837D
+
+[[mod_function_hook]]
+id = "mm2.widescreen.part"   # _object_common: A = the part offset, X = OAM index (tile, y, attribute stored)
+addr = 0xCECE
+length = 8
+crc32 = 0x66483EB4
+
+[[mod_function_hook]]
+id = "mm2.widescreen.part-emit"   # _object_common: the part is emitted into OAM slot X/4
+addr = 0xCEE2
+length = 8
+crc32 = 0xC14B0DC7
+
+[[mod_function_hook]]
+id = "mm2.widescreen.part-join"   # _object_common: after a part (emitted or hidden): restore what the part hook changed
+addr = 0xCEED
+length = 8
+crc32 = 0xE4AC62F0
+
+[[mod_function_hook]]
+id = "mm2.widescreen.hud-bar"   # _draw_bar_tile: seven HUD sprites from OAM index X
+addr = 0xCFA8
+length = 8
+crc32 = 0x44A5B312
+
+[[mod_function_hook]]
+id = "mm2.widescreen.oam-dma"   # nmi: STA OAM_DMA, the OAM page is final (latch the wide list)
+addr = 0xD019
+length = 8
+crc32 = 0xAB8D3D70
+
+[[mod_function_hook]]
+id = "mm2.widescreen.find-objects"   # _find_objects: spawn window computed in $08-$0B (widen it)
+addr = 0xD670
+length = 8
+crc32 = 0xEF06EB8E
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-a"   # _run_enemies_ai: slot X is about to dispatch ($2E/$2F computed from the camera)
+addr = 0x9281
+length = 8
+crc32 = 0x65548FB1
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-b"   # _run_enemies_ai (time stopper loop): slot X is about to dispatch
+addr = 0x92B8
+length = 8
+crc32 = 0x2AF3A201
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-next-a"   # _run_enemies_ai: the handler returned, next slot
+addr = 0x9299
+length = 8
+crc32 = 0x87A55F7F
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-next-b"   # _run_enemies_ai (time stopper loop): the handler returned, next slot
+addr = 0x92E7
+length = 8
+crc32 = 0xAE7C96E7
+
+[[mod_function_hook]]
+id = "mm2.widescreen.weapon-a"   # _run_weapons_trajectory: a plain weapon (slot X) is about to move
+addr = 0xDCDD
+length = 8
+crc32 = 0x1DE25333
+
+[[mod_function_hook]]
+id = "mm2.widescreen.weapon-b"   # _run_weapons_trajectory: a weapon with a trajectory handler (slot X) is about to dispatch
+addr = 0xDCF7
+length = 8
+crc32 = 0x1DE25333
+
+[[mod_function_hook]]
+id = "mm2.widescreen.weapon-next"   # _run_weapons_trajectory: the weapon returned, next slot
+addr = 0xDCE9
+length = 8
+crc32 = 0x48D2046A
+

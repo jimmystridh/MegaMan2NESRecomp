@@ -41,4 +41,19 @@ nesrecomp_add_cycle_game(MegaMan2Recomp
     SEED_FILE "${NESRECOMP_CYCLE_SEEDS}"
     GAME_ID "mega-man-2-${megaman2_variant}"
     PLAYERS 1
-    REGION "${megaman2_region}")
+    REGION "${megaman2_region}"
+    MODS GAME_ID "mega-man-2-${megaman2_variant}"
+    HOST_EXTRAS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_world.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_sprites.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_game.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/mods/widescreen_plugin.c")
+target_include_directories(MegaMan2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+# The preloaded mod catalog beside the executable (packages only: the player's
+# selection, state.toml, is written there by the launcher).
+add_custom_command(TARGET MegaMan2Recomp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded" "$<TARGET_FILE_DIR:MegaMan2Recomp>/mods"
+    COMMENT "Staging the preloaded mod packages")

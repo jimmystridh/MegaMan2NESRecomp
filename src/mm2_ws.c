@@ -1,0 +1,326 @@
+/* mm2_ws.c - Mega Man 2 adaptive widescreen: configuration, the compositor and
+ * the game's additions to the cycle host (cyc_host_extras.h).  See
+ * docs/WIDESCREEN.md. */
+#include "mm2_ws.h"
+
+#include "cyc_host_extras.h"
+#include "cyc_render.h"
+#include "cyc_video.h"
+#include "mod_function_hooks.h"
+#include "mod_runtime.h"
+#include "mod_savestate.h"
+#ifdef CYC_WITH_SDL
+#include "cyc_tcp.h"
+#endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void mm2_sprites_register(void);
+void mm2_game_register(void);
+
+const uint8_t *mm2_ram;
+int          g_mm2_enabled;
+int          g_mm2_hud_edges = 1;
+Mm2SpawnMode g_mm2_spawns = MM2_SPAWN_WIDENED;
+
+static int s_aspect = NES_VIDEO_FIT;
+static bool s_ready;
+static uint8_t s_opaque[CYC_VIDEO_MAX_WIDTH * 240];
+static uint32_t s_bg[256 * 240];
+static FILE *s_log;
+
+/* what the last composed picture did, for the probes */
+static struct {
+    uint64_t wide, pillar_scene, pillar_vertical, pillar_scroll, pillar_decode, pillar_other;
+    int cam, view_left, native_x0, run_left, run_right, matched, compared;
+    int sprite_parts;
+    int last_reason;
+} s_c;
+
+enum { R_WIDE, R_DISABLED, R_NOFRAME, R_VERTICAL, R_BG_OFF, R_SCROLL_Y, R_SCROLL_X, R_RUN, R_DECODE, R_NOBG };
+static const char *const REASON[] = { "wide", "disabled", "no-frame", "vertical-transition", "bg-off", "scroll-y",
+                                      "scroll-x", "run", "decode", "no-bg" };
+
+/* ---- the compositor ---- */
+
+enum { PLAYFIELD_LINE = 100 };
+
+static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *native, void *user) {
+    (void)user;
+    (void)native;
+    (void)native_x0;
+    const Mm2Frame *f = &g_mm2_frame;
+    int reason = R_WIDE;
+    if (!g_mm2_enabled || !mm2_world_ready()) reason = R_DISABLED;
+    else if (!f->valid) reason = R_NOFRAME;
+    else if (f->scroll_direction & 1) reason = R_VERTICAL;
+    else if (!(cyc_render_line_mask(PLAYFIELD_LINE) & 0x08)) reason = R_BG_OFF;
+    else if (cyc_render_line_scroll_y(0) != 0 || cyc_render_line_scroll_y(239) != 239) reason = R_SCROLL_Y;
+    int cam = f->cam;
+    int run_left = mm2_run_left(f->run_start), run_right = mm2_run_right(f->run_end);
+    if (reason == R_WIDE && cyc_render_line_scroll_x(PLAYFIELD_LINE) != (cam & 511)) reason = R_SCROLL_X;
+    if (reason == R_WIDE && (cam < run_left || cam + 256 > run_right)) reason = R_RUN;
+    if (reason == R_WIDE && !cyc_render_background(s_bg)) reason = R_NOBG;
+    /* The terrain the map decodes to must be the terrain the nametables hold:
+     * screens that are not a stage's map (menus, cutscenes, a boss's drawn
+     * arena) fail this and keep the native picture. */
+    int matched = 0, compared = 0;
+    if (reason == R_WIDE) {
+        for (int r = 0; r < 30; r++)
+            for (int c = 0; c < 32; c++) {
+                int wx = cam + c * 8;
+                uint8_t tile, pal;
+                if (!mm2_world_tile(f->stage, wx, r * 8, &tile, &pal)) continue;
+                uint16_t at = (uint16_t)(0x2000 + ((wx >> 8) & 1) * 0x400 + r * 32 + ((wx >> 3) & 31));
+                compared++;
+                if (cyc_render_nametable(at) == tile) matched++;
+            }
+        if (compared < 900 || matched * 100 < compared * 85) reason = R_DECODE;
+    }
+    s_c.matched = matched;
+    s_c.compared = compared;
+    s_c.last_reason = reason;
+    if (reason != R_WIDE) {
+        if (reason == R_VERTICAL) s_c.pillar_vertical++;
+        else if (reason == R_DECODE) s_c.pillar_decode++;
+        else if (reason == R_SCROLL_X || reason == R_SCROLL_Y) s_c.pillar_scroll++;
+        else s_c.pillar_scene++;
+        return 0;
+    }
+
+    int nx0;
+    int vl = mm2_view_left(cam, W, run_left, run_right, &nx0);
+    s_c.cam = cam;
+    s_c.view_left = vl;
+    s_c.native_x0 = nx0;
+    s_c.run_left = run_left;
+    s_c.run_right = run_right;
+    cyc_render_set_native_origin(nx0);
+
+    uint32_t colors[4][4];
+    uint32_t backdrop = cyc_render_color(0);
+    for (int p = 0; p < 4; p++) for (int c = 0; c < 4; c++) colors[p][c] = c ? cyc_render_color(p * 4 + c) : backdrop;
+    uint16_t pattern = cyc_render_line_bg_table(PLAYFIELD_LINE);
+    const uint8_t *bg_opaque = cyc_frame_bg_opaque();
+
+    for (int y = 0; y < H; y++) {
+        uint32_t *row = &out[y * W];
+        uint8_t *op = &s_opaque[y * W];
+        for (int x = 0; x < W;) {
+            int wx = vl + x;
+            if (wx >= cam && wx < cam + 256) {
+                row[x] = s_bg[y * 256 + (wx - cam)];
+                op[x] = bg_opaque[y * 256 + (wx - cam)];
+                x++;
+            } else if (wx >= run_left && wx < run_right && y < 240) {
+                uint8_t tile, pal;
+                if (!mm2_world_tile(f->stage, wx, y, &tile, &pal)) { op[x] = 0; x++; continue; }
+                uint8_t lo = cyc_render_chr((uint16_t)(pattern + tile * 16 + (y & 7)));
+                uint8_t hi = cyc_render_chr((uint16_t)(pattern + tile * 16 + (y & 7) + 8));
+                int end = x + (8 - (wx & 7));
+                if (end > W) end = W;
+                /* stop at the native window's edge so its pixels stay exact */
+                if (wx < cam && wx + (end - x) > cam) end = x + (cam - wx);
+                for (; x < end; x++, wx++) {
+                    int shift = 7 - (wx & 7), px = ((lo >> shift) & 1) | (((hi >> shift) & 1) << 1);
+                    row[x] = colors[pal][px];
+                    op[x] = px != 0;
+                }
+            } else {
+                op[x] = 0;
+                x++;
+            }
+        }
+    }
+
+    /* the bars sit at the left edge of the map the canvas shows (a shaft or a
+     * boss room is centered with black around it) */
+    int hud_left = run_left - vl > 0 ? run_left - vl : 0;
+    /* sprites: slot order, the first on top */
+    int drawn = 0;
+    for (int i = f->count - 1; i >= 0; i--) {
+        const Mm2Part *p = &f->parts[i];
+        if (p->y >= 0xEF) continue;
+        int cx;
+        if (p->flags & MM2_PART_HUD) cx = g_mm2_hud_edges ? hud_left + p->rel : nx0 + p->rel;
+        else cx = nx0 + p->rel;
+        if (cx <= -8 || cx >= W) continue;
+        uint16_t table = cyc_render_line_sprite_table(p->y < 239 ? p->y + 1 : 239);
+        unsigned flags = (p->attr & 0x40 ? CYC_TILE_HFLIP : 0) | (p->attr & 0x80 ? CYC_TILE_VFLIP : 0) |
+                         (p->attr & 0x20 ? CYC_TILE_BEHIND : 0);
+        cyc_render_tile(out, W, H, cx, p->y + 1, (uint16_t)(table + p->tile * 16), 4 + (p->attr & 3), flags, s_opaque, NULL);
+        drawn++;
+    }
+    s_c.sprite_parts = drawn;
+    s_c.wide++;
+    return 1;
+}
+
+/* ---- configuration ---- */
+
+static void apply(void) {
+    if (!s_ready) return;
+    if (g_mm2_enabled) {
+        cyc_render_capture_background(true);
+        cyc_render_set_compositor(render, NULL);
+        cyc_video_set_mode(s_aspect);
+    } else {
+        cyc_render_set_compositor(NULL, NULL);
+        cyc_render_capture_background(false);
+        cyc_video_set_mode(NES_VIDEO_STOCK);
+    }
+    mm2_sprites_configure(g_mm2_enabled);
+    mm2_game_configure(g_mm2_enabled);
+}
+
+void mm2_ws_set_mod_enabled(int enabled) {
+    g_mm2_enabled = enabled != 0;
+    if (!g_mm2_enabled) {
+        s_aspect = NES_VIDEO_FIT;
+        g_mm2_hud_edges = 1;
+        g_mm2_spawns = MM2_SPAWN_WIDENED;
+    }
+    apply();
+}
+
+void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud) {
+    int value;
+    if (aspect && nes_video_geometry_parse(aspect, &value) && value != NES_VIDEO_STOCK) s_aspect = value;
+    g_mm2_spawns = spawns && !strcmp(spawns, "classic") ? MM2_SPAWN_CLASSIC : MM2_SPAWN_WIDENED;
+    g_mm2_hud_edges = !hud || strcmp(hud, "center") != 0;
+    apply();
+}
+
+/* ---- the game's additions to the host ---- */
+
+static void log_frame(void);
+
+static void x_power_on(void *ctx) {
+    (void)ctx;
+    mm2_ram = cyc_cpu_ram();
+    mm2_world_init();
+    mm2_sprites_reset();
+    mm2_game_reset();
+    memset(&s_c, 0, sizeof s_c);
+    s_ready = true;
+    apply();
+}
+
+static void x_frame_end(void *ctx) {
+    (void)ctx;
+    g_mm2_view_width = g_mm2_enabled ? cyc_video_width() : 256;
+    if (s_log) {
+        int w, h;
+        cyc_render_present(&w, &h);
+        log_frame();
+    }
+}
+
+static const CycHostOption OPTIONS[] = {
+    { "--widescreen", true, "fit | 16:9 | 21:9 | 32:9 | off: enable the widescreen mod at that aspect (overrides Mods)" },
+    { "--widescreen-spawns", true, "widened | classic: spawn across the wide view, or at the original 4:3 timing" },
+    { "--widescreen-hud", true, "edges | center: health bars at the screen edge or beside the playfield" },
+    { "--widescreen-log", true, "FILE: one JSON line per frame (the mod's state; probes)" },
+};
+
+static bool x_option(void *ctx, const char *name, const char *value) {
+    (void)ctx;
+    if (!strcmp(name, "--widescreen-spawns")) {
+        if (strcmp(value, "widened") && strcmp(value, "classic")) return false;
+        g_mm2_spawns = strcmp(value, "classic") ? MM2_SPAWN_WIDENED : MM2_SPAWN_CLASSIC;
+        return true;
+    }
+    if (!strcmp(name, "--widescreen-hud")) {
+        if (strcmp(value, "edges") && strcmp(value, "center")) return false;
+        g_mm2_hud_edges = !strcmp(value, "edges");
+        return true;
+    }
+    if (!strcmp(name, "--widescreen")) {
+        int aspect;
+        if (!strcmp(value, "off")) { mm2_ws_set_mod_enabled(0); return true; }
+        if (!nes_video_geometry_parse(value, &aspect) || aspect == NES_VIDEO_STOCK) return false;
+        s_aspect = aspect;
+        g_mm2_enabled = 1;
+        apply();
+        return true;
+    }
+    if (!strcmp(name, "--widescreen-log")) {
+        s_log = fopen(value, "w");
+        return s_log != NULL;
+    }
+    return false;
+}
+
+static int state_json(char *buf, int cap) {
+    const Mm2Frame *f = &g_mm2_frame;
+    int n = snprintf(buf, (size_t)cap,
+                     "\"enabled\":%d,\"compositor\":%d,\"render_width\":%d,\"camera\":%d,\"run\":[%d,%d],"
+                     "\"stage\":%d,\"reason\":\"%s\",\"matched\":%d,\"compared\":%d,\"view_left\":%d,\"native_x0\":%d,"
+                     "\"wide_frames\":%llu,\"pillar\":{\"scene\":%llu,\"vertical\":%llu,\"scroll\":%llu,\"decode\":%llu},"
+                     "\"parts\":%d,\"drawn\":%d,\"phantoms\":%llu,\"latches\":%llu,\"spawns\":%d,\"hud_edges\":%d,\"frame_valid\":%d,"
+                     "\"scroll_direction\":%d,",
+                     g_mm2_enabled, cyc_render_has_compositor(), cyc_video_width(), camera16(), RAM(RAM_zstart_scrolling_mapset),
+                     RAM(RAM_zend_scrolling_mapset), RAM(RAM_zcurrent_stage), REASON[s_c.last_reason], s_c.matched,
+                     s_c.compared, s_c.view_left, s_c.native_x0, (unsigned long long)s_c.wide,
+                     (unsigned long long)s_c.pillar_scene, (unsigned long long)s_c.pillar_vertical,
+                     (unsigned long long)s_c.pillar_scroll, (unsigned long long)s_c.pillar_decode, f->count,
+                     s_c.sprite_parts, (unsigned long long)mm2_sprites_stat(1), (unsigned long long)mm2_sprites_stat(3),
+                     (int)g_mm2_spawns, g_mm2_hud_edges, f->valid, RAM(RAM_zscroll_direction));
+    n += mm2_game_json(buf + n, cap - n);
+    return n;
+}
+
+static long s_log_frame;
+static void log_frame(void) {
+    static char buf[4096];
+    int n = snprintf(buf, sizeof buf, "{\"frame\":%ld,", s_log_frame++);
+    n += state_json(buf + n, (int)sizeof buf - n);
+    fprintf(s_log, "%.*s}\n", n, buf);
+}
+
+#ifdef CYC_WITH_SDL
+static void tcp_state(int id, const char *line) {
+    (void)line;
+    char f[2400];
+    state_json(f, (int)sizeof f);
+    cyc_tcp_ok(id, f);
+}
+
+/* Test fixture: write CPU RAM (never a player feature). */
+static void tcp_poke(int id, const char *line) {
+    long addr = -1, value = -1;
+    if (!cyc_tcp_long(line, "addr", &addr) || !cyc_tcp_long(line, "value", &value) || value < 0 || value > 255 ||
+        !cyc_mod_poke((uint16_t)addr, (uint8_t)value)) {
+        cyc_tcp_err(id, "mm2_ws_poke: addr (RAM), value 0-255");
+        return;
+    }
+    cyc_tcp_ok(id, NULL);
+}
+
+static void x_tcp_setup(void *ctx) {
+    (void)ctx;
+    cyc_tcp_register("mm2_ws_state", "widescreen: mode, camera, run, compositor state", tcp_state);
+    cyc_tcp_register("mm2_ws_poke", "test fixture: write RAM (addr, value)", tcp_poke);
+}
+#endif
+
+static const CycHostExtras EXTRAS = {
+    .ctx = NULL,
+    .power_on = x_power_on,
+    .frame_end = x_frame_end,
+    .options = OPTIONS,
+    .option_count = sizeof OPTIONS / sizeof OPTIONS[0],
+    .option = x_option,
+#ifdef CYC_WITH_SDL
+    .tcp_setup = x_tcp_setup,
+#endif
+};
+
+const CycHostExtras *cyc_host_extras(void) { return &EXTRAS; }
+
+void mm2_ws_register(void) {
+    mm2_sprites_register();
+    mm2_game_register();
+}

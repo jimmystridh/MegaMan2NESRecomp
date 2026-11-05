@@ -1,0 +1,239 @@
+/* mm2_ws_sprites.c - the wide sprite list.
+ *
+ * The game's object drawing (home/sprites.asm _object_common) computes each
+ * sprite part's X as 8 bits: (object X - camera X) + the part's offset, and
+ * hides a part whose sum carries.  An object beyond the native screen would
+ * wrap to the opposite side, and one only partly inside loses its outside
+ * parts.  The hook sites record every part of every object with its true
+ * world-relative X from the object's 16-bit position; at the OAM DMA the list
+ * is latched with the OAM page and the camera.  The compositor draws from
+ * that list (plus the slots no object wrote: the health bars, READY).  A part
+ * the game would have written at a wrapped position is hidden in its OAM
+ * (without using a slot) so the 64-slot budget is not spent on phantoms. */
+#include "mm2_ws.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "mod_function_hooks.h"
+#include "mod_savestate.h"
+
+Mm2Frame g_mm2_frame;
+
+static struct {
+    Mm2Part parts[MM2_MAX_PARTS];
+    int     count;
+    int     owner[64];        /* OAM slot -> part index, -1 none */
+    int     hud_start[4], hud_count;
+    int     cam;              /* world X of the camera this page was drawn with */
+    int     object_rel;       /* current object's world X - camera X */
+    int     cur;              /* current part index, -1 none */
+    uint8_t z00;
+    int     z00_restore;
+} s_b;
+
+static int s_enabled;
+static uint64_t s_stat[8]; /* 0 parts, 1 phantoms hidden, 2 overflow, 3 latches, 4 hud parts, 5 foreign */
+
+enum { ST_PARTS, ST_PHANTOMS, ST_OVERFLOW, ST_LATCHES, ST_HUD, ST_FOREIGN };
+
+uint64_t mm2_sprites_stat(int which) { return which >= 0 && which < 8 ? s_stat[which] : 0; }
+
+void mm2_sprites_reset(void) {
+    memset(&s_b, 0, sizeof s_b);
+    for (int i = 0; i < 64; i++) s_b.owner[i] = -1;
+    s_b.cur = -1;
+    memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
+    g_mm2_frame.version = 1;
+    memset(s_stat, 0, sizeof s_stat);
+}
+
+static void page_reset(void) {
+    s_b.count = 0;
+    s_b.hud_count = 0;
+    for (int i = 0; i < 64; i++) s_b.owner[i] = -1;
+    s_b.cur = -1;
+    s_b.z00_restore = 0;
+}
+
+/* ---- hook sites (game.toml) ---- */
+
+static int sprites_init_hook(uint16_t addr) {
+    (void)addr;
+    page_reset();
+    return 0;
+}
+
+static int sprites_hook(uint16_t addr) {
+    (void)addr;
+    return 0;
+}
+
+static int object_begin_hook(uint16_t addr) {
+    (void)addr;
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    int slot = r.x & 0x1F;
+    int obj = RAM(RAM_aobject_screen + slot) << 8 | RAM(RAM_aobject_xcoord + slot);
+    s_b.cam = camera16();
+    s_b.object_rel = obj - s_b.cam;
+    s_b.cur = -1;
+    return 0;
+}
+
+static int part_hook(uint16_t addr) {
+    (void)addr;
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    int slot_off = r.x, offset = (int8_t)r.a;
+    if (s_b.count >= MM2_MAX_PARTS) {
+        s_stat[ST_OVERFLOW]++;
+        s_b.cur = -1;
+        return 0;
+    }
+    Mm2Part *p = &s_b.parts[s_b.count];
+    int rel = s_b.object_rel + offset;
+    p->rel = (int16_t)rel;
+    p->tile = RAM(RAM_OAM + 1 + slot_off);
+    p->y = RAM(RAM_OAM + slot_off);
+    p->attr = RAM(RAM_OAM + 2 + slot_off);
+    p->key = (uint8_t)(slot_off >> 2);
+    p->flags = 0;
+    s_b.cur = s_b.count++;
+    s_stat[ST_PARTS]++;
+    /* The game writes x = (object X - camera X) & 255 + offset if that does not
+     * carry.  If that lands anywhere but the true column, force its hidden
+     * path (offset +127, X 255: carry), so no phantom takes an OAM slot. */
+    uint8_t z00 = RAM(0x00);
+    int native = z00 + offset;
+    if (native >= 0 && native <= 255 && native != rel) {
+        s_b.z00 = z00;
+        s_b.z00_restore = 1;
+        POKE(0x00, 0xFF);
+        r.a = 0x7F;
+        cyc_mod_set_regs(&r);
+        s_stat[ST_PHANTOMS]++;
+    }
+    return 0;
+}
+
+static int part_emit_hook(uint16_t addr) {
+    (void)addr;
+    if (s_b.cur < 0) return 0;
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    s_b.parts[s_b.cur].flags |= MM2_PART_EMITTED;
+    if ((r.x >> 2) < 64) s_b.owner[r.x >> 2] = s_b.cur;
+    return 0;
+}
+
+static int part_join_hook(uint16_t addr) {
+    (void)addr;
+    if (s_b.z00_restore) {
+        POKE(0x00, s_b.z00);
+        s_b.z00_restore = 0;
+    }
+    return 0;
+}
+
+static int hud_bar_hook(uint16_t addr) {
+    (void)addr;
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    if (s_b.hud_count < 4) s_b.hud_start[s_b.hud_count++] = r.x >> 2;
+    return 0;
+}
+
+static int cmp_key(const void *a, const void *b) {
+    const Mm2Part *p = a, *q = b;
+    if (p->key != q->key) return p->key < q->key ? -1 : 1;
+    return 0;
+}
+
+/* The OAM page is final: latch it with the list, the camera and the run. */
+static int oam_dma_hook(uint16_t addr) {
+    (void)addr;
+    Mm2Frame *f = &g_mm2_frame;
+    f->valid = 1;
+    f->stage = RAM(RAM_zcurrent_stage);
+    f->scroll_direction = RAM(RAM_zscroll_direction);
+    f->cam = camera16();
+    f->run_start = RAM(RAM_zstart_scrolling_mapset);
+    f->run_end = RAM(RAM_zend_scrolling_mapset);
+    memcpy(f->oam, mm2_ram + RAM_OAM, 256);
+    int n = 0;
+    for (int i = 0; i < s_b.count && n < MM2_MAX_PARTS; i++) f->parts[n++] = s_b.parts[i];
+    /* slots no object routine wrote: the health bars, READY, ... */
+    uint8_t hud[64] = { 0 };
+    for (int h = 0; h < s_b.hud_count; h++)
+        for (int k = 0; k < 7; k++) if (s_b.hud_start[h] + k < 64) hud[s_b.hud_start[h] + k] = 1;
+    uint16_t phantoms = 0;
+    for (int s = 0; s < 64 && n < MM2_MAX_PARTS; s++) {
+        if (s_b.owner[s] >= 0) continue;
+        const uint8_t *o = f->oam + s * 4;
+        if (o[0] >= 0xEF) continue;
+        Mm2Part *p = &f->parts[n++];
+        p->y = o[0];
+        p->tile = o[1];
+        p->attr = o[2];
+        p->rel = o[3];
+        p->key = (uint8_t)s;
+        p->flags = hud[s] ? MM2_PART_HUD : MM2_PART_FOREIGN;
+        s_stat[hud[s] ? ST_HUD : ST_FOREIGN]++;
+    }
+    f->count = (uint16_t)n;
+    f->phantoms = phantoms;
+    qsort(f->parts, (size_t)n, sizeof f->parts[0], cmp_key);
+    s_stat[ST_LATCHES]++;
+    return 0;
+}
+
+/* ---- configuration ---- */
+
+static const struct { const char *id; } SITES[] = {
+    { "mm2.widescreen.sprites-init" }, { "mm2.widescreen.sprites" }, { "mm2.widescreen.object-begin" },
+    { "mm2.widescreen.part" },         { "mm2.widescreen.part-emit" }, { "mm2.widescreen.part-join" },
+    { "mm2.widescreen.hud-bar" },      { "mm2.widescreen.oam-dma" },
+};
+
+void mm2_sprites_configure(int enabled) {
+    s_enabled = enabled;
+    for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++) nes_mod_set_function_hook_enabled(SITES[i].id, enabled);
+}
+
+/* ---- save states: the latched frame the next picture is drawn from ---- */
+
+static int save_frame(uint8_t *data, int cap) {
+    if (cap < (int)sizeof g_mm2_frame) return -1;
+    memcpy(data, &g_mm2_frame, sizeof g_mm2_frame);
+    return sizeof g_mm2_frame;
+}
+static int validate_frame(const uint8_t *data, int len) {
+    uint32_t version;
+    if (!len) return 1;
+    if (len != (int)sizeof g_mm2_frame) return 0;
+    memcpy(&version, data, sizeof version);
+    return version == 1;
+}
+static int load_frame(const uint8_t *data, int len) {
+    if (!len) { memset(&g_mm2_frame, 0, sizeof g_mm2_frame); g_mm2_frame.version = 1; return 1; }
+    if (!validate_frame(data, len)) return 0;
+    memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
+    page_reset();
+    return 1;
+}
+
+void mm2_sprites_register(void) {
+    if (!nes_mod_register_function_entry_plugin("mm2.widescreen.sprites-init", 0xCC6C, sprites_init_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.sprites", 0xCC77, sprites_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.object-begin", 0xCE69, object_begin_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.part", 0xCECE, part_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.part-emit", 0xCEE2, part_emit_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.part-join", 0xCEED, part_join_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.hud-bar", 0xCFA8, hud_bar_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.oam-dma", 0xD019, oam_dma_hook) ||
+        !nes_mod_register_savestate_hook("mm2.widescreen.frame", save_frame, load_frame) ||
+        !nes_mod_register_savestate_validator("mm2.widescreen.frame", validate_frame))
+        fprintf(stderr, "[Widescreen] Failed to register the sprite hooks\n");
+}
