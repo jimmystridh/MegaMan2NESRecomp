@@ -109,7 +109,7 @@ static int part_hook(uint16_t addr) {
      * path (offset +127, X 255: carry), so no phantom takes an OAM slot. */
     uint8_t z00 = RAM(0x00);
     int native = z00 + offset;
-    if (native >= 0 && native <= 255 && native != rel) {
+    if (g_mm2_view_width > 256 && native >= 0 && native <= 255 && native != rel) {
         s_b.z00 = z00;
         s_b.z00_restore = 1;
         POKE(0x00, 0xFF);

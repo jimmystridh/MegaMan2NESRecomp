@@ -83,11 +83,14 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   original window would have created it. It then runs from the state it was created in. A
   preview that leaves the wide window is deleted the way the original deletes it
   (`_set_object_is_oob`), and the spawn table retreats past it as in the original.
-* **Slots.** The 16 enemy/item slots can run out. While fewer than 4 are free the spawn
-  window falls back to the original one, so margin previews never take the slots the
-  original window's entries need; entries are taken nearest the camera first (the table is
-  sorted by X). `slot_full_events` in the log counts the entries the original code itself
-  would lose.
+* **Slots.** The 16 enemy/item slots can run out. The wide spawn window is limited by the
+  stage's spawn tables (`$B600`/`$B700` enemies, `$BA00`/`$BA40` items, read from the stage
+  bank): the entries the original window consumes come first (the original consumes an entry
+  even when no slot is free, its own loss), then the extra ones nearest the camera, leaving 4
+  slots free; an extra entry that does not fit stays in the table until the camera reaches it.
+  `slot_full_events`, `frames_16_of_16`, `reserve_frames` in the log measure it per route (see
+  the bead for the numbers); the same count appears with the mod's limiter idle (Crash Man's
+  checkpoint start), i.e. it is the original's own loss.
 * **Standing on platforms.** `_check_stand_object` compares 8-bit camera-relative X; for a
   platform beyond the picture the camera is placed on Mega Man (or out of reach for one
   128 or more pixels away) for that one subtraction.

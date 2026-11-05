@@ -9,13 +9,14 @@ MODE: off (mod off: hashes, compared with --baseline-root when given),
 Per route: OUTROOT/MODE/<route>/{input.txt,hash,log.jsonl,run.log,p_*.png}.
 Routes are cyc-host input schedules (see qa_route.py for the +N / INCLUDE syntax).
 """
-import argparse, subprocess, sys, json
+import argparse, subprocess, sys, json, threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qa_route
 
 ROOT = Path(__file__).resolve().parent.parent
+EXPAND_LOCK = threading.Lock()
 
 def mode_args(mode):
     if mode == 'off':
@@ -34,13 +35,15 @@ def run_one(args, route):
     name = Path(route).stem
     out = Path(args.outroot) / args.mode.replace(':', '-').replace(',', '_') / name
     out.mkdir(parents=True, exist_ok=True)
-    qa_route.STATES.clear()
-    last, lines = qa_route.expand(route)
+    with EXPAND_LOCK:                      # qa_route keeps the SAVESTATE list in a module global
+        qa_route.STATES.clear()
+        last, lines = qa_route.expand(route)
+        states = list(qa_route.STATES)
     frames = args.frames or last + 120
     (out / 'input.txt').write_text('\n'.join(lines) + '\n')
     cmd = [args.exe, args.rom, '--frames', str(frames), '--input', str(out / 'input.txt'), '--no-save',
            '--hash-out', str(out / 'hash')]
-    for f, n in qa_route.STATES:
+    for f, n in states:
         cmd += ['--save-state', f'{f}:{out / (n + ".cycstate")}']
     ma = mode_args(args.mode)
     if args.mode != 'off':
