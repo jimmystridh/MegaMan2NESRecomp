@@ -262,8 +262,8 @@ static bool x_option(void *ctx, const char *name, const char *value) {
 
 static void log_state(void) {
     char buf[1024];
-    int n = snprintf(buf, sizeof buf, "{\"frame\":%llu,\"status\":%u,\"x\":%u,\"y\":%u,\"flag\":%u,\"hp\":%u,\"bhp\":%u,\"ai\":%u,\"scr\":%u,", (unsigned long long)s_frame,
-                     RAM(Z_status), RAM(A_obj_x), RAM(A_obj_y), RAM(A_obj_flag), RAM(A_obj_hp), RAM(A_obj_hp + 1), RAM(Z_boss_ai), RAM(A_obj_screen));
+    int n = snprintf(buf, sizeof buf, "{\"frame\":%llu,\"status\":%u,\"x\":%u,\"y\":%u,\"flag\":%u,\"hp\":%u,\"bhp\":%u,\"ai\":%u,\"scr\":%u,\"sx\":%u,", (unsigned long long)s_frame,
+                     RAM(Z_status), RAM(A_obj_x), RAM(A_obj_y), RAM(A_obj_flag), RAM(A_obj_hp), RAM(A_obj_hp + 1), RAM(Z_boss_ai), RAM(A_obj_screen), (unsigned)((RAM(A_obj_x) - RAM(Z_scroll_x)) & 255));
     n += mm2_slide_json(buf + n, (int)sizeof buf - n);
     buf[n++] = ',';
     n += mm2_charge_json(buf + n, (int)sizeof buf - n);

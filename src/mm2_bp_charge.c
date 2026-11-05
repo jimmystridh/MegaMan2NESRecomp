@@ -193,6 +193,7 @@ static void release(int c) {
 
 /* ---- hook sites ---- */
 
+static void steer(void);
 int mm2_charge_dispatch(void) {
     uint8_t st = RAM(Z_status), held = RAM(Z_joy_held), fresh = RAM(Z_joy_new);
     int slide = g_bp.slide && mm2_slide_active();
@@ -200,8 +201,10 @@ int mm2_charge_dispatch(void) {
         if (C.counter) s_stat[ST_CANCEL]++;
         C.counter = 0;
         C.pending = 0;
-        palette_normal();
+        if (RAM(Z_weapon) != 0) C.flashing = 0;          /* the game has repainted Mega Man for the new weapon */
+        else palette_normal();
         s_last_counter = 0;
+        steer();
         return 0;
     }
     int alive = st >= 3 && st <= 10;                     /* MM4 state < 4: ground, air, slide, ladder */
@@ -225,6 +228,7 @@ int mm2_charge_dispatch(void) {
     }
     /* no new shot of any kind while a full shot flies (a press still starts a charge) */
     if (full_alive()) POKE(Z_joy_new, RAM(Z_joy_new) & (uint8_t)~BTN_B);
+    steer();
     return 0;
 }
 
@@ -245,7 +249,12 @@ static void shot_ai(int slot, Shot *sh) {
     }
 }
 
-int mm2_charge_after_run(void) {
+/* Steer the charged shots once per frame, before the game moves them: from the dispatch (every loop that runs
+ * Mega Man) or the after-run site, whichever comes first. */
+static uint64_t s_steered = ~0ull;
+static void steer(void) {
+    if (s_steered == mm2_bp_frame()) return;
+    s_steered = mm2_bp_frame();
     for (int s = 2; s <= 4; s++) {
         Shot *sh = &C.shot[s];
         if (!sh->kind) continue;
@@ -255,8 +264,8 @@ int mm2_charge_after_run(void) {
     }
     if (RAM(Z_status) == 0)                                /* teleporting: nothing of ours stays on screen */
         for (int s = 2; s <= 4; s++) memset(&C.shot[s], 0, sizeof C.shot[s]);
-    return 0;
 }
+int mm2_charge_after_run(void) { steer(); return 0; }
 
 static int sprite_for(const Shot *sh) {          /* index into s_spr (sid - 0x31) */
     const AnimRec *ar = sh->anim == 0x20 ? &s_anim[0] : sh->anim == 0x23 ? &s_anim[1] : &s_anim[2];
@@ -364,6 +373,7 @@ void mm2_charge_configure(int enabled) {
 }
 
 void mm2_charge_reset(void) {
+    s_steered = ~0ull;
     memset(&C, 0, sizeof C);
     memset(s_stat, 0, sizeof s_stat);
     s_last_counter = 0;
@@ -384,6 +394,7 @@ int mm2_charge_state_get(uint8_t *buf, int cap) {
 }
 int mm2_charge_state_set(const uint8_t *buf, int len) {
     if (len != (int)sizeof C) return 0;
+    s_steered = ~0ull;
     memcpy(&C, buf, sizeof C);
     return 1;
 }

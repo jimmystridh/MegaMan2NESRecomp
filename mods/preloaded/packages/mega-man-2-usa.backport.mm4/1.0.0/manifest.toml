@@ -28,10 +28,11 @@ id = "mega-man-2-usa.backport.slide"
 feature = "slide"
 id = "mm4-usa"
 label = "Mega Man 4 ROM"
-description = "Select a legally owned Mega Man 4 (USA) ROM. Its graphics and constants are read at launch and never copied."
+description = "Select a legally owned Mega Man 4 (USA) ROM. Its graphics, constants and sound data are read at launch and never copied."
 format = "nes"
 identity = "Mega Man 4 (USA)"
 size = 524288
+shared = true
 normalized_sha1 = "673a888c468abe33fb0b3f063c6837dd21d5d32b"
 
 [[feature]]
@@ -54,4 +55,5 @@ description = "Select a legally owned Mega Man 4 (USA) ROM. Its graphics, consta
 format = "nes"
 identity = "Mega Man 4 (USA)"
 size = 524288
+shared = true
 normalized_sha1 = "673a888c468abe33fb0b3f063c6837dd21d5d32b"
