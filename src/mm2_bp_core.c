@@ -29,9 +29,16 @@ int g_bp_audio_enabled = 1;
 
 static uint64_t s_frame;
 static uint64_t s_hits[8];
+static uint64_t s_hit_sites[6];     /* the damage sites, by address: E666 E669 E66C A611 A612 A615 */
+static void count_hit(uint16_t a) {
+    static const uint16_t A[6] = { 0xE666, 0xE669, 0xE66C, 0xA611, 0xA612, 0xA61E };
+    for (int i = 0; i < 6; i++) if (A[i] == a) s_hit_sites[i]++;
+}
 static FILE *s_log;
 static long s_chr_dump_frame = -1;
 static const char *s_chr_dump_path;
+static long s_scan_frame = -1;
+static const char *s_scan_path;
 
 uint64_t mm2_bp_frame(void) { return s_frame; }
 
@@ -47,6 +54,67 @@ bool mm2_bp_chr_upload(uint16_t ppu_addr, const uint8_t *tile16) {
     for (int i = 0; i < 16; i++)
         if (!cyc_mod_chr_poke((uint16_t)(ppu_addr + i), tile16[i])) return false;
     return true;
+}
+
+/* ---- borrowed tiles ---- */
+
+static const uint8_t *chr_tile(int idx) {
+    size_t n = 0;
+    const uint8_t *c = cyc_chr_ram(&n);
+    return c && (size_t)(idx * 16 + 16) <= n ? c + idx * 16 : NULL;
+}
+
+void mm2_bp_tiles_take(const uint8_t *slots, const uint8_t (*pix)[16], int n, uint8_t (*backup)[16], uint8_t *valid) {
+    for (int i = 0; i < n; i++) {
+        const uint8_t *cur = chr_tile(slots[i]);
+        if (!cur) continue;
+        if (memcmp(cur, pix[i], 16)) memcpy(backup[i], cur, 16);     /* what the game has there now */
+        mm2_bp_chr_upload((uint16_t)(slots[i] * 16), pix[i]);
+    }
+    *valid = 1;
+}
+
+void mm2_bp_tiles_return(const uint8_t *slots, const uint8_t (*pix)[16], int n, uint8_t (*backup)[16], uint8_t valid) {
+    if (!valid) return;
+    for (int i = 0; i < n; i++) {
+        const uint8_t *cur = chr_tile(slots[i]);
+        /* only if it is still ours: the game may have loaded something else there (menu, stage change) */
+        if (cur && !memcmp(cur, pix[i], 16)) mm2_bp_chr_upload((uint16_t)(slots[i] * 16), backup[i]);
+    }
+}
+
+/* ---- terrain probes ---- */
+
+int mm2_bp_probe_class(int x16, int y) {
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    int hi = y >> 8;     /* arithmetic: a negative offset borrows from the screen byte */
+    cyc_mod_poke(0x08, (uint8_t)x16);
+    cyc_mod_poke(0x09, (uint8_t)(x16 >> 8));
+    cyc_mod_poke(0x0A, (uint8_t)y);
+    cyc_mod_poke(0x0B, (uint8_t)(RAM(Z_out_of_screen) + hi));
+    if (!cyc_mod_call(0xCBA2 /* _appearing_block_collision */, &r)) return -1;
+    return cyc_mod_peek(0x00);
+}
+
+/* Developer scan: the class of every 8x8 tile of the stage (screens 0-31, y 0-239) as rows of digits. */
+int mm2_bp_scan_stage(const char *path) {
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    if (!cyc_mod_isolate_begin()) { fclose(f); return 0; }
+    fprintf(f, "stage %d\n", RAM(Z_stage));
+    for (int col = 0; col < 32 * 32; col++) {
+        char row[31];
+        for (int ty = 0; ty < 30; ty++) {
+            int c = mm2_bp_probe_class(col * 8, ty * 8);
+            row[ty] = c < 0 ? '?' : (char)('0' + c);
+        }
+        row[30] = 0;
+        fprintf(f, "%04X %s\n", col * 8, row);
+    }
+    cyc_mod_isolate_end();
+    fclose(f);
+    return 1;
 }
 
 /* ---- features ---- */
@@ -127,6 +195,7 @@ static void x_frame_end(void *ctx) {
     if (g_bp.slide) mm2_slide_frame_end();
     if (g_bp.charge) mm2_charge_frame_end();
     if (s_log) log_state();
+    if (s_scan_path && (long)s_frame == s_scan_frame) mm2_bp_scan_stage(s_scan_path);
     if (s_chr_dump_path && (long)s_frame == s_chr_dump_frame) {
         size_t n = 0;
         const uint8_t *chr = cyc_chr_ram(&n);
@@ -150,6 +219,7 @@ static const CycHostOption OPTIONS[] = {
     { "--mm2bp-chr-dump", true, "FRAME:FILE: write CHR RAM after that frame (probes)" },
     { "--slide", true, "on | off: the MM4 slide backport (overrides Mods; needs --mm4-rom)" },
     { "--charge", true, "on | off: the MM4 charged buster backport (overrides Mods; needs --mm4-rom)" },
+    { "--mm2bp-scan", true, "FRAME:FILE: write the stage's terrain classes after that frame (probes)" },
     { "--mm4-rom", true, "FILE: the Mega Man 4 (USA) image the backports read" },
 };
 
@@ -165,6 +235,13 @@ static bool x_option(void *ctx, const char *name, const char *value) {
         s_chr_dump_frame = atol(value);
         s_chr_dump_path = colon + 1;
         return s_chr_dump_frame > 0;
+    }
+    if (!strcmp(name, "--mm2bp-scan")) {
+        char *colon = strchr((char *)value, ':');
+        if (!colon) return false;
+        s_scan_frame = atol(value);
+        s_scan_path = colon + 1;
+        return s_scan_frame > 0;
     }
     if (!strcmp(name, "--mm4-rom")) {
         char why[160];
@@ -185,11 +262,14 @@ static bool x_option(void *ctx, const char *name, const char *value) {
 
 static void log_state(void) {
     char buf[1024];
-    int n = snprintf(buf, sizeof buf, "{\"frame\":%llu,\"status\":%u,\"x\":%u,\"y\":%u,\"flag\":%u,", (unsigned long long)s_frame,
-                     RAM(Z_status), RAM(A_obj_x), RAM(A_obj_y), RAM(A_obj_flag));
+    int n = snprintf(buf, sizeof buf, "{\"frame\":%llu,\"status\":%u,\"x\":%u,\"y\":%u,\"flag\":%u,\"hp\":%u,\"bhp\":%u,\"ai\":%u,\"scr\":%u,", (unsigned long long)s_frame,
+                     RAM(Z_status), RAM(A_obj_x), RAM(A_obj_y), RAM(A_obj_flag), RAM(A_obj_hp), RAM(A_obj_hp + 1), RAM(Z_boss_ai), RAM(A_obj_screen));
     n += mm2_slide_json(buf + n, (int)sizeof buf - n);
     buf[n++] = ',';
     n += mm2_charge_json(buf + n, (int)sizeof buf - n);
+    n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"hits\":[%llu,%llu,%llu,%llu,%llu],\"hitsites\":[%llu,%llu,%llu,%llu,%llu,%llu]", (unsigned long long)s_hits[0],
+                  (unsigned long long)s_hits[1], (unsigned long long)s_hits[2], (unsigned long long)s_hits[3], (unsigned long long)s_hits[4], (unsigned long long)s_hit_sites[0], (unsigned long long)s_hit_sites[1],
+                  (unsigned long long)s_hit_sites[2], (unsigned long long)s_hit_sites[3], (unsigned long long)s_hit_sites[4], (unsigned long long)s_hit_sites[5]);
     fprintf(s_log, "%.*s}\n", n, buf);
 }
 
@@ -262,13 +342,25 @@ static int h_sprites_done(uint16_t a) {
     return 0;
 }
 static int h_contact(uint16_t a) { (void)a; s_hits[4]++; return g_bp.slide ? mm2_slide_contact() : 0; }
+static int h_hit_scale(uint16_t a) { count_hit(a); return g_bp.charge ? mm2_charge_hit_scale() : 0; }
+static int h_hit_rec_enemy(uint16_t a) { count_hit(a); return g_bp.charge ? mm2_charge_hit_record_enemy() : 0; }
+static int h_hit_rec_boss(uint16_t a) { count_hit(a); return g_bp.charge ? mm2_charge_hit_record_boss() : 0; }
+static int h_hit_restore(uint16_t a) { count_hit(a); return g_bp.charge ? mm2_charge_hit_restore() : 0; }
 
 static const Site SITES[] = {
     { "mm2.bp.dispatch",     0x84F9, h_dispatch,     USE_SLIDE | USE_CHARGE },
-    { "mm2.bp.after-run",    0x823C, h_after_run,    USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.after-run",    0x8187, h_after_run,    USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.after-run-b",  0x823C, h_after_run,    USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.after-run-c",  0xC822, h_after_run,    USE_SLIDE | USE_CHARGE },
     { "mm2.bp.object-begin", 0xCE69, h_object_begin, USE_SLIDE | USE_CHARGE },
     { "mm2.bp.sprites-done", 0xCCE5, h_sprites_done, USE_SLIDE | USE_CHARGE },
     { "mm2.bp.contact",      0xE58A, h_contact,      USE_SLIDE },
+    { "mm2.bp.hit-enemy-dmg",     0xE666, h_hit_scale,      USE_CHARGE },
+    { "mm2.bp.hit-enemy-destroy", 0xE669, h_hit_rec_enemy,  USE_CHARGE },
+    { "mm2.bp.hit-enemy-after",   0xE66C, h_hit_restore,    USE_CHARGE },
+    { "mm2.bp.hit-boss-dmg",      0xA611, h_hit_scale,      USE_CHARGE },
+    { "mm2.bp.hit-boss-destroy",  0xA612, h_hit_rec_boss,   USE_CHARGE },
+    { "mm2.bp.hit-boss-final",    0xA61E, h_hit_restore,    USE_CHARGE },
 };
 
 void mm2_bp_refresh_hooks(void) {

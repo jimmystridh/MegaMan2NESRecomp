@@ -86,6 +86,7 @@ def main():
     ap.add_argument('--rom', default=str(ROOT / 'Mega Man 2 (USA).nes'))
     ap.add_argument('--shot-every', type=int, default=120)
     ap.add_argument('--no-interp', action='store_true', help='skip the interpreter-only parity run')
+    ap.add_argument('--extra', action='append', default=[], help='extra argument for the game exe (repeatable), e.g. --extra=--slide --extra=on')
     a = ap.parse_args()
 
     last, lines = expand(a.route)
@@ -100,7 +101,7 @@ def main():
     if (out / 'native.hash').exists():
         (out / 'native.hash').replace(prev)
 
-    base = [a.exe, a.rom, '--frames', str(frames), '--input', str(out / 'input.txt'), '--no-save']
+    base = [a.exe, a.rom, '--frames', str(frames), '--input', str(out / 'input.txt'), '--no-save'] + a.extra
     native = base + ['--hash-out', str(out / 'native.hash'), '--screenshot', str(out / 's.png'),
                      '--shot-every', str(a.shot_every), '--miss-log', str(out / 'miss.txt'),
                      '--mem-frame', str(frames - 1), '--mem-out', str(out / 'mem_end.txt'),

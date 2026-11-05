@@ -1,0 +1,42 @@
+# Charged Mega Buster exercises in the stage's opening area (relative frames).
++0 RIGHT
++20 -
+# a lemon tap, then a half charge (hold ~45 frames), then a full charge (hold ~110 frames)
++0 B
++3 -
++30 -
++0 B
++45 B
++1 -
++40 -
++0 B
++110 B
++1 -
++60 -
+# charge while jumping, release in the air
++0 B
++5 A+B
++40 B
++1 -
++60 -
+# charge, slide while charging (release during the slide fires when it ends)
++0 B
++30 B
++0 DOWN+A+B
++1 DOWN+B
++10 B
++1 -
++60 -
+# full charge facing left
++0 LEFT
++3 LEFT+B
++105 LEFT+B
++1 -
++80 -
+# keep the button down across a hop, release, tap again
++0 RIGHT+B
++60 RIGHT+A+B
++60 RIGHT
++3 B
++4 -
++60 -

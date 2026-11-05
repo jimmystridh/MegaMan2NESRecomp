@@ -111,24 +111,14 @@ enum { ST_START, ST_END_TIMER, ST_END_WALL, ST_END_FALL, ST_END_JUMP, ST_END_OTH
 typedef struct { int x16; int y; } Pt;
 static int probe_open(void) { return cyc_mod_isolate_begin(); }
 
-/* tile class at world (x16, y) as the game computes it (0 background, 1 block, 2 ladder, 3 spike, 4 water, 5/6 conveyor, 7 ice) */
-static int probe_class(int x16, int y) {
-    CycModRegs r;
-    cyc_mod_regs(&r);
-    int hi = (y >> 8);   /* arithmetic: negative offsets borrow from the screen byte */
-    cyc_mod_poke(0x08, (uint8_t)x16);
-    cyc_mod_poke(0x09, (uint8_t)(x16 >> 8));
-    cyc_mod_poke(0x0A, (uint8_t)y);
-    cyc_mod_poke(0x0B, (uint8_t)(RAM(Z_out_of_screen) + hi));
-    if (!cyc_mod_call(ADDR_APPEAR_COLL, &r)) return -1;
-    return cyc_mod_peek(0x00);
-}
+static int probe_class(int x16, int y) { return mm2_bp_probe_class(x16, y); }
 static int solid_h(int c) { return c == 1 || (c >= 5 && c <= 7); }
 
 static int obj_x16(void) { return RAM(A_obj_screen) << 8 | RAM(A_obj_x); }
 static int obj_y(void) { return RAM(A_obj_y); }
 
 /* ---- donor extraction (mm2_slide_configure) ---- */
+static void tiles_prepare(void);
 static int load_data(void) {
     if (!g_mm4.prg) return 0;
     SlideData *d = &s_data;
@@ -151,39 +141,24 @@ static int load_data(void) {
     /* sanity: the first part is the face tile 2F, palette 1, and the timer is 26 */
     if (d->tile[0] != 0x2F || d->attr[0] != 0x01 || d->timer_frames != SLIDE_FRAMES_MM4) return 0;
     d->ok = 1;
+    tiles_prepare();
     return 1;
 }
 
 /* ---- the tile manager (frame end) ---- */
-static const uint8_t *chr_tile(int idx) {
-    size_t n = 0;
-    const uint8_t *c = cyc_chr_ram(&n);
-    return c && (size_t)(idx * 16 + 16) <= n ? c + idx * 16 : NULL;
+static uint8_t s_slots[SLIDE_PARTS + 3];
+static uint8_t s_allpix[SLIDE_PARTS + 3][16];
+static void tiles_prepare(void) {
+    for (int i = 0; i < SLIDE_PARTS; i++) { s_slots[i] = SLOT_SLIDE[i]; memcpy(s_allpix[i], s_data.pix[i], 16); }
+    for (int i = 0; i < 3; i++) { s_slots[SLIDE_PARTS + i] = SLOT_DUST[i]; memcpy(s_allpix[SLIDE_PARTS + i], s_data.dust_pix[i], 16); }
 }
-static int same16(const uint8_t *a, const uint8_t *b) { return a && !memcmp(a, b, 16); }
-
-static void tiles_give(void) {   /* take the borrowed slots */
-    for (int i = 0; i < SLIDE_PARTS + 3; i++) {
-        int slot = i < SLIDE_PARTS ? SLOT_SLIDE[i] : SLOT_DUST[i - SLIDE_PARTS];
-        const uint8_t *ours = i < SLIDE_PARTS ? s_data.pix[i] : s_data.dust_pix[i - SLIDE_PARTS];
-        const uint8_t *cur = chr_tile(slot);
-        if (!cur) continue;
-        if (!same16(cur, ours)) {            /* what the game has there now is what we give back later */
-            memcpy(S.backup[i], cur, 16);
-        }
-        mm2_bp_chr_upload((uint16_t)(slot * 16), ours);
-    }
-    S.bk_valid = 1;
+static void tiles_give(void) {
+    mm2_bp_tiles_take(s_slots, (const uint8_t (*)[16])s_allpix, SLIDE_PARTS + 3, S.backup, &S.bk_valid);
     S.tiles_in = 1;
 }
 static void tiles_return(void) {
     if (!S.tiles_in) return;
-    for (int i = 0; i < SLIDE_PARTS + 3; i++) {
-        int slot = i < SLIDE_PARTS ? SLOT_SLIDE[i] : SLOT_DUST[i - SLIDE_PARTS];
-        const uint8_t *ours = i < SLIDE_PARTS ? s_data.pix[i] : s_data.dust_pix[i - SLIDE_PARTS];
-        /* only if it is still ours: the game may have loaded something else there (menu, stage change) */
-        if (S.bk_valid && same16(chr_tile(slot), ours)) mm2_bp_chr_upload((uint16_t)(slot * 16), S.backup[i]);
-    }
+    mm2_bp_tiles_return(s_slots, (const uint8_t (*)[16])s_allpix, SLIDE_PARTS + 3, S.backup, S.bk_valid);
     S.tiles_in = 0;
 }
 
@@ -408,6 +383,8 @@ int mm2_slide_contact(void) {
     cyc_mod_set_regs(&r);
     return 0;
 }
+
+int mm2_slide_active(void) { return S.active; }
 
 /* ---- host glue ---- */
 

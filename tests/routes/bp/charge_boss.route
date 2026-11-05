@@ -1,0 +1,38 @@
+# Boss room: charge and fire at the boss (relative frames, from the boss door).  The boss's health is
+# logged by --mm2bp-log ("bhp"), so the damage mapping is measured from the route.
++0 RIGHT
++60 -
+# half charges facing the boss on both sides, full charges between
++0 B
++45 B
++1 -
++30 -
++0 B
++110 B
++1 -
++60 -
++0 LEFT
++3 LEFT+B
++45 LEFT+B
++1 -
++30 -
++0 LEFT+B
++110 LEFT+B
++1 -
++60 -
+# a lemon burst for comparison
++0 B
++4 -
++4 B
++4 -
++4 B
++4 -
++60 -
++0 RIGHT+B
++110 RIGHT+B
++1 -
++60 -
++0 B
++45 B
++1 -
++90 -

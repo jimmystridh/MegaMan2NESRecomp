@@ -1,0 +1,53 @@
+# Slide exercises in the stage's opening area (relative frames; ground at the start of every stage).
+# Down+A slides in the facing direction (or the held one); each slide is 26 frames.
++0 RIGHT
++30 -
+# plain slide right, Down held through it
++0 DOWN+A
++1 DOWN
++40 -
+# slide left (direction held)
++0 DOWN+LEFT+A
++1 DOWN+LEFT
++40 -
+# slide, then reverse after 6 frames (the turn ends it one step later)
++0 RIGHT
++10 -
++0 DOWN+RIGHT+A
++1 DOWN+RIGHT
++5 LEFT
++3 -
++30 -
+# slide, release Down and press A: jump out of the slide
++0 DOWN+A
++1 DOWN
++8 -
++1 A
++2 -
++50 -
+# Down+A in the air does nothing; Down+A on landing slides
++0 A
++10 DOWN+A
++40 -
+# shoot (B) during a slide: no shot; shoot after
++0 DOWN+A+B
++1 DOWN+B
++6 B
++30 -
++0 B
++5 -
+# run right with a slide every ~45 frames
++0 RIGHT
++20 DOWN+RIGHT+A
++1 DOWN+RIGHT
++40 RIGHT
++20 DOWN+RIGHT+A
++1 DOWN+RIGHT
++40 RIGHT
++20 DOWN+RIGHT+A
++1 DOWN+RIGHT
++40 RIGHT+A
++25 RIGHT
++20 DOWN+RIGHT+A
++1 DOWN+RIGHT
++40 -

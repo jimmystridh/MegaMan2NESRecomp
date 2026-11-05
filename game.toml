@@ -15,10 +15,22 @@ length = 8
 crc32 = 0xBB76BAB3
 
 [[mod_function_hook]]
-id = "mm2.bp.after-run"   # main loop: after JSR _run_megaman (JSR _run_weapons_trajectory)
+id = "mm2.bp.after-run"   # gameplay loop: after JSR _run_megaman (JSR _run_weapons_trajectory)
+addr = 0x8187
+length = 8
+crc32 = 0x2E991C0B
+
+[[mod_function_hook]]
+id = "mm2.bp.after-run-b"   # the other loop calling _run_megaman at $8239
 addr = 0x823C
 length = 8
 crc32 = 0x5D90E3D0
+
+[[mod_function_hook]]
+id = "mm2.bp.after-run-c"   # the fixed-bank loop calling _run_megaman at $C81F
+addr = 0xC822
+length = 8
+crc32 = 0x2E991C0B
 
 [[mod_function_hook]]
 id = "mm2.bp.object-begin"   # _object_common: an object is about to be drawn ($2B = its slot)
@@ -37,4 +49,40 @@ id = "mm2.bp.contact"   # _object_hit: CMP weapon_collision_ycoord,Y with A = |M
 addr = 0xE58A
 length = 8
 crc32 = 0x9B751A26
+
+[[mod_function_hook]]
+id = "mm2.bp.hit-enemy-dmg"   # buster vs enemy: JSR calc_difficulty, $00 = damage, X = weapon slot, $2B = enemy
+addr = 0xE666
+length = 8
+crc32 = 0x445EDF1F
+
+[[mod_function_hook]]
+id = "mm2.bp.hit-enemy-destroy"   # buster vs enemy: LSR aobject_flag,X destroys the shot
+addr = 0xE669
+length = 8
+crc32 = 0x7B2F788A
+
+[[mod_function_hook]]
+id = "mm2.bp.hit-enemy-after"   # buster vs enemy: the shot was destroyed (LDA #$2B, hit sound)
+addr = 0xE66C
+length = 8
+crc32 = 0x775D5069
+
+[[mod_function_hook]]
+id = "mm2.bp.hit-boss-dmg"   # buster vs boss (bank $0B): PHP, $00 = damage, X = weapon slot
+addr = 0xA611
+length = 8
+crc32 = 0x1AE68F19
+
+[[mod_function_hook]]
+id = "mm2.bp.hit-boss-destroy"   # buster vs boss: LSR aobject_flag,X destroys the shot
+addr = 0xA612
+length = 8
+crc32 = 0x04E501F1
+
+[[mod_function_hook]]
+id = "mm2.bp.hit-boss-final"   # buster vs boss: after JSR calc_difficulty ($00 = the final damage)
+addr = 0xA61E
+length = 8
+crc32 = 0x3B6863E2
 # END mm4 backports hook sites

@@ -118,7 +118,17 @@ void mm2_bp_logf(const char *fmt, ...);
 uint64_t mm2_bp_frame(void);          /* frames run since power on */
 bool mm2_bp_chr_upload(uint16_t ppu_addr, const uint8_t *tile16);   /* one 8x8 tile into CHR RAM */
 
+/* terrain class at world (x16, y) as the game computes it; call inside an isolated scope (mm2_bp_core.c) */
+int mm2_bp_probe_class(int x16, int y);
+int mm2_bp_scan_stage(const char *path);     /* dev: every tile class of the stage into a file */
+
+/* Borrowed CHR tiles: put n 16-byte tiles into the given sprite-table slots (saving what the game had there
+ * unless it is already ours) and give them back (only slots still holding ours).  Call between frames. */
+void mm2_bp_tiles_take(const uint8_t *slots, const uint8_t (*pix)[16], int n, uint8_t (*backup)[16], uint8_t *valid);
+void mm2_bp_tiles_return(const uint8_t *slots, const uint8_t (*pix)[16], int n, uint8_t (*backup)[16], uint8_t valid);
+
 /* ---- slide (mm2_bp_slide.c) ---- */
+int  mm2_slide_active(void);
 int  mm2_slide_dispatch(void);        /* hook callbacks (return nonzero = handled) */
 int  mm2_slide_after_run(void);
 int  mm2_slide_object_begin(void);
@@ -137,6 +147,10 @@ int  mm2_charge_dispatch(void);
 int  mm2_charge_after_run(void);
 int  mm2_charge_object_begin(void);
 int  mm2_charge_sprites_done(void);
+int  mm2_charge_hit_scale(void);            /* damage sites: scale, record (enemy/boss), restore */
+int  mm2_charge_hit_record_enemy(void);
+int  mm2_charge_hit_record_boss(void);
+int  mm2_charge_hit_restore(void);
 void mm2_charge_configure(int enabled);
 void mm2_charge_reset(void);
 void mm2_charge_frame_end(void);
