@@ -1,0 +1,12 @@
+# Wily 5 refight leg (relative frames, begins +3 after the caller): tap-fire B walking right with a hop (low-gravity rooms).
++3 RIGHT+B
++3 RIGHT
++3 RIGHT+B
++3 RIGHT
++3 RIGHT+B
++3 RIGHT
++3 RIGHT+B
++3 RIGHT
++3 RIGHT+A+B
++15 RIGHT+A
++9 RIGHT

@@ -1,0 +1,39 @@
+# bubble stage: boot -> stage select -> stage start -> checkpoint teleport -> boss.
+INCLUDE boot_to_select.route
+# Stage select: cursor $2A=01 (Bubble slot, unbeaten) makes START legal; the real
+# stage id is then forced ($2A = stage id: 0 heat 1 air 2 wood 3 bubble 4 quick
+# 5 flash 6 metal 7 crash) so the game's own stage load runs for bubble.
+850 HOLD 002A 01
++10 START
++1 HOLD 002A 3
++5 -
++20 UNHOLD 002A
+INCLUDE protect.route
+# Stage start: ~10 s of real play once "READY" has finished (~1540).
+1540 -
+INCLUDE play_start.route
+# Checkpoint teleport: Bubble's last checkpoint (index 2) starts on screen $14,
+# the boss door screen is $15 (draw_last_door_screen_id). Dropping Mega Man
+# into a pit with $0440 = $16 makes the game's own death code (home/
+# megaman_death.asm: screen >= checkpoint mapset id -> $B0) respawn him there.
+2150 POKE 0440 14
++0 POKE 04A0 F0
+# One-hit kills: enemies and (once its health bar has filled, $B1 >= 2) the boss.
+2560 HOLD_MAX 06D0-06DF 01
++0 HOLD_MAX 06C1 01 IF 00B1 >= 02
+2700 RIGHT
+3150 -
+INCLUDE boss_shoot.route
+# Weapon get ($B1 = $FF at ~4183): the get-weapon screen
+# run until the menu (engine/get_weapon.asm, up ~4850). START on PASSWORD shows the
+# password until A, then SELECT moves the cursor to STAGE SELECT and START returns
+# to the stage select ($2A = 0 there).
+4900 START
++5 -
++400 A
++5 -
++250 SELECT
++5 -
++30 START
++5 -
++500 -

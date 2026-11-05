@@ -1,0 +1,13 @@
+# Pause menu -> Mega Buster (engine/menu.asm): from an Item page, DOWN wraps to the page toggle
+# (index 0), START flips to page 1, DOWN reaches index 1 = Mega Buster, START selects it.
++0 START
++4 -
++60 DOWN
++4 -
++30 START
++4 -
++60 DOWN
++4 -
++30 START
++4 -
++100 -

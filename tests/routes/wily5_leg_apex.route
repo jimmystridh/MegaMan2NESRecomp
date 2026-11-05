@@ -1,0 +1,12 @@
+# Wily Machine 2 sweep leg (relative frames, ~50 frames): its hit box is small (half-size ~10x12 around the cockpit,
+# y~119), so tap-fire B at the jump apex (apex ~16-26 frames after A) while facing right. Vertical jump, no drift.
++3 A
++14 A+B
++2 A
++2 A+B
++2 A
++2 A+B
++2 A
++2 A+B
++2 -
++24 -

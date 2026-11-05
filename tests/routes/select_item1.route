@@ -1,0 +1,21 @@
+# Pause menu -> Item-1 (engine/menu.asm): START opens the menu with the cursor on the current
+# weapon; UP/DOWN to the page toggle (index 0), START flips to page 2 (F, M, C, Item-1,
+# Item-2, Item-3); DOWN x4 reaches Item-1, START selects it and closes the menu.
+# Starts from the Mega Buster (cursor index 1): UP -> toggle.
++0 START
++4 -
++60 UP
++4 -
++30 START
++4 -
++60 DOWN
++4 -
++20 DOWN
++4 -
++20 DOWN
++4 -
++20 DOWN
++4 -
++30 START
++4 -
++100 -

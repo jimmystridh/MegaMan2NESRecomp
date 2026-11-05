@@ -1,0 +1,24 @@
+# Pause menu -> Item-3 (engine/menu.asm): START opens the menu with the cursor on weapon 0;
+# UP moves to the page toggle (index 0), START flips to page 2 (F, M, C, Item-1, Item-2, Item-3),
+# DOWN x6 reaches Item-3, START selects it and closes the menu (Mega Man teleports back in).
++0 START
++4 -
++60 UP
++4 -
++30 START
++4 -
++60 DOWN
++4 -
++20 DOWN
++4 -
++20 DOWN
++4 -
++20 DOWN
++4 -
++20 DOWN
++4 -
++20 DOWN
++4 -
++30 START
++4 -
++100 -

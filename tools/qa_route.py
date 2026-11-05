@@ -4,6 +4,8 @@ A route is a cycle-host `--input` schedule (pad lines and cyc_cheat.h
 POKE/HOLD/HOLD_MAX/HOLD_MIN/UNHOLD lines) with two conveniences:
 
   +N <command>        N frames after the previous line's frame
+  SAVESTATE <name>    (as a command) write <out>/<name>.cycstate after that
+                      frame, for loading in a windowed build (eyeball hand-off)
   INCLUDE <file>      splice another route (relative to this file); its
                       frames continue from the current frame
   # ...               comment
@@ -24,6 +26,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+STATES = []
 
 
 def expand(path, frame=0, out=None, depth=0):
@@ -42,7 +45,11 @@ def expand(path, frame=0, out=None, depth=0):
             frame += int(head[1:])
         else:
             frame = int(head)
-        out.append(f'{frame} {rest.strip()}')
+        rest = rest.strip()
+        if rest.upper().startswith('SAVESTATE '):
+            STATES.append((frame, rest.split(None, 1)[1].strip()))
+            continue
+        out.append(f'{frame} {rest}')
     return frame if depth else (frame, out)
 
 
@@ -98,7 +105,9 @@ def main():
                      '--shot-every', str(a.shot_every), '--miss-log', str(out / 'miss.txt'),
                      '--mem-frame', str(frames - 1), '--mem-out', str(out / 'mem_end.txt'),
                      '--ring-out', str(out / 'ring.txt')]
-    summary = {'route': str(a.route), 'frames': frames}
+    for f, name in STATES:
+        native += ['--save-state', f'{f}:{out / (name + ".cycstate")}']
+    summary = {'route': str(a.route), 'frames': frames, 'states': [f'{n}@{f}' for f, n in STATES]}
     rc = run(native, out / 'native.log')
     summary['native_exit'] = rc
     summary.update(coverage(out / 'native.log'))
