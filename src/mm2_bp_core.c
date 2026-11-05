@@ -25,6 +25,7 @@
 const uint8_t *mm2_bp_ram;
 Mm2BpConfig g_bp;
 int g_bp_log;
+int g_bp_audio_enabled = 1;
 
 static uint64_t s_frame;
 static uint64_t s_hits[8];

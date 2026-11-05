@@ -90,7 +90,8 @@ typedef struct {
     int      charge_damage_mm4;       /* 1 = MM4 damage ratios, 0 = ... */
 } Mm2BpConfig;
 extern Mm2BpConfig g_bp;
-extern int g_bp_log;                  /* verbose per-frame log requested */
+extern int g_bp_log;
+extern int g_bp_audio_enabled;       /* play MM4's sound effects (the donor driver) */                  /* verbose per-frame log requested */
 
 void mm2_bp_set_feature(int which, int enabled);   /* 0 slide, 1 charge */
 void mm2_bp_reset_features(void);
