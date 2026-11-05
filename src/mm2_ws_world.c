@@ -95,6 +95,47 @@ bool mm2_world_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette) 
     return true;
 }
 
+bool mm2_world_tile_screen(int stage, int screen, int x, int wy, uint8_t *tile, uint8_t *palette) {
+    return mm2_world_tile(stage, screen * 256 + (x & 255), wy, tile, palette);
+}
+
+void mm2_world_component(int stage, int scroll_index, int cur_start, int cur_end, int *left, int *right) {
+    int l = cur_start, r = cur_end;
+    *left = l;
+    *right = r;
+    if (!s_prg || scroll_index < 0 || scroll_index > 0x3F0) return;
+    const uint8_t *tbl = s_prg + (size_t)(stage & 7) * BANK_SIZE + 0x3400;
+    for (int i = scroll_index; i > 0 && (tbl[i - 1] & 0xE0) == 0x20; i--) {   /* doors on the left */
+        l = l - 1 - (tbl[i - 1] & 0x1F);
+    }
+    for (int i = scroll_index; (tbl[i] & 0xE0) == 0x20 && tbl[i + 1] != 0xFF && i < 0x3F0; i++)   /* doors on the right */
+        r += 1 + (tbl[i + 1] & 0x1F);
+    if (l < 0) l = cur_start;
+    if (r > 0x27) r = cur_end;
+    *left = l;
+    *right = r;
+}
+
+bool mm2_world_vertical_target(int stage, int scroll_index, int dir, int cam_screen, int cur_start, int cur_end,
+                               int *start, int *end, int *screen) {
+    if (!s_prg || scroll_index < 0 || scroll_index > 0x3FE) return false;
+    const uint8_t *tbl = s_prg + (size_t)(stage & 7) * BANK_SIZE + 0x3400;
+    /* _check_scroll tests the run's start first: the previous entry's flag for the opposite
+     * direction (scroll_down $40 for up, scroll_up $80 for down) sends the camera back */
+    if (cam_screen == cur_start && scroll_index > 0 && (tbl[scroll_index - 1] & (dir == 1 ? 0x40 : 0x80))) {
+        *end = cur_start - 1;
+        *start = *end - (tbl[scroll_index - 1] & 0x1F);
+        *screen = cam_screen - 1;
+        return *start >= 0;
+    }
+    uint8_t e = tbl[scroll_index + 1];
+    if (e == 0xFF || e == 0 || cam_screen != cur_end) return false;
+    *start = cur_end + 1;
+    *end = *start + (e & 0x1F);
+    *screen = cam_screen + 1;
+    return *end <= 0x27;
+}
+
 int mm2_view_left(int cam, int width, int run_left, int run_right, int *native_x0) {
     int left;
     if (run_right - run_left <= width) {

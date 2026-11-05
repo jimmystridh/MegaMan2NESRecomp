@@ -70,6 +70,17 @@ bool mm2_world_shadow_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *pa
 /* The 8x8 background tile and its palette (0-3) at world pixel (wx, wy) of
  * the stage's map, as the game's own streaming draws it. wy 0-255. */
 bool mm2_world_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette);
+/* The same by screen and the column within it (0-255). */
+bool mm2_world_tile_screen(int stage, int screen, int x, int wy, uint8_t *tile, uint8_t *palette);
+/* A vertical transition from the run [cur_start, cur_end] at scroll_index in direction
+ * dir (1 up, 3 down), as _check_scroll chooses it: the run scrolled into (read from the
+ * stage's scroll table at $B400 of its bank) and its first screen.  False when the
+ * table has none. */
+/* The screens a run is joined to by door links (an entry's $20 flag means a door to the next
+ * run): [left, right] screens of the chain, with the world on both sides of a door real. */
+void mm2_world_component(int stage, int scroll_index, int cur_start, int cur_end, int *left, int *right);
+bool mm2_world_vertical_target(int stage, int scroll_index, int dir, int cam_screen, int cur_start, int cur_end,
+                               int *start, int *end, int *screen);
 /* The map's extent for the horizontal run [start, end] (screens): world X
  * [start * 256, end * 256 + 256). */
 static inline int mm2_run_left(int start) { return start * 256; }
@@ -100,6 +111,10 @@ typedef struct {
     uint8_t  stage, scroll_direction;
     int32_t  cam;              /* camera world X the picture was drawn with */
     uint8_t  run_start, run_end;
+    uint8_t  next_start, next_end;   /* during a vertical transition: the run being scrolled into */
+    uint8_t  scroll_index, next_screen;  /* the screen scrolled into */
+    uint8_t  comp_left, comp_right;      /* the screens joined to the run by doors (the whole room chain) */
+    uint8_t  next_comp_left, next_comp_right, pad3, pad4;
     uint8_t  oam[256];
     uint16_t count;
     uint16_t phantoms;         /* parts the game wrote at a wrapped position (removed from its OAM) */

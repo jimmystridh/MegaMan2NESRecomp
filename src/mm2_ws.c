@@ -35,7 +35,7 @@ static uint64_t s_ext_clock, s_ext_gen;
 
 /* what the last composed picture did, for the probes */
 static struct {
-    uint64_t wide, pillar_scene, pillar_vertical, pillar_scroll, pillar_decode, pillar_other;
+    uint64_t vertical_frames, wide, pillar_scene, pillar_vertical, pillar_scroll, pillar_decode, pillar_other;
     int cam, view_left, native_x0, run_left, run_right, matched, compared;
     int sprite_parts;
     int last_reason;
@@ -49,40 +49,66 @@ static const char *const REASON[] = { "wide", "disabled", "no-frame", "vertical-
 
 enum { PLAYFIELD_LINE = 100 };
 
+/* The screen and the row each visible line shows.  In a vertical transition the two
+ * nametables hold the screen being left and the screen scrolled into, one above the
+ * other: a line's nametable (the scroll's vertical bit) picks which. */
+typedef struct { int16_t screen, row; } LineMap;
+static LineMap s_lines[240];
+
+static int vertical_scroll(void) {
+    return cyc_render_line_scroll_y(0) != 0 || cyc_render_line_scroll_y(239) != 239;
+}
+
 static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *native, void *user) {
     (void)user;
     (void)native;
     (void)native_x0;
     const Mm2Frame *f = &g_mm2_frame;
-    int reason = R_WIDE;
+    int reason = R_WIDE, vertical = 0;
     if (!g_mm2_enabled || !mm2_world_ready()) reason = R_DISABLED;
     else if (!f->valid) reason = R_NOFRAME;
-    else if (f->scroll_direction & 1) reason = R_VERTICAL;
     else if (!(cyc_render_line_mask(PLAYFIELD_LINE) & 0x08)) reason = R_BG_OFF;
-    else if (cyc_render_line_scroll_y(0) != 0 || cyc_render_line_scroll_y(239) != 239) reason = R_SCROLL_Y;
-    int cam = f->cam;
-    int run_left = mm2_run_left(f->run_start), run_right = mm2_run_right(f->run_end);
+    else if (vertical_scroll()) {
+        if (f->scroll_direction & 1) vertical = 1;
+        else reason = R_SCROLL_Y;
+    }
+    int cam = f->cam, s_old = cam >> 8;
+    /* the run, joined to the rooms its doors open into: the world is real on both sides of a door */
+    int run_left = mm2_run_left(f->comp_left), run_right = mm2_run_right(f->comp_right);
+    if (reason == R_WIDE && vertical && (cam & 255) != 0) reason = R_VERTICAL;   /* a vertical scroll never moves X */
     if (reason == R_WIDE && cyc_render_line_scroll_x(PLAYFIELD_LINE) != (cam & 511)) reason = R_SCROLL_X;
     /* a screen transition (a door) carries the camera past the run's end */
     if (reason == R_WIDE && (cam < run_left - 256 || cam + 256 > run_right + 256)) reason = R_RUN;
     if (cam < run_left) run_left = cam;
     if (cam + 256 > run_right) run_right = cam + 256;
     if (reason == R_WIDE && !cyc_render_background(s_bg)) reason = R_NOBG;
+    for (int y = 0; y < 240; y++) {
+        if (!vertical) { s_lines[y].screen = (int16_t)s_old; s_lines[y].row = (int16_t)y; continue; }
+        int ny = cyc_render_line_scroll_y(y), n = ny / 240;
+        s_lines[y].row = (int16_t)(ny % 240);
+        s_lines[y].screen = (int16_t)(n == (s_old & 1) ? s_old : f->next_screen);
+    }
     /* The terrain the map decodes to must be the terrain the nametables hold:
      * screens that are not a stage's map (menus, cutscenes, a boss's drawn
      * arena) fail this and keep the native picture. */
     int matched = 0, compared = 0;
     if (reason == R_WIDE) {
-        for (int r = 0; r < 30; r++)
+        for (int y = 0; y < 240; y += 8) {
+            int ny = vertical ? cyc_render_line_scroll_y(y) : y;
+            if (vertical && (ny % 8)) continue;
+            int r = (ny % 240) >> 3, ntsel = ny / 240;
             for (int c = 0; c < 32; c++) {
                 int wx = cam + c * 8;
                 uint8_t tile, pal;
-                if (!mm2_world_tile(f->stage, wx, r * 8, &tile, &pal)) continue;
-                uint16_t at = (uint16_t)(0x2000 + ((wx >> 8) & 1) * 0x400 + r * 32 + ((wx >> 3) & 31));
+                if (!mm2_world_tile_screen(f->stage, s_lines[y].screen, wx & 255, s_lines[y].row & ~7, &tile, &pal)) continue;
+                uint16_t at = (uint16_t)(0x2000 + (vertical ? ntsel * 0x800 : 0) + ((wx >> 8) & 1) * 0x400 + r * 32 +
+                                         ((wx >> 3) & 31));
                 compared++;
                 if (cyc_render_nametable(at) == tile) matched++;
             }
-        if (compared < 900 || matched * 100 < compared * 85) reason = R_DECODE;
+        }
+        /* a frame the game's own object phases drew is a stage even where it draws its own arena */
+        if (!f->gameplay && (compared < (vertical ? 400 : 900) || matched * 100 < compared * 85)) reason = R_DECODE;
     }
     s_c.matched = matched;
     s_c.compared = compared;
@@ -94,12 +120,14 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
         else s_c.pillar_scene++;
         return 0;
     }
+    s_c.vertical_frames += vertical;
 
     /* The extents the view anchors to follow a section change at a few pixels
      * per frame (a new run's edge must not snap the picture); a checkpoint
-     * load or a new stage takes them at once. */
+     * load or a new stage takes them at once.  A vertical transition anchors to the
+     * run being left. */
     uint64_t clock = mm2_sprites_stat(3);
-    if (!s_ext_valid || s_ext_gen != mm2_world_generation() || clock < s_ext_clock || clock - s_ext_clock > 600) {
+    if (vertical || !s_ext_valid || s_ext_gen != mm2_world_generation() || clock < s_ext_clock || clock - s_ext_clock > 600) {
         s_ext_left = run_left;
         s_ext_right = run_right;
     } else {
@@ -124,7 +152,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     s_c.run_left = run_left;
     s_c.run_right = run_right;
     cyc_render_set_native_origin(nx0);
-    mm2_world_sync(f->stage, cam);
+    if (!vertical) mm2_world_sync(f->stage, cam);
 
     uint32_t colors[4][4];
     uint32_t backdrop = cyc_render_color(0);
@@ -135,29 +163,38 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     for (int y = 0; y < H; y++) {
         uint32_t *row = &out[y * W];
         uint8_t *op = &s_opaque[y * W];
+        int sl = y < 240 ? s_lines[y].screen : s_old, wy = y < 240 ? s_lines[y].row : y;
+        /* the run the line's screen belongs to */
+        int rs = sl == s_old ? f->comp_left : f->next_comp_left, re = sl == s_old ? f->comp_right : f->next_comp_right;
         for (int x = 0; x < W;) {
             int wx = vl + x;
             if (wx >= cam && wx < cam + 256) {
                 row[x] = s_bg[y * 256 + (wx - cam)];
                 op[x] = bg_opaque[y * 256 + (wx - cam)];
                 x++;
-            } else if (wx >= run_left && wx < run_right && y < 240) {
-                uint8_t tile, pal;
-                if (!mm2_world_shadow_tile(f->stage, wx, y, &tile, &pal)) { op[x] = 0; x++; continue; }
-                uint8_t lo = cyc_render_chr((uint16_t)(pattern + tile * 16 + (y & 7)));
-                uint8_t hi = cyc_render_chr((uint16_t)(pattern + tile * 16 + (y & 7) + 8));
-                int end = x + (8 - (wx & 7));
-                if (end > W) end = W;
-                /* stop at the native window's edge so its pixels stay exact */
-                if (wx < cam && wx + (end - x) > cam) end = x + (cam - wx);
-                for (; x < end; x++, wx++) {
-                    int shift = 7 - (wx & 7), px = ((lo >> shift) & 1) | (((hi >> shift) & 1) << 1);
-                    row[x] = colors[pal][px];
-                    op[x] = px != 0;
+                continue;
+            }
+            uint8_t tile = 0, pal = 0;
+            int ok = 0;
+            if (y < 240 && wx >= 0) {
+                if (vertical) {
+                    int t = sl + (wx >> 8) - (cam >> 8);
+                    ok = t >= rs && t <= re && mm2_world_tile_screen(f->stage, t, wx & 255, wy, &tile, &pal);
+                } else {
+                    ok = wx >= run_left && wx < run_right && mm2_world_shadow_tile(f->stage, wx, wy, &tile, &pal);
                 }
-            } else {
-                op[x] = 0;
-                x++;
+            }
+            if (!ok) { op[x] = 0; x++; continue; }
+            uint8_t lo = cyc_render_chr((uint16_t)(pattern + tile * 16 + (wy & 7)));
+            uint8_t hi = cyc_render_chr((uint16_t)(pattern + tile * 16 + (wy & 7) + 8));
+            int end = x + (8 - (wx & 7));
+            if (end > W) end = W;
+            /* stop at the native window's edge so its pixels stay exact */
+            if (wx < cam && wx + (end - x) > cam) end = x + (cam - wx);
+            for (; x < end; x++, wx++) {
+                int shift = 7 - (wx & 7), px = ((lo >> shift) & 1) | (((hi >> shift) & 1) << 1);
+                row[x] = colors[pal][px];
+                op[x] = px != 0;
             }
         }
     }
@@ -292,14 +329,14 @@ static int state_json(char *buf, int cap) {
                      "\"enabled\":%d,\"compositor\":%d,\"render_width\":%d,\"camera\":%d,\"run\":[%d,%d],"
                      "\"stage\":%d,\"reason\":\"%s\",\"matched\":%d,\"compared\":%d,\"view_left\":%d,\"native_x0\":%d,"
                      "\"wide_frames\":%llu,\"pillar\":{\"scene\":%llu,\"vertical\":%llu,\"scroll\":%llu,\"decode\":%llu},"
-                     "\"parts\":%d,\"drawn\":%d,\"phantoms\":%llu,\"latches\":%llu,\"spawns\":%d,\"hud_edges\":%d,\"frame_valid\":%d,"
+                     "\"vertical_frames\":%llu,\"gameplay\":%d,\"comp\":[%d,%d],\"parts\":%d,\"drawn\":%d,\"phantoms\":%llu,\"latches\":%llu,\"spawns\":%d,\"hud_edges\":%d,\"frame_valid\":%d,"
                      "\"scroll_direction\":%d,",
                      g_mm2_enabled, cyc_render_has_compositor(), cyc_video_width(), camera16(), RAM(RAM_zstart_scrolling_mapset),
                      RAM(RAM_zend_scrolling_mapset), RAM(RAM_zcurrent_stage), REASON[s_c.last_reason], s_c.matched,
                      s_c.compared, s_c.view_left, s_c.native_x0, (unsigned long long)s_c.wide,
                      (unsigned long long)s_c.pillar_scene, (unsigned long long)s_c.pillar_vertical,
-                     (unsigned long long)s_c.pillar_scroll, (unsigned long long)s_c.pillar_decode, f->count,
-                     s_c.sprite_parts, (unsigned long long)mm2_sprites_stat(1), (unsigned long long)mm2_sprites_stat(3),
+                     (unsigned long long)s_c.pillar_scroll, (unsigned long long)s_c.pillar_decode,
+                     (unsigned long long)s_c.vertical_frames, f->gameplay, f->comp_left, f->comp_right, f->count, s_c.sprite_parts, (unsigned long long)mm2_sprites_stat(1), (unsigned long long)mm2_sprites_stat(3),
                      (int)g_mm2_spawns, g_mm2_hud_edges, f->valid, RAM(RAM_zscroll_direction));
     n += mm2_game_json(buf + n, cap - n);
     return n;

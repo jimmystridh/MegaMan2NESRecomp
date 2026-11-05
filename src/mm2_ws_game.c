@@ -17,19 +17,25 @@
 int g_mm2_view_width = 256;
 
 static int s_enabled;
-static uint64_t s_stat[8];
-enum { ST_SPAWN_WIDE, ST_SPAWN_CLASSIC, ST_FRAMES_ENEMY, ST_FRAMES_WEAPON, ST_KILL_NATIVE, ST_KILL_MARGIN, ST_HIT_NATIVE, ST_HIT_MARGIN, ST_WEAPON_MARGIN };
+static uint64_t s_stat[16];
+enum { ST_SPAWN_WIDE, ST_SPAWN_CLASSIC, ST_FRAMES_ENEMY, ST_FRAMES_WEAPON, ST_KILL_NATIVE, ST_KILL_MARGIN, ST_HIT_NATIVE, ST_HIT_MARGIN, ST_WEAPON_MARGIN, ST_DORMANT, ST_ACTIVATED, ST_EVICTED, ST_SLOT_FULL, ST_RESERVE, ST_STAND_FRAMES };
 static uint8_t s_was_killed[32], s_prev_hp[32];
 
-uint64_t mm2_game_stat(int which) { return which >= 0 && which < 8 ? s_stat[which] : 0; }
+uint64_t mm2_game_stat(int which) { return which >= 0 && which < 16 ? s_stat[which] : 0; }
 
-void mm2_game_reset(void) { memset(s_stat, 0, sizeof s_stat); }
+static int s_slots_hist[17];
+static uint8_t s_dstate[32];
+static uint16_t s_dtag[32];
+enum { D_NONE = 0, D_DORMANT, D_ACTIVE, D_SKIP };
+
+void mm2_game_reset(void) { memset(s_stat, 0, sizeof s_stat); memset(s_slots_hist, 0, sizeof s_slots_hist); memset(s_dstate, 0, sizeof s_dstate); }
 /* Evidence for the probes: enemies the player's weapons killed (the handler's
  * kill sets the type to $06, 'killed'), by whether they stood in the native
  * picture or beyond it. */
 void mm2_game_frame_end(void) {
-    int cam = camera16();
+    int cam = camera16(), used = 0;
     for (int k = 0x10; k < 0x20; k++) {
+        if (!(RAM(RAM_aobject_flag + k) & 0x80)) s_dstate[k] = D_NONE; else used++;
         int killed = (RAM(RAM_aobject_flag + k) & 0x80) && RAM(RAM_aobject_pointer + k) == 0x06;
         if (killed && !s_was_killed[k]) {
             int rel = (RAM(RAM_aobject_screen + k) << 8 | RAM(RAM_aobject_xcoord + k)) - cam;
@@ -48,6 +54,7 @@ void mm2_game_frame_end(void) {
         int rel = (RAM(RAM_aobject_screen + k) << 8 | RAM(RAM_aobject_xcoord + k)) - cam;
         if (rel < 0 || rel >= 256) s_stat[ST_WEAPON_MARGIN]++;
     }
+    s_slots_hist[used]++;
 }
 
 /* The wide view's world span for the camera now: left inclusive, right inclusive. */
@@ -72,9 +79,22 @@ void mm2_game_view(int *left, int *right) {
     *right = r;
 }
 
+/* Free enemy/item slots ($10-$1F). */
+static int free_enemy_slots(void) {
+    int n = 0;
+    for (int k = 0x10; k < 0x20; k++) n += !(RAM(RAM_aobject_flag + k) & 0x80);
+    return n;
+}
+enum { SLOT_RESERVE = 4, MAX_SLOTS_SEEN = 16 };
+
 static int find_objects_hook(uint16_t addr) {
     (void)addr;
-    if (g_mm2_spawns != MM2_SPAWN_WIDENED || g_mm2_view_width <= 256) { s_stat[ST_SPAWN_CLASSIC]++; return 0; }
+    if (g_mm2_view_width <= 256) { s_stat[ST_SPAWN_CLASSIC]++; return 0; }
+    /* The wide window brings entries to life early; keep a reserve of slots for
+     * the entries the original window reaches (it consumes an entry even when
+     * no slot is free, which is the original's own loss).  Entries are taken
+     * nearest the camera first, as the table is sorted. */
+    if (free_enemy_slots() < SLOT_RESERVE) { s_stat[ST_RESERVE]++; return 0; }
     int l, r;
     mm2_game_view(&l, &r);
     POKE(0x08, (uint8_t)r);
@@ -82,6 +102,12 @@ static int find_objects_hook(uint16_t addr) {
     POKE(0x0A, (uint8_t)l);
     POKE(0x0B, (uint8_t)(l >> 8));
     s_stat[ST_SPAWN_WIDE]++;
+    return 0;
+}
+
+static int slot_full_hook(uint16_t addr) {
+    (void)addr;
+    s_stat[ST_SLOT_FULL]++;
     return 0;
 }
 
@@ -137,14 +163,54 @@ static void set_camera(int cam) {
     POKE(RAM_zscreen_id, (uint8_t)(cam >> 8));
 }
 
+/* The slot's identity in the spawn tables ($0100 enemies, $0130 items), so a
+ * slot reused by another entry is told from the object that was there. */
+static int slot_tag(int k) {
+    int j = k - 0x10;
+    if (RAM(0x0100 + j) != 0xFF) return 0x100 | RAM(0x0100 + j);
+    if (RAM(0x0130 + j) != 0xFF) return 0x200 | RAM(0x0130 + j);
+    return 0x300;
+}
+
+/* What the original does to an object that left the screen
+ * (_set_object_is_oob, home $EF8C): the flag's bit 7 clears and the spawn table
+ * forgets it (an item that was not picked up keeps its respawn flag). */
+static void delete_object(int k) {
+    int j = k - 0x10;
+    POKE(RAM_aobject_flag + k, (uint8_t)(RAM(RAM_aobject_flag + k) >> 1));
+    if (RAM(0x0100 + j) != 0xFF) {
+        POKE(0x0100 + j, 0xFF);
+    } else if (RAM(0x0130 + j) != 0xFF) {
+        POKE(0x0130 + j, 0xFF);
+        POKE(0x0140 + RAM(0x0120 + j), RAM(0x06C0 + k));
+    }
+}
+
 static int enemy_begin_hook(uint16_t addr) {
     (void)addr;
     s_e.active = 0;
     CycModRegs r;
     cyc_mod_regs(&r);
     int slot = r.x & 0x1F;
-    if (slot < 0x10 || !needs_frame(slot)) return 0;
-    int e = obj16(slot), mm = obj16(0);
+    if (slot < 0x10 || !s_enabled || g_mm2_view_width <= 256) return 0;
+    int e = obj16(slot), rel = e - camera16(), native = rel >= 0 && rel < 256;
+    int tag = slot_tag(slot);
+    if (s_dstate[slot] == D_NONE || s_dtag[slot] != tag) {
+        /* first sight of this object: with the original spawn timing it waits,
+         * drawn and frozen, until the original window would have created it */
+        s_dtag[slot] = (uint16_t)tag;
+        s_dstate[slot] = g_mm2_spawns == MM2_SPAWN_CLASSIC && !native ? D_DORMANT : D_ACTIVE;
+        if (s_dstate[slot] == D_DORMANT) s_stat[ST_DORMANT]++;
+    }
+    if (s_dstate[slot] == D_DORMANT) {
+        int wl, wr;
+        mm2_game_view(&wl, &wr);
+        if (native) { s_dstate[slot] = D_ACTIVE; s_stat[ST_ACTIVATED]++; }
+        else if (e < wl || e > wr) { delete_object(slot); s_dstate[slot] = D_SKIP; return 0; }
+        else return 0;                      /* stays frozen: dispatch is redirected */
+    }
+    if (s_dstate[slot] != D_ACTIVE || !needs_frame(slot)) return 0;
+    int mm = obj16(0);
     s_e.cam_lo = RAM(RAM_zscreen_xcoord);
     s_e.cam_hi = RAM(RAM_zscreen_id);
     s_e.z2d = RAM(0x2D);
@@ -158,6 +224,22 @@ static int enemy_begin_hook(uint16_t addr) {
     POKE(0x2F, 0);
     s_e.active = 1;
     s_stat[ST_FRAMES_ENEMY]++;
+    return 0;
+}
+
+/* `jmp ($0008)` into the handler: a frozen preview (or an object just
+ * deleted) gets an RTS instead (home $CC76, the end of _init_sprites). */
+static int enemy_dispatch_hook(uint16_t addr) {
+    (void)addr;
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    int slot = r.x & 0x1F;
+    if (s_enabled && g_mm2_view_width > 256 && slot >= 0x10 &&
+        (s_dstate[slot] == D_DORMANT || s_dstate[slot] == D_SKIP)) {
+        POKE(0x08, 0x76);
+        POKE(0x09, 0xCC);
+        if (s_dstate[slot] == D_SKIP) s_dstate[slot] = D_NONE;
+    }
     return 0;
 }
 
@@ -200,6 +282,40 @@ static int weapon_next_hook(uint16_t addr) {
     return 0;
 }
 
+/* ---- standing on a platform (engine/check_stand_object.asm $8CF4) ----
+ * Mega Man's and the platform's X are both taken against the 8-bit camera; a
+ * platform beyond the picture wraps and may stand 256 pixels from Mega Man.
+ * For a platform outside [0, 256) the camera is placed on Mega Man (or, for one
+ * 128 or more pixels away, so that it cannot match) for the one subtraction. */
+static struct { int active; uint8_t cam_lo, cam_hi; } s_s;
+
+static int stand_a_hook(uint16_t addr) {
+    (void)addr;
+    s_s.active = 0;
+    if (!s_enabled || g_mm2_view_width <= 256) return 0;
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    int slot = 0x10 + (r.x & 0x0F), p = obj16(slot), mm = obj16(0), rel = p - camera16();
+    if (rel >= 0 && rel < 256) return 0;
+    s_s.cam_lo = RAM(RAM_zscreen_xcoord);
+    s_s.cam_hi = RAM(RAM_zscreen_id);
+    int d = p - mm;
+    POKE(0x08, 0x80);
+    set_camera(d > -128 && d < 128 ? mm - 0x80 : p - 0xFF);
+    s_s.active = 1;
+    s_stat[ST_STAND_FRAMES]++;
+    return 0;
+}
+
+static int stand_b_hook(uint16_t addr) {
+    (void)addr;
+    if (!s_s.active) return 0;
+    POKE(RAM_zscreen_xcoord, s_s.cam_lo);
+    POKE(RAM_zscreen_id, s_s.cam_hi);
+    s_s.active = 0;
+    return 0;
+}
+
 static int init_checkpoint_hook(uint16_t addr) {
     (void)addr;
     mm2_world_reset();
@@ -207,6 +323,8 @@ static int init_checkpoint_hook(uint16_t addr) {
 }
 
 static const char *SITES[] = {
+    "mm2.widescreen.enemy-dispatch-a", "mm2.widescreen.enemy-dispatch-b", "mm2.widescreen.enemy-dispatch-c",
+    "mm2.widescreen.stand-a", "mm2.widescreen.stand-b", "mm2.widescreen.slot-full",
     "mm2.widescreen.init-checkpoint",
     "mm2.widescreen.find-objects", "mm2.widescreen.enemy-a",  "mm2.widescreen.enemy-b",  "mm2.widescreen.enemy-next-a",
     "mm2.widescreen.enemy-next-b", "mm2.widescreen.weapon-a", "mm2.widescreen.weapon-b", "mm2.widescreen.weapon-next",
@@ -214,7 +332,8 @@ static const char *SITES[] = {
 
 void mm2_game_configure(int enabled) {
     s_enabled = enabled;
-    s_e.active = s_w.active = 0;
+    s_e.active = s_w.active = s_s.active = 0;
+    memset(s_dstate, 0, sizeof s_dstate);
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++) nes_mod_set_function_hook_enabled(SITES[i], enabled);
 }
 
@@ -226,7 +345,17 @@ int mm2_game_json(char *buf, int cap) {
         int rel = (RAM(RAM_aobject_screen + k) << 8 | RAM(RAM_aobject_xcoord + k)) - cam;
         if (rel < 0 || rel >= 256) margin++;
     }
-    int n = snprintf(buf, (size_t)cap, "\"enemy_slots\":%d,\"enemy_margin\":%d,", used, margin);
+    char ds[17], fl[17];
+    for (int k = 0; k < 16; k++) { ds[k] = (char)('0' + s_dstate[0x10 + k]); fl[k] = RAM(RAM_aobject_flag + 0x10 + k) & 0x80 ? 'x' : '.'; }
+    ds[16] = fl[16] = 0;
+    int full16 = s_slots_hist[16], mx = 0;
+    for (int i = 0; i <= 16; i++) if (s_slots_hist[i]) mx = i;
+    int n = snprintf(buf, (size_t)cap,
+                     "\"dstate\":\"%s\",\"dflag\":\"%s\",\"enemy_slots\":%d,\"enemy_margin\":%d,\"slots_max\":%d,\"frames_16_of_16\":%d,\"dormant_total\":%llu,"
+                     "\"activated\":%llu,\"slot_full_events\":%llu,\"reserve_frames\":%llu,\"stand_frames\":%llu,",
+                     ds, fl, used, margin, mx, full16, (unsigned long long)s_stat[ST_DORMANT], (unsigned long long)s_stat[ST_ACTIVATED],
+                     (unsigned long long)s_stat[ST_SLOT_FULL], (unsigned long long)s_stat[ST_RESERVE],
+                     (unsigned long long)s_stat[ST_STAND_FRAMES]);
     return n + snprintf(buf + n, (size_t)(cap - n), "\"hits_native\":%llu,\"hits_margin\":%llu,\"weapon_margin_frames\":%llu,\"kills_native\":%llu,\"kills_margin\":%llu,\"spawn_wide\":%llu,\"spawn_classic\":%llu,\"enemy_frames\":%llu,\"weapon_frames\":%llu",
                     (unsigned long long)s_stat[ST_HIT_NATIVE], (unsigned long long)s_stat[ST_HIT_MARGIN], (unsigned long long)s_stat[ST_WEAPON_MARGIN], (unsigned long long)s_stat[ST_KILL_NATIVE], (unsigned long long)s_stat[ST_KILL_MARGIN], (unsigned long long)s_stat[ST_SPAWN_WIDE], (unsigned long long)s_stat[ST_SPAWN_CLASSIC],
                     (unsigned long long)s_stat[ST_FRAMES_ENEMY], (unsigned long long)s_stat[ST_FRAMES_WEAPON]);
@@ -235,6 +364,12 @@ int mm2_game_json(char *buf, int cap) {
 void mm2_game_register(void) {
     if (!nes_mod_register_function_entry_plugin("mm2.widescreen.find-objects", 0xD670, find_objects_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.init-checkpoint", 0xC4CD, init_checkpoint_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-dispatch-a", 0x9296, enemy_dispatch_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-dispatch-b", 0x92D5, enemy_dispatch_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-dispatch-c", 0x92E4, enemy_dispatch_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.stand-a", 0x8D23, stand_a_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.stand-b", 0x8D2B, stand_b_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.slot-full", 0xDA4D, slot_full_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-a", 0x9281, enemy_begin_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-b", 0x92B8, enemy_begin_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-next-a", 0x9299, enemy_next_hook) ||

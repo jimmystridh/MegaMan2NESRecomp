@@ -45,7 +45,7 @@ void mm2_sprites_reset(void) {
     for (int i = 0; i < 64; i++) s_b.owner[i] = -1;
     s_b.cur = -1;
     memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
-    g_mm2_frame.version = 1;
+    g_mm2_frame.version = 3;
     memset(s_stat, 0, sizeof s_stat);
 }
 
@@ -65,8 +65,10 @@ static int sprites_init_hook(uint16_t addr) {
     return 0;
 }
 
+static int s_sprites_calls;
 static int sprites_hook(uint16_t addr) {
     (void)addr;
+    s_sprites_calls++;
     return 0;
 }
 
@@ -161,6 +163,25 @@ static int oam_dma_hook(uint16_t addr) {
     f->cam = camera16();
     f->run_start = RAM(RAM_zstart_scrolling_mapset);
     f->run_end = RAM(RAM_zend_scrolling_mapset);
+    f->scroll_index = RAM(0x38);
+    f->gameplay = s_sprites_calls > 0;
+    s_sprites_calls = 0;
+    { int cl, cr; mm2_world_component(f->stage, f->scroll_index, f->run_start, f->run_end, &cl, &cr); f->comp_left = (uint8_t)cl; f->comp_right = (uint8_t)cr; }
+    f->next_comp_left = f->comp_left;
+    f->next_comp_right = f->comp_right;
+    f->next_start = f->run_start;
+    f->next_end = f->run_end;
+    f->next_screen = (uint8_t)(f->cam >> 8);
+    if (f->scroll_direction & 1) {
+        int ns, ne, sc;
+        if (mm2_world_vertical_target(f->stage, f->scroll_index, f->scroll_direction == 3 ? 3 : 1, f->cam >> 8,
+                                      f->run_start, f->run_end, &ns, &ne, &sc)) {
+            f->next_start = (uint8_t)ns;
+            f->next_end = (uint8_t)ne;
+            f->next_screen = (uint8_t)sc;
+            { int cl, cr; mm2_world_component(f->stage, f->scroll_index + (sc < f->run_start ? -1 : 1), ns, ne, &cl, &cr); f->next_comp_left = (uint8_t)cl; f->next_comp_right = (uint8_t)cr; }
+        }
+    }
     memcpy(f->oam, mm2_ram + RAM_OAM, 256);
     int n = 0;
     for (int i = 0; i < s_b.count && n < MM2_MAX_PARTS; i++) f->parts[n++] = s_b.parts[i];
@@ -214,10 +235,10 @@ static int validate_frame(const uint8_t *data, int len) {
     if (!len) return 1;
     if (len != (int)sizeof g_mm2_frame) return 0;
     memcpy(&version, data, sizeof version);
-    return version == 1;
+    return version == 3;
 }
 static int load_frame(const uint8_t *data, int len) {
-    if (!len) { memset(&g_mm2_frame, 0, sizeof g_mm2_frame); g_mm2_frame.version = 1; return 1; }
+    if (!len) { memset(&g_mm2_frame, 0, sizeof g_mm2_frame); g_mm2_frame.version = 3; return 1; }
     if (!validate_frame(data, len)) return 0;
     memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
     page_reset();

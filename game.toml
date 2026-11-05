@@ -93,6 +93,42 @@ length = 8
 crc32 = 0xAE7C96E7
 
 [[mod_function_hook]]
+id = "mm2.widescreen.enemy-dispatch-a"   # _run_enemies_ai: jmp ($0008) into the handler (a frozen preview gets an RTS)
+addr = 0x9296
+length = 8
+crc32 = 0x0AA10079
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-dispatch-b"   # _run_enemies_ai (time stopper loop): jmp ($0008)
+addr = 0x92D5
+length = 8
+crc32 = 0xABE1854D
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-dispatch-c"   # _run_enemies_ai (time stopper loop): jmp ($0008)
+addr = 0x92E4
+length = 8
+crc32 = 0x0AA10079
+
+[[mod_function_hook]]
+id = "mm2.widescreen.stand-a"   # _check_stand_object: a platform (slot $10+X) is about to be compared with Mega Man
+addr = 0x8D23
+length = 8
+crc32 = 0x359367A2
+
+[[mod_function_hook]]
+id = "mm2.widescreen.stand-b"   # _check_stand_object: the platform X is read; restore the camera
+addr = 0x8D2B
+length = 8
+crc32 = 0xC96591FE
+
+[[mod_function_hook]]
+id = "mm2.widescreen.slot-full"   # _check_object: no free enemy slot (an entry is lost)
+addr = 0xDA4D
+length = 8
+crc32 = 0xE24EAC63
+
+[[mod_function_hook]]
 id = "mm2.widescreen.weapon-a"   # _run_weapons_trajectory: a plain weapon (slot X) is about to move
 addr = 0xDCDD
 length = 8
