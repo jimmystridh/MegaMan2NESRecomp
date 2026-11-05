@@ -18,8 +18,8 @@ int g_mm2_view_width = 256;
 
 static int s_enabled;
 static uint64_t s_stat[8];
-enum { ST_SPAWN_WIDE, ST_SPAWN_CLASSIC, ST_FRAMES_ENEMY, ST_FRAMES_WEAPON, ST_KILL_NATIVE, ST_KILL_MARGIN };
-static uint8_t s_was_killed[32];
+enum { ST_SPAWN_WIDE, ST_SPAWN_CLASSIC, ST_FRAMES_ENEMY, ST_FRAMES_WEAPON, ST_KILL_NATIVE, ST_KILL_MARGIN, ST_HIT_NATIVE, ST_HIT_MARGIN, ST_WEAPON_MARGIN };
+static uint8_t s_was_killed[32], s_prev_hp[32];
 
 uint64_t mm2_game_stat(int which) { return which >= 0 && which < 8 ? s_stat[which] : 0; }
 
@@ -36,6 +36,17 @@ void mm2_game_frame_end(void) {
             s_stat[rel < 0 || rel >= 256 ? ST_KILL_MARGIN : ST_KILL_NATIVE]++;
         }
         s_was_killed[k] = (uint8_t)killed;
+        int hp = RAM(0x06C0 + k);
+        if ((RAM(RAM_aobject_flag + k) & 0x80) && s_prev_hp[k] && hp < s_prev_hp[k] && hp != 0x14) {
+            int rel = (RAM(RAM_aobject_screen + k) << 8 | RAM(RAM_aobject_xcoord + k)) - cam;
+            s_stat[rel < 0 || rel >= 256 ? ST_HIT_MARGIN : ST_HIT_NATIVE]++;
+        }
+        s_prev_hp[k] = (uint8_t)((RAM(RAM_aobject_flag + k) & 0x80) ? hp : 0);
+    }
+    for (int k = 2; k <= 9; k++) {
+        if (!(RAM(RAM_aobject_flag + k) & 0x80)) continue;
+        int rel = (RAM(RAM_aobject_screen + k) << 8 | RAM(RAM_aobject_xcoord + k)) - cam;
+        if (rel < 0 || rel >= 256) s_stat[ST_WEAPON_MARGIN]++;
     }
 }
 
@@ -216,8 +227,8 @@ int mm2_game_json(char *buf, int cap) {
         if (rel < 0 || rel >= 256) margin++;
     }
     int n = snprintf(buf, (size_t)cap, "\"enemy_slots\":%d,\"enemy_margin\":%d,", used, margin);
-    return n + snprintf(buf + n, (size_t)(cap - n), "\"kills_native\":%llu,\"kills_margin\":%llu,\"spawn_wide\":%llu,\"spawn_classic\":%llu,\"enemy_frames\":%llu,\"weapon_frames\":%llu",
-                    (unsigned long long)s_stat[ST_KILL_NATIVE], (unsigned long long)s_stat[ST_KILL_MARGIN], (unsigned long long)s_stat[ST_SPAWN_WIDE], (unsigned long long)s_stat[ST_SPAWN_CLASSIC],
+    return n + snprintf(buf + n, (size_t)(cap - n), "\"hits_native\":%llu,\"hits_margin\":%llu,\"weapon_margin_frames\":%llu,\"kills_native\":%llu,\"kills_margin\":%llu,\"spawn_wide\":%llu,\"spawn_classic\":%llu,\"enemy_frames\":%llu,\"weapon_frames\":%llu",
+                    (unsigned long long)s_stat[ST_HIT_NATIVE], (unsigned long long)s_stat[ST_HIT_MARGIN], (unsigned long long)s_stat[ST_WEAPON_MARGIN], (unsigned long long)s_stat[ST_KILL_NATIVE], (unsigned long long)s_stat[ST_KILL_MARGIN], (unsigned long long)s_stat[ST_SPAWN_WIDE], (unsigned long long)s_stat[ST_SPAWN_CLASSIC],
                     (unsigned long long)s_stat[ST_FRAMES_ENEMY], (unsigned long long)s_stat[ST_FRAMES_WEAPON]);
 }
 
