@@ -10,6 +10,7 @@
 #include "mm2_ws.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "mod_function_hooks.h"
@@ -18,12 +19,14 @@ int g_mm2_view_width = 256;
 
 static int s_enabled;
 static uint64_t s_stat[16];
-enum { ST_SPAWN_WIDE, ST_SPAWN_CLASSIC, ST_FRAMES_ENEMY, ST_FRAMES_WEAPON, ST_KILL_NATIVE, ST_KILL_MARGIN, ST_HIT_NATIVE, ST_HIT_MARGIN, ST_WEAPON_MARGIN, ST_DORMANT, ST_ACTIVATED, ST_EVICTED, ST_SLOT_FULL, ST_RESERVE, ST_STAND_FRAMES };
+enum { ST_SPAWN_WIDE, ST_SPAWN_CLASSIC, ST_FRAMES_ENEMY, ST_FRAMES_WEAPON, ST_KILL_NATIVE, ST_KILL_MARGIN, ST_HIT_NATIVE, ST_HIT_MARGIN, ST_WEAPON_MARGIN, ST_DORMANT, ST_ACTIVATED, ST_EVICTED, ST_SLOT_FULL, ST_RESERVE, ST_STAND_FRAMES, ST_DAMAGE_NEAR, ST_DAMAGE_FAR };
 static uint8_t s_was_killed[32], s_prev_hp[32];
 
 uint64_t mm2_game_stat(int which) { return which >= 0 && which < 16 ? s_stat[which] : 0; }
 
 static int s_slots_hist[17];
+static int s_prev_mm_hp;
+static inline int obj16(int slot);
 static uint8_t s_dstate[32];
 static uint16_t s_dtag[32];
 enum { D_NONE = 0, D_DORMANT, D_ACTIVE, D_SKIP };
@@ -55,6 +58,20 @@ void mm2_game_frame_end(void) {
         if (rel < 0 || rel >= 256) s_stat[ST_WEAPON_MARGIN]++;
     }
     s_slots_hist[used]++;
+    /* Mega Man's damage with an object near (a hit) or none within 80 pixels (a phantom hit would
+     * look like this; spikes and pits do too, which the original has as well) */
+    int hp = RAM(0x06C0);
+    if (s_prev_mm_hp && hp < s_prev_mm_hp && hp > 0) {
+        int near = 0, mm = obj16(0);
+        for (int k = 0x10; k < 0x20; k++) {
+            if (!(RAM(RAM_aobject_flag + k) & 0x80)) continue;
+            int d = obj16(k) - mm;
+            if (d < 0) d = -d;
+            if (d <= 80) near = 1;
+        }
+        s_stat[near ? ST_DAMAGE_NEAR : ST_DAMAGE_FAR]++;
+    }
+    s_prev_mm_hp = hp;
 }
 
 /* The wide view's world span for the camera now: left inclusive, right inclusive. */
@@ -87,16 +104,53 @@ static int free_enemy_slots(void) {
 }
 enum { SLOT_RESERVE = 4, MAX_SLOTS_SEEN = 16 };
 
+/* The spawn tables of the stage's bank: enemies ($B600 screens, $B700 X, 256 entries), items
+ * ($BA00, $BA40, 64), each ended by screen $FF; an entry's place is screen * 256 + X. */
+static int entry_pos(int stage, int kind, int idx) {
+    if (idx < 0 || idx >= (kind ? 64 : 256)) return -1;
+    int sc = mm2_world_bank_byte(stage, (uint16_t)((kind ? 0xBA00 : 0xB600) + idx));
+    int x = mm2_world_bank_byte(stage, (uint16_t)((kind ? 0xBA40 : 0xB700) + idx));
+    return sc == 0xFF ? -1 : sc * 256 + x;
+}
+
+static int cmp_int(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
+
+/* The wide window must not consume more spawn entries than there are free slots: the original
+ * window's own entries come first (they are consumed even when no slot is free, which is the
+ * original's loss), then the extra ones nearest the camera, leaving SLOT_RESERVE slots; an extra
+ * entry that does not fit stays in the table for when the camera reaches it. */
+static void limit_window(int *l, int *r, int cam, int stage, int right) {
+    int free = free_enemy_slots(), cap = 32, n0 = 0, n_extra = 0;
+    int extra[64 + 256];
+    (void)cap;
+    for (int kind = 0; kind < 2; kind++) {
+        if (right) {
+            int idx = RAM(kind ? RAM_zright_items_index : RAM_zright_enemies_index), p;
+            while ((p = entry_pos(stage, kind, idx)) >= 0 && p <= cam + 255) { n0++; idx++; }
+            while ((p = entry_pos(stage, kind, idx)) >= 0 && p <= *r && n_extra < 300) { extra[n_extra++] = p; idx++; }
+        } else {
+            int idx = RAM(kind ? RAM_zleft_items_index : RAM_zleft_enemies_index) - 1, p;
+            while ((p = entry_pos(stage, kind, idx)) >= 0 && p >= cam) { n0++; idx--; }
+            while ((p = entry_pos(stage, kind, idx)) >= 0 && p >= *l && n_extra < 300) { extra[n_extra++] = -p; idx--; }
+        }
+    }
+    int budget = free - SLOT_RESERVE - n0;
+    if (budget < 0) budget = 0;
+    if (n_extra <= budget) return;
+    qsort(extra, (size_t)n_extra, sizeof extra[0], cmp_int);      /* nearest first (right: ascending; left: -pos ascending) */
+    if (right) *r = extra[budget] - 1;
+    else *l = -extra[budget] + 1;
+    s_stat[ST_RESERVE]++;
+}
+
 static int find_objects_hook(uint16_t addr) {
     (void)addr;
     if (g_mm2_view_width <= 256) { s_stat[ST_SPAWN_CLASSIC]++; return 0; }
-    /* The wide window brings entries to life early; keep a reserve of slots for
-     * the entries the original window reaches (it consumes an entry even when
-     * no slot is free, which is the original's own loss).  Entries are taken
-     * nearest the camera first, as the table is sorted. */
-    if (free_enemy_slots() < SLOT_RESERVE) { s_stat[ST_RESERVE]++; return 0; }
-    int l, r;
+    int l, r, cam = camera16();
     mm2_game_view(&l, &r);
+    limit_window(&l, &r, cam, RAM(RAM_zcurrent_stage), (RAM(RAM_ztoward) & 0x40) != 0);
+    if (r < cam + 255) r = cam + 255;
+    if (l > cam) l = cam;
     POKE(0x08, (uint8_t)r);
     POKE(0x09, (uint8_t)(r >> 8));
     POKE(0x0A, (uint8_t)l);
@@ -352,10 +406,11 @@ int mm2_game_json(char *buf, int cap) {
     for (int i = 0; i <= 16; i++) if (s_slots_hist[i]) mx = i;
     int n = snprintf(buf, (size_t)cap,
                      "\"dstate\":\"%s\",\"dflag\":\"%s\",\"enemy_slots\":%d,\"enemy_margin\":%d,\"slots_max\":%d,\"frames_16_of_16\":%d,\"dormant_total\":%llu,"
-                     "\"activated\":%llu,\"slot_full_events\":%llu,\"reserve_frames\":%llu,\"stand_frames\":%llu,",
+                     "\"activated\":%llu,\"slot_full_events\":%llu,\"reserve_frames\":%llu,\"stand_frames\":%llu,\"damage_near\":%llu,\"damage_far\":%llu,",
                      ds, fl, used, margin, mx, full16, (unsigned long long)s_stat[ST_DORMANT], (unsigned long long)s_stat[ST_ACTIVATED],
                      (unsigned long long)s_stat[ST_SLOT_FULL], (unsigned long long)s_stat[ST_RESERVE],
-                     (unsigned long long)s_stat[ST_STAND_FRAMES]);
+                     (unsigned long long)s_stat[ST_STAND_FRAMES], (unsigned long long)s_stat[ST_DAMAGE_NEAR],
+                     (unsigned long long)s_stat[ST_DAMAGE_FAR]);
     return n + snprintf(buf + n, (size_t)(cap - n), "\"hits_native\":%llu,\"hits_margin\":%llu,\"weapon_margin_frames\":%llu,\"kills_native\":%llu,\"kills_margin\":%llu,\"spawn_wide\":%llu,\"spawn_classic\":%llu,\"enemy_frames\":%llu,\"weapon_frames\":%llu",
                     (unsigned long long)s_stat[ST_HIT_NATIVE], (unsigned long long)s_stat[ST_HIT_MARGIN], (unsigned long long)s_stat[ST_WEAPON_MARGIN], (unsigned long long)s_stat[ST_KILL_NATIVE], (unsigned long long)s_stat[ST_KILL_MARGIN], (unsigned long long)s_stat[ST_SPAWN_WIDE], (unsigned long long)s_stat[ST_SPAWN_CLASSIC],
                     (unsigned long long)s_stat[ST_FRAMES_ENEMY], (unsigned long long)s_stat[ST_FRAMES_WEAPON]);

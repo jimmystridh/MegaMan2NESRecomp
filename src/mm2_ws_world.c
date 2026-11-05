@@ -116,6 +116,11 @@ void mm2_world_component(int stage, int scroll_index, int cur_start, int cur_end
     *right = r;
 }
 
+uint8_t mm2_world_bank_byte(int stage, uint16_t addr) {
+    if (!s_prg || addr < 0x8000 || addr >= 0xC000) return 0xFF;
+    return s_prg[(size_t)(stage & 7) * BANK_SIZE + (addr - 0x8000)];
+}
+
 bool mm2_world_vertical_target(int stage, int scroll_index, int dir, int cam_screen, int cur_start, int cur_end,
                                int *start, int *end, int *screen) {
     if (!s_prg || scroll_index < 0 || scroll_index > 0x3FE) return false;
