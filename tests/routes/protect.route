@@ -1,0 +1,4 @@
+# QA assistance: full health, invincibility frames (no knockback), lives.
++0 HOLD 06C0 1C
++0 HOLD_MIN 004B 10
++0 HOLD 00A8 09

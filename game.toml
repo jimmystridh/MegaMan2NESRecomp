@@ -1,0 +1,8 @@
+# Mega Man 2 (USA, NES) - NESRecomp cycle-backend configuration.
+# Payload CRC32 0FCFC04D (header excluded), MMC1 (SGROM: 256 KiB PRG, CHR-RAM).
+# Coverage beyond static discovery comes from observed runs: cyc_seeds_usa.txt.
+
+[game]
+name = "Mega Man 2"
+output_prefix = "mega-man-2"
+console = "nes"

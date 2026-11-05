@@ -1,0 +1,44 @@
+cmake_minimum_required(VERSION 3.20)
+project(MegaMan2Recomp C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+
+set(NESRECOMP_ROOT "${CMAKE_SOURCE_DIR}/nesrecomp" CACHE PATH "NESRecomp engine checkout")
+set(NESRECOMP_ROM "" CACHE FILEPATH "Original North American Mega Man 2 ROM")
+if(NOT NESRECOMP_ROM AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Mega Man 2 (USA).nes")
+    set(NESRECOMP_ROM "${CMAKE_CURRENT_SOURCE_DIR}/Mega Man 2 (USA).nes" CACHE FILEPATH "Original Mega Man 2 ROM" FORCE)
+endif()
+if(NOT EXISTS "${NESRECOMP_ROM}")
+    message(FATAL_ERROR "Supply Mega Man 2 (USA).nes beside CMakeLists.txt or set NESRECOMP_ROM")
+endif()
+
+find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/rom_profile.py" "${NESRECOMP_ROM}"
+    RESULT_VARIABLE profile_result OUTPUT_VARIABLE profile OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT profile_result EQUAL 0)
+    message(FATAL_ERROR "Mega Man 2 ROM profile validation failed")
+endif()
+list(GET profile 0 megaman2_region)
+list(GET profile 1 megaman2_variant)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/rom_profile.py" "${NESRECOMP_ROM}")
+
+# Observed native coverage for this payload (`--miss-log`); a build input.
+set(NESRECOMP_CYCLE_SEEDS "${CMAKE_CURRENT_SOURCE_DIR}/cyc_seeds_${megaman2_variant}.txt" CACHE FILEPATH
+    "Cycle seed file (observed instruction starts)")
+set(NESRECOMP_HOST_COMPILER "" CACHE FILEPATH "Optional prebuilt host compiler")
+if(NOT EXISTS "${NESRECOMP_ROOT}/runner/cyc/project.cmake")
+    message(FATAL_ERROR "Mega Man 2 requires the cycle engine; set NESRECOMP_ROOT to a current NESRecomp checkout")
+endif()
+
+message(STATUS "Mega Man 2: ${megaman2_variant} payload, ${megaman2_region} timing")
+include("${NESRECOMP_ROOT}/runner/cyc/project.cmake")
+nesrecomp_add_cycle_game(MegaMan2Recomp
+    ROM "${NESRECOMP_ROM}"
+    GAME_CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/game.toml"
+    RECOMPILER "${NESRECOMP_HOST_COMPILER}"
+    SEED_FILE "${NESRECOMP_CYCLE_SEEDS}"
+    GAME_ID "mega-man-2-${megaman2_variant}"
+    PLAYERS 1
+    REGION "${megaman2_region}")
