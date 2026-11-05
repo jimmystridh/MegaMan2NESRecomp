@@ -1,6 +1,9 @@
 """Package route save states for a hands-on (windowed) check.
 
-usage: make_eyeball.py OUT_DIR STATE.cycstate [STATE...]
+usage: make_eyeball.py [--exe EXE] [--game-args "--widescreen fit"] OUT_DIR STATE.cycstate [STATE...]
+
+--exe selects the build the states were saved with (default build\); --game-args are put on
+the .bat's command line (e.g. the widescreen mod's `--widescreen fit` developer override).
 
 For each state: verifies it loads in the headless host (runs 120 frames from
 it and keeps a screenshot), copies it into OUT_DIR, and writes OUT_DIR/<name>.bat,
@@ -19,10 +22,19 @@ ROM = ROOT / 'Mega Man 2 (USA).nes'
 
 
 def main():
-    out = Path(sys.argv[1]).resolve()
+    global EXE
+    argv = sys.argv[1:]
+    game_args = ''
+    while argv and argv[0] in ('--exe', '--game-args'):
+        if argv[0] == '--exe':
+            EXE = Path(argv[1]).resolve()
+        else:
+            game_args = argv[1]
+        argv = argv[2:]
+    out = Path(argv[0]).resolve()
     out.mkdir(parents=True, exist_ok=True)
     ok = True
-    for s in map(Path, sys.argv[2:]):
+    for s in map(Path, argv[1:]):
         name = s.stem
         shot = out / f'{name}.png'
         # --frames is absolute: learn the state's frame, then run 120 frames past it.

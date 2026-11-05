@@ -62,6 +62,11 @@ extern Mm2SpawnMode g_mm2_spawns;
  * repository; the image the player supplies is read at start). */
 bool mm2_world_init(void);
 bool mm2_world_ready(void);
+/* The remembered native picture (see mm2_ws_world.c): sync from the window, read with the shadow. */
+void mm2_world_reset(void);
+uint64_t mm2_world_generation(void);
+void mm2_world_sync(int stage, int cam);
+bool mm2_world_shadow_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette);
 /* The 8x8 background tile and its palette (0-3) at world pixel (wx, wy) of
  * the stage's map, as the game's own streaming draws it. wy 0-255. */
 bool mm2_world_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette);

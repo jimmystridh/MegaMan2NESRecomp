@@ -9,6 +9,7 @@
  * scrolled pixels (draw_mapset.asm, scrolling.asm); here the same data is read
  * for any world column so the margins show what the camera will reach. */
 #include "mm2_ws.h"
+#include "cyc_render.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +34,52 @@ bool mm2_world_init(void) {
 }
 
 bool mm2_world_ready(void) { return s_prg != NULL; }
+
+/* What the native picture showed for a world tile, remembered so a margin
+ * shows terrain as the player left it (a wall the Crash Bomber broke, a door)
+ * and not as the stage data has it.  Only tiles the native window has covered
+ * since the last checkpoint load are overridden; the rest decode from the map. */
+enum { SH_SCREENS = 0x28, SH_COLS = SH_SCREENS * 32 };
+static uint8_t s_sh_tile[SH_COLS][30];
+static uint8_t s_sh_pal[SH_COLS][30];
+static uint8_t s_sh_seen[SH_COLS];       /* column fully synced at least once */
+static int     s_sh_stage = -1;
+
+static uint64_t s_gen;
+uint64_t mm2_world_generation(void) { return s_gen; }
+
+void mm2_world_reset(void) {
+    s_gen++;
+    memset(s_sh_seen, 0, sizeof s_sh_seen);
+    s_sh_stage = -1;
+}
+
+void mm2_world_sync(int stage, int cam) {
+    if (stage != s_sh_stage) { memset(s_sh_seen, 0, sizeof s_sh_seen); s_sh_stage = stage; }
+    for (int c = 0; c < 32; c++) {
+        int wx = cam + c * 8;
+        int col = wx >> 3;
+        if (col < 0 || col >= SH_COLS) continue;
+        uint16_t base = (uint16_t)(0x2000 + ((wx >> 8) & 1) * 0x400);
+        int ntcol = (wx >> 3) & 31;
+        for (int r = 0; r < 30; r++) {
+            s_sh_tile[col][r] = cyc_render_nametable((uint16_t)(base + r * 32 + ntcol));
+            uint8_t at = cyc_render_nametable((uint16_t)(base + 0x3C0 + (r >> 2) * 8 + (ntcol >> 2)));
+            s_sh_pal[col][r] = (uint8_t)((at >> (((r >> 1) & 1) * 4 + ((ntcol >> 1) & 1) * 2)) & 3);
+        }
+        s_sh_seen[col] = 1;
+    }
+}
+
+bool mm2_world_shadow_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette) {
+    int col = wx >> 3, row = wy >> 3;
+    if (stage == s_sh_stage && col >= 0 && col < SH_COLS && row >= 0 && row < 30 && s_sh_seen[col]) {
+        *tile = s_sh_tile[col][row];
+        *palette = s_sh_pal[col][row];
+        return true;
+    }
+    return mm2_world_tile(stage, wx, wy, tile, palette);
+}
 
 bool mm2_world_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette) {
     if (!s_prg || wx < 0 || wy < 0 || wy > 255 || stage < 0) return false;

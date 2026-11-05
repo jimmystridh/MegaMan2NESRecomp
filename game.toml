@@ -63,6 +63,12 @@ length = 8
 crc32 = 0xEF06EB8E
 
 [[mod_function_hook]]
+id = "mm2.widescreen.init-checkpoint"   # _init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)
+addr = 0xC4CD
+length = 8
+crc32 = 0xC4B2C73C
+
+[[mod_function_hook]]
 id = "mm2.widescreen.enemy-a"   # _run_enemies_ai: slot X is about to dispatch ($2E/$2F computed from the camera)
 addr = 0x9281
 length = 8

@@ -30,6 +30,8 @@ static bool s_ready;
 static uint8_t s_opaque[CYC_VIDEO_MAX_WIDTH * 240];
 static uint32_t s_bg[256 * 240];
 static FILE *s_log;
+static int s_ext_left, s_ext_right, s_ext_valid;
+static uint64_t s_ext_clock, s_ext_gen;
 
 /* what the last composed picture did, for the probes */
 static struct {
@@ -61,7 +63,10 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     int cam = f->cam;
     int run_left = mm2_run_left(f->run_start), run_right = mm2_run_right(f->run_end);
     if (reason == R_WIDE && cyc_render_line_scroll_x(PLAYFIELD_LINE) != (cam & 511)) reason = R_SCROLL_X;
-    if (reason == R_WIDE && (cam < run_left || cam + 256 > run_right)) reason = R_RUN;
+    /* a screen transition (a door) carries the camera past the run's end */
+    if (reason == R_WIDE && (cam < run_left - 256 || cam + 256 > run_right + 256)) reason = R_RUN;
+    if (cam < run_left) run_left = cam;
+    if (cam + 256 > run_right) run_right = cam + 256;
     if (reason == R_WIDE && !cyc_render_background(s_bg)) reason = R_NOBG;
     /* The terrain the map decodes to must be the terrain the nametables hold:
      * screens that are not a stage's map (menus, cutscenes, a boss's drawn
@@ -90,6 +95,27 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
         return 0;
     }
 
+    /* The extents the view anchors to follow a section change at a few pixels
+     * per frame (a new run's edge must not snap the picture); a checkpoint
+     * load or a new stage takes them at once. */
+    uint64_t clock = mm2_sprites_stat(3);
+    if (!s_ext_valid || s_ext_gen != mm2_world_generation() || clock < s_ext_clock || clock - s_ext_clock > 600) {
+        s_ext_left = run_left;
+        s_ext_right = run_right;
+    } else {
+        int step = (int)(clock - s_ext_clock) * 8 + 8;
+        s_ext_left += run_left > s_ext_left ? (run_left - s_ext_left < step ? run_left - s_ext_left : step)
+                                            : -(s_ext_left - run_left < step ? s_ext_left - run_left : step);
+        s_ext_right += run_right > s_ext_right ? (run_right - s_ext_right < step ? run_right - s_ext_right : step)
+                                               : -(s_ext_right - run_right < step ? s_ext_right - run_right : step);
+    }
+    s_ext_valid = 1;
+    s_ext_gen = mm2_world_generation();
+    s_ext_clock = clock;
+    if (s_ext_left > cam) s_ext_left = cam;
+    if (s_ext_right < cam + 256) s_ext_right = cam + 256;
+    run_left = s_ext_left;
+    run_right = s_ext_right;
     int nx0;
     int vl = mm2_view_left(cam, W, run_left, run_right, &nx0);
     s_c.cam = cam;
@@ -98,6 +124,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     s_c.run_left = run_left;
     s_c.run_right = run_right;
     cyc_render_set_native_origin(nx0);
+    mm2_world_sync(f->stage, cam);
 
     uint32_t colors[4][4];
     uint32_t backdrop = cyc_render_color(0);
@@ -116,7 +143,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
                 x++;
             } else if (wx >= run_left && wx < run_right && y < 240) {
                 uint8_t tile, pal;
-                if (!mm2_world_tile(f->stage, wx, y, &tile, &pal)) { op[x] = 0; x++; continue; }
+                if (!mm2_world_shadow_tile(f->stage, wx, y, &tile, &pal)) { op[x] = 0; x++; continue; }
                 uint8_t lo = cyc_render_chr((uint16_t)(pattern + tile * 16 + (y & 7)));
                 uint8_t hi = cyc_render_chr((uint16_t)(pattern + tile * 16 + (y & 7) + 8));
                 int end = x + (8 - (wx & 7));
@@ -211,11 +238,17 @@ static void x_power_on(void *ctx) {
 static void x_frame_end(void *ctx) {
     (void)ctx;
     g_mm2_view_width = g_mm2_enabled ? cyc_video_width() : 256;
+    if (g_mm2_enabled) mm2_game_frame_end();
     if (s_log) {
         int w, h;
         cyc_render_present(&w, &h);
         log_frame();
     }
+}
+
+static void x_state_loaded(void *ctx) {
+    (void)ctx;
+    mm2_world_reset();
 }
 
 static const CycHostOption OPTIONS[] = {
@@ -313,6 +346,7 @@ static const CycHostExtras EXTRAS = {
     .options = OPTIONS,
     .option_count = sizeof OPTIONS / sizeof OPTIONS[0],
     .option = x_option,
+    .state_loaded = x_state_loaded,
 #ifdef CYC_WITH_SDL
     .tcp_setup = x_tcp_setup,
 #endif

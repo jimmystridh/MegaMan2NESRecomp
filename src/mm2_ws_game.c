@@ -18,12 +18,26 @@ int g_mm2_view_width = 256;
 
 static int s_enabled;
 static uint64_t s_stat[8];
-enum { ST_SPAWN_WIDE, ST_SPAWN_CLASSIC, ST_FRAMES_ENEMY, ST_FRAMES_WEAPON };
+enum { ST_SPAWN_WIDE, ST_SPAWN_CLASSIC, ST_FRAMES_ENEMY, ST_FRAMES_WEAPON, ST_KILL_NATIVE, ST_KILL_MARGIN };
+static uint8_t s_was_killed[32];
 
 uint64_t mm2_game_stat(int which) { return which >= 0 && which < 8 ? s_stat[which] : 0; }
 
 void mm2_game_reset(void) { memset(s_stat, 0, sizeof s_stat); }
-void mm2_game_frame_end(void) {}
+/* Evidence for the probes: enemies the player's weapons killed (the handler's
+ * kill sets the type to $06, 'killed'), by whether they stood in the native
+ * picture or beyond it. */
+void mm2_game_frame_end(void) {
+    int cam = camera16();
+    for (int k = 0x10; k < 0x20; k++) {
+        int killed = (RAM(RAM_aobject_flag + k) & 0x80) && RAM(RAM_aobject_pointer + k) == 0x06;
+        if (killed && !s_was_killed[k]) {
+            int rel = (RAM(RAM_aobject_screen + k) << 8 | RAM(RAM_aobject_xcoord + k)) - cam;
+            s_stat[rel < 0 || rel >= 256 ? ST_KILL_MARGIN : ST_KILL_NATIVE]++;
+        }
+        s_was_killed[k] = (uint8_t)killed;
+    }
+}
 
 /* The wide view's world span for the camera now: left inclusive, right inclusive. */
 void mm2_game_view(int *left, int *right) {
@@ -175,7 +189,14 @@ static int weapon_next_hook(uint16_t addr) {
     return 0;
 }
 
+static int init_checkpoint_hook(uint16_t addr) {
+    (void)addr;
+    mm2_world_reset();
+    return 0;
+}
+
 static const char *SITES[] = {
+    "mm2.widescreen.init-checkpoint",
     "mm2.widescreen.find-objects", "mm2.widescreen.enemy-a",  "mm2.widescreen.enemy-b",  "mm2.widescreen.enemy-next-a",
     "mm2.widescreen.enemy-next-b", "mm2.widescreen.weapon-a", "mm2.widescreen.weapon-b", "mm2.widescreen.weapon-next",
 };
@@ -187,13 +208,22 @@ void mm2_game_configure(int enabled) {
 }
 
 int mm2_game_json(char *buf, int cap) {
-    return snprintf(buf, (size_t)cap, "\"spawn_wide\":%llu,\"spawn_classic\":%llu,\"enemy_frames\":%llu,\"weapon_frames\":%llu",
-                    (unsigned long long)s_stat[ST_SPAWN_WIDE], (unsigned long long)s_stat[ST_SPAWN_CLASSIC],
+    int used = 0, margin = 0, cam = camera16();
+    for (int k = 0x10; k < 0x20; k++) {
+        if (!(RAM(RAM_aobject_flag + k) & 0x80)) continue;
+        used++;
+        int rel = (RAM(RAM_aobject_screen + k) << 8 | RAM(RAM_aobject_xcoord + k)) - cam;
+        if (rel < 0 || rel >= 256) margin++;
+    }
+    int n = snprintf(buf, (size_t)cap, "\"enemy_slots\":%d,\"enemy_margin\":%d,", used, margin);
+    return n + snprintf(buf + n, (size_t)(cap - n), "\"kills_native\":%llu,\"kills_margin\":%llu,\"spawn_wide\":%llu,\"spawn_classic\":%llu,\"enemy_frames\":%llu,\"weapon_frames\":%llu",
+                    (unsigned long long)s_stat[ST_KILL_NATIVE], (unsigned long long)s_stat[ST_KILL_MARGIN], (unsigned long long)s_stat[ST_SPAWN_WIDE], (unsigned long long)s_stat[ST_SPAWN_CLASSIC],
                     (unsigned long long)s_stat[ST_FRAMES_ENEMY], (unsigned long long)s_stat[ST_FRAMES_WEAPON]);
 }
 
 void mm2_game_register(void) {
     if (!nes_mod_register_function_entry_plugin("mm2.widescreen.find-objects", 0xD670, find_objects_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.init-checkpoint", 0xC4CD, init_checkpoint_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-a", 0x9281, enemy_begin_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-b", 0x92B8, enemy_begin_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-next-a", 0x9299, enemy_next_hook) ||

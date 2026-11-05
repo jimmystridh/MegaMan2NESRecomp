@@ -30,6 +30,7 @@ SITES = [
     ('mm2.widescreen.hud-bar', 0xCFA8, '_draw_bar_tile: seven HUD sprites from OAM index X'),
     ('mm2.widescreen.oam-dma', 0xD019, 'nmi: STA OAM_DMA, the OAM page is final (latch the wide list)'),
     ('mm2.widescreen.find-objects', 0xD670, '_find_objects: spawn window computed in $08-$0B (widen it)'),
+    ('mm2.widescreen.init-checkpoint', 0xC4CD, '_init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)'),
     ('mm2.widescreen.enemy-a', 0x9281, '_run_enemies_ai: slot X is about to dispatch ($2E/$2F computed from the camera)'),
     ('mm2.widescreen.enemy-b', 0x92B8, '_run_enemies_ai (time stopper loop): slot X is about to dispatch'),
     ('mm2.widescreen.enemy-next-a', 0x9299, '_run_enemies_ai: the handler returned, next slot'),
