@@ -42,9 +42,11 @@ identical (tools/bp_modoff.ps1).
 | hit-enemy-dmg/-destroy/-after | `$E666/$E669/$E66C` | charged damage, pass-through |
 | hit-boss-dmg/-destroy/-final | `$A611/$A612/$A61E` (bank `$0B`) | same, bosses |
 
-New engine capability (generic, tested in `content_test`):
-`cyc_mod_remove_prg_read_override` so state-scoped ROM overrides disappear
-when the state ends.
+New engine capabilities (generic, with tests; engine branch feat/mm2-standup):
+`cyc_mod_remove_prg_read_override` (`content_test`) so state-scoped ROM overrides
+disappear when the state ends, and `shared = true` on `[[external_rom]]`
+(`external_rom_gate_selftest`) so two features of one package use a single
+picked file (the Mega Man X mods' shared-ROM behaviour for NES packages).
 
 ## Slide (Down + A)
 
@@ -70,7 +72,8 @@ Mega Man 4 reference: state 0 `3C:8130`, slide init `3C:8156`, slide frame
 | Sound | none | none |
 | Ice | momentum not applied during a slide | slip speed is cleared when the slide ends |
 | Conveyors / wind | MM4's current hook applies | MM2's own conveyor/wind code runs unchanged |
-| Ladder, teleport, hurt, boss intro | cannot slide | cannot slide (statuses outside 3/4/5/7/8) |
+| Ladder top | Down + A slides (no climb-down) | same: `$35` = 1 (top) allows it and Up/Down are masked from the game's ladder code while the slide runs |
+| On a ladder, teleport, hurt, boss intro | cannot slide | cannot slide (statuses outside 3/4/5/7/8, `$35` > 1) |
 
 Graphics: the pose is MM4's 11-tile sprite `$1B`, dust tiles `$6C/$78/$79`.
 Tiles are written into MM2 CHR-RAM slots that only Mega Man's ladder-climb
@@ -138,8 +141,18 @@ treated the same.
 
 ## Testing
 
-* `tools/bp_hook_sites.py --check` keys against the ROM.
+* `tools/bp_hook_sites.py --check` keys against the ROM; `tools/bp_damage_table.py` prints the per-enemy/boss damage mapping from your MM2 ROM.
 * `tools/bp_modoff.ps1`: every stage and Wily route, stock build vs mods-off build: identical hashes.
 * `tools/bp_routes.py` generates `tests/routes/bp/{slide,charge}_<stage>.route` (stage start area script, checkpoint teleport, boss-room script, hand-off save states); `tools/bp_qa.ps1` runs them with the features on, native and `--interp-only` (parity).
 * `tools/bp_probe.py` prints a per-frame table from a save state; `tools/test_mm4_audio.c` checks the sound driver port against reference register streams.
 * `--mm2bp-scan` dumps the stage's terrain classes (low tunnels, ladders, water, ice, conveyors) for choosing test positions.
+
+## Validation (see the report in the bead for the numbers)
+
+Route suites: `tools/bp_suite.ps1` (8 stages x slide/charge), `tools/bp_suite_wily.ps1`
+(Wily 1-6), `tools/bp_modoff.ps1` (mod-off identity), `tools/bp_sheets.ps1`
+(contact sheets), `tools/bp_eyeball.py` (owner save states). Stock MM2 has no
+gap between floor and ceiling shorter than 24 px that a standing Mega Man cannot
+enter in the stages scanned (`--mm2bp-scan`, `tools/bp_spots.py`), so the
+"stay low under a ceiling" rule is implemented and probed but not reachable in
+stock level geometry.
