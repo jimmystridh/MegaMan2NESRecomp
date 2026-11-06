@@ -1,7 +1,7 @@
 """Save-state continuation sweep: many states per route, both spawn modes (and mod off).
 
 usage: ws_state_sweep.py OUTDIR [--exe EXE] [--states N] [--window W] [--modes off,32:9,32:9,classic]
-                         [--jobs J] ROUTE [ROUTE...]
+                         [--jobs J] [--extra=ARG ...] ROUTE [ROUTE...]
 
 For each route and mode, run A plays the route once and saves N states spread over its length (20%..95%,
 shifted by a few frames per route so the boundaries land in different parts of the frame loop).  For each state
@@ -50,7 +50,7 @@ def sweep_one(args, route, mode):
     shift = sum(map(ord, name)) % 7
     frames = sorted({int(total * (0.2 + 0.75 * i / max(1, args.states - 1))) + shift for i in range(args.states)})
     rom = str(ROOT / 'Mega Man 2 (USA).nes')
-    base = [args.exe, rom, '--input', str(out / 'input.txt'), '--no-save'] + mode_args(mode)
+    base = [args.exe, rom, '--input', str(out / 'input.txt'), '--no-save'] + mode_args(mode) + args.extra
     cmd = base + ['--frames', str(total), '--hash-out', str(out / 'a.hash')]
     for f in frames:
         cmd += ['--save-state', f'{f}:{out / f"s{f}.cycstate"}']
@@ -85,6 +85,7 @@ def main():
     ap.add_argument('--window', type=int, default=300)
     ap.add_argument('--modes', default='off,32:9,32:9/classic')
     ap.add_argument('--jobs', type=int, default=5)
+    ap.add_argument('--extra', action='append', default=[], help='extra game argument (repeatable), e.g. --extra=--slide --extra=on')
     args = ap.parse_args()
     jobs = [(r, m) for r in args.routes for m in args.modes.split(',')]
     bad = total = 0

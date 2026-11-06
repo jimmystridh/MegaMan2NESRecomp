@@ -155,6 +155,25 @@ MM4's driver silences the music channels under a sound; the overlay does the sam
 * **Slide fix found by the integration.** The slide pose took Mega Man's camera-relative X from the low bytes
   (`x - scroll`), which wraps negative whenever the camera's X byte is above his (about half of all positions); the
   pose vanished on those frames. It now uses the 16-bit positions (`bp_rel_x`), as the charged shots always did.
+* **Charged-shot tiles (found by the integration's pose QA, also a stock-backports bug).** The shot's six tiles were
+  written into CHR slots `32 40 41 42 51 52`, believed to be the teleport beam's own. They are also Mega Man's plain
+  jump (the arms-up pose, tiles `2F-31 32 40-42 50-52`), so a jump while a shot flew drew a scrambled pose with a
+  detached foot (invisible in the 4:3 view only because a shot leaves it in ~15 frames; widescreen keeps it alive).
+  The ids are now chosen every frame the shot is drawn, from Mega Man's pose range `00-5F` minus the ids any sprite
+  of that OAM page uses and minus the slide's own (`mm2_slide_owns_tile`); they stay fixed while free
+  (`pool`, `cur` in the charge record). `clash` in `--mm2bp-log` counts frames where a non-shot sprite used one
+  (0 in all suites).
+* **Lag frames.** A frame in which the game ran no sprite pass (the NMI came first) sends the previous OAM page
+  again; the slide and charge tiles used to be given back at that frame's end, so the page drew with the game's own
+  tiles (a one-frame garbled shot, seen as a blob at frame ~1838 of `charge_heat`). A feature whose last page needed
+  its tiles now keeps them through a frame without a sprite pass (`mm2_bp_pass_done`, the `$CCE5` site).
+* **Pose census.** `tools/int_poses.py` runs the 28 backport routes in the combinations (widescreen only, backports
+  only, all three at 32:9, all three Fit) and compares, per Mega Man pose (status plus slide / hurt / flash / shot),
+  the game's own count of Mega Man's OAM entries (`$06` delta around his object, `mm.native` in the backports log)
+  with the wide list's parts for him (`mm.emit`/`mm.total` in the widescreen log), the OAM slots whose entry differs
+  from the part that claims them (`mism`) and the charge tile clash counter. `tests/routes/bp/int_poses.route` holds a
+  synthetic gallery (every status poked for 14 frames, plain / charging / shot in flight).
+* **Mid-session toggles.** `--mm2bp-toggle FRAME:slide|charge|widescreen:on|off` switches a mod at a frame's end.
 * **Build.** `CMakeLists.txt`: `MM2_HOST_EXTRAS` lists both mods' sources and both plugins; `game.toml`: the
   widescreen blocks are untouched and the backports' blocks sit between `# BEGIN mm4 backports hook sites` and
   `# END ...` (`tools/hook_sites.py --check` and `tools/bp_hook_sites.py --check` both pass; ids are distinct, both
