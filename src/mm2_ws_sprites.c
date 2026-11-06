@@ -384,3 +384,8 @@ void mm2_sprites_register(void) {
         !nes_mod_register_savestate_validator("mm2.widescreen.frame", validate_frame))
         fprintf(stderr, "[Widescreen] Failed to register the sprite hooks\n");
 }
+
+/* The page being built, read by the backports' tile allocator (src/mm2_bp_tiles.c): it keeps its CHR tile ids off every
+ * part of the page, also the parts in the margins that have no OAM slot. */
+int mm2_sprites_part_count(void) { return s_enabled ? s_b.count : 0; }
+int mm2_sprites_part_tile(int part) { return s_enabled && part >= 0 && part < s_b.count ? s_b.parts[part].tile : -1; }

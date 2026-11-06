@@ -84,11 +84,17 @@ static inline void    POKE(uint16_t a, uint8_t v) { cyc_mod_poke(a, v); }
 int  mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key);
 void mm2_sprites_set_object(int slot);
 void mm2_sprites_set_part_tile(int part, int tile);
+int  mm2_sprites_part_count(void);
+int  mm2_sprites_part_tile(int part);
 #define BP_WIDE_PART(rel, y, tile, attr, slot, key) mm2_sprites_add_native(rel, y, tile, attr, slot, key)
+#define BP_PAGE_PARTS() mm2_sprites_part_count()
+#define BP_PAGE_PART_TILE(i) mm2_sprites_part_tile(i)
 #define BP_SET_OBJECT(slot) mm2_sprites_set_object(slot)
 #define BP_SET_PART_TILE(part, tile) mm2_sprites_set_part_tile(part, tile)
 #else
 #define BP_WIDE_PART(rel, y, tile, attr, slot, key) (-1)
+#define BP_PAGE_PARTS() 0
+#define BP_PAGE_PART_TILE(i) (-1)
 #define BP_SET_OBJECT(slot) ((void)0)
 #define BP_SET_PART_TILE(part, tile) ((void)0)
 #endif
@@ -143,10 +149,28 @@ bool mm2_bp_chr_upload(uint16_t ppu_addr, const uint8_t *tile16);   /* one 8x8 t
 int mm2_bp_probe_class(int x16, int y);
 int mm2_bp_scan_stage(const char *path);     /* dev: every tile class of the stage into a file */
 
-/* Borrowed CHR tiles: put n 16-byte tiles into the given sprite-table slots (saving what the game had there
- * unless it is already ours) and give them back (only slots still holding ours).  Call between frames. */
-void mm2_bp_tiles_take(const uint8_t *slots, const uint8_t (*pix)[16], int n, uint8_t (*backup)[16], uint8_t *valid);
-void mm2_bp_tiles_return(const uint8_t *slots, const uint8_t (*pix)[16], int n, uint8_t (*backup)[16], uint8_t valid);
+/* ---- the CHR tile allocator (mm2_bp_tiles.c) ----
+ * Every backport graphic is drawn with a placeholder tile id and noted by key; at the frame's end, when the OAM page is
+ * final, each key gets an id no other sprite of the page (OAM or widescreen list) uses and CHR RAM is changed to match. */
+enum {
+    MM2_TK_CHARGE = 0,  MM2_TK_CHARGE_N = 6,        /* the charged shot's 6 tiles */
+    MM2_TK_SLIDE = 6,   MM2_TK_SLIDE_N = 11,        /* the slide pose, part order */
+    MM2_TK_DUST = 17,   MM2_TK_DUST_N = 3,
+    MM2_TK_HURT = 20,   MM2_TK_HURT_N = 15,         /* the hurt-in-slide poses' distinct tiles */
+    MM2_TP_KEYS = 40,
+};
+void mm2_tp_define(int key, const uint8_t *pix16);
+int  mm2_tp_id(int key);                             /* placeholder to draw with now */
+void mm2_tp_note(int key, int oam_slot, int part);   /* an entry drawn with it (oam_slot / part -1 when none) */
+void mm2_tp_frame_end(void);
+int  mm2_tp_pending(void);                           /* CHR RAM will change at this frame's end */
+void mm2_tp_release_range(int first, int count);
+void mm2_tp_reset(void);
+void mm2_tp_give_back_v1(int id, const uint8_t *pix, const uint8_t *backup);
+uint64_t mm2_tp_clashes(void);
+int  mm2_tp_state_get(uint8_t *buf, int cap);
+int  mm2_tp_state_set(const uint8_t *buf, int len);
+int  mm2_tp_json(char *buf, int cap);
 
 /* ---- slide (mm2_bp_slide.c) ---- */
 int  mm2_slide_active(void);
@@ -158,10 +182,9 @@ int  mm2_slide_contact(void);
 void mm2_slide_configure(int enabled);
 void mm2_slide_reset(void);
 void mm2_slide_frame_end(void);
-int  mm2_slide_tiles_pending(void);
-int  mm2_slide_owns_tile(int id);
 int  mm2_slide_state_get(uint8_t *buf, int cap);
 int  mm2_slide_state_set(const uint8_t *buf, int len);
+int  mm2_slide_state_set_v1(const uint8_t *buf, int len);   /* a BP01 record (fixed-slot tiles) */
 int  mm2_slide_json(char *buf, int cap);
 
 /* ---- charge (mm2_bp_charge.c) ---- */
@@ -177,9 +200,9 @@ int  mm2_charge_hit_restore(void);
 void mm2_charge_configure(int enabled);
 void mm2_charge_reset(void);
 void mm2_charge_frame_end(void);
-int  mm2_charge_tiles_pending(void);
 int  mm2_charge_state_get(uint8_t *buf, int cap);
 int  mm2_charge_state_set(const uint8_t *buf, int len);
+int  mm2_charge_state_set_v1(const uint8_t *buf, int len);
 int  mm2_charge_json(char *buf, int cap);
 
 /* ---- audio overlay (mm2_bp_audio.c): MM4's sound effects, synthesised ---- */

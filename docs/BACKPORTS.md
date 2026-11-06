@@ -76,11 +76,8 @@ Mega Man 4 reference: state 0 `3C:8130`, slide init `3C:8156`, slide frame
 | Ladder top | Down + A slides (no climb-down) | same: `$35` = 1 (top) allows it and Up/Down are masked from the game's ladder code while the slide runs |
 | On a ladder, teleport, hurt, boss intro | cannot slide | cannot slide (statuses outside 3/4/5/7/8, `$35` > 1) |
 
-Graphics: the pose is MM4's 11-tile sprite `$1B`, dust tiles `$6C/$78/$79`.
-Tiles are written into MM2 CHR-RAM slots that only Mega Man's ladder-climb
-poses (`3A 3B 3E 3F 4A 4B 4D 4E 4F 59 5C`) and the teleport beam (`2F 30 31`)
-use, only while a slide pose or dust is in the OAM, and given back between
-frames (a slot is restored only while it still holds the borrowed tile).
+Graphics: the pose is MM4's 11-tile sprite `$1B`, the dust's tiles `$6C/$78/$79`, the hurt poses' 15 tiles. Their CHR RAM
+tile ids are chosen per frame by the shared tile allocator (next section), never from fixed slots.
 
 ## Charged Mega Buster (hold B)
 
@@ -155,21 +152,29 @@ MM4's driver silences the music channels under a sound; the overlay does the sam
 * **Slide fix found by the integration.** The slide pose took Mega Man's camera-relative X from the low bytes
   (`x - scroll`), which wraps negative whenever the camera's X byte is above his (about half of all positions); the
   pose vanished on those frames. It now uses the 16-bit positions (`bp_rel_x`), as the charged shots always did.
-* **Charged-shot tiles (found by the integration's pose QA, also a stock-backports bug).** The shot's six tiles were
-  written into CHR slots `32 40 41 42 51 52`, believed to be the teleport beam's own. They are also Mega Man's plain
-  jump (the arms-up pose, tiles `2F-31 32 40-42 50-52`), so a jump while a shot flew drew a scrambled pose with a
-  detached foot (invisible in the 4:3 view only because a shot leaves it in ~15 frames; widescreen keeps it alive).
-  The ids are now chosen at the end of every frame the shot is drawn, when the OAM page is final: the first ids
-  (from `FF` down) that no sprite of that page uses and that are not the slide's own (`mm2_slide_owns_tile`); a
-  fixed range is not safe either, since some stages' enemies use low ids (Bubble Man's stage: `58`, 4 frames after
-  the first fixed-range pool clashed). The shot is drawn with placeholders and its OAM entries and wide parts are
-  retiled then (`mm2_sprites_set_part_tile`); the ids stay while free (`pool`, `cur` in the charge record).
-  `clash` in `--mm2bp-log` counts frames where a non-shot sprite used a chosen id (0 in all suites;
-  `MM2BP_CLASH_LOG=1` prints them).
+* **Tile allocator (every backport graphic).** The charged shot's tiles first sat in fixed CHR slots that Mega Man's own
+  jump pose also uses; the slide pose, dust and hurt poses sat in other fixed slots (`3A..5C`, `2F-31`, `01-10`) believed
+  to be Mega Man's alone, but the large E-tank item (and other items and enemies, by stage) draws with those ids too:
+  sliding with an E-tank on screen drew the E-tank scrambled, and on the frame Mega Man stood up from a slide (the dust
+  is still on screen for that one frame, so all 29 slide slots, including the hurt tiles `01-10` the standing pose
+  uses, were still borrowed) a blue square appeared at the back of his head. Now **every** backport graphic goes through
+  `src/mm2_bp_tiles.c`: a feature draws its OAM entries and wide parts with a placeholder tile id and notes each
+  (`mm2_tp_note`: key, OAM slot, wide part; keys `MM2_TK_CHARGE/SLIDE/DUST/HURT`); at the frame's end, when the sprite
+  pass finished and the OAM page is final, every id used by a sprite that is not ours is off limits (the OAM page, and
+  the widescreen list's parts, which in the margins have no OAM slot), each key drawn gets an id outside that set (the one
+  it has while it stays free, else the first free id from `FF` down), the entries and wide parts are retiled
+  (`mm2_sprites_set_part_tile`) and CHR RAM follows (a key's id is saved before it takes it, given back when it moves or
+  stops being drawn, restored only while it still holds our pixels). A frame without a finished sprite pass (a lag frame)
+  changes nothing. `mm2_tp_pending` tells the host a CHR change is coming so the wide picture is composed first
+  (`mm2_ws_precompose`); the widescreen mod provides `mm2_sprites_part_count/part_tile` (read-only) for that. The state
+  record is `BP02` (slide, charge, allocator); `BP01` records from earlier builds are still read and their borrowed
+  fixed-slot tiles handed back. `tiles.clash` in `--mm2bp-log` counts frames where a sprite that is not ours drew an id the
+  allocator holds (0 on every route: `tools/int_clash.py`); `tiles.replaced` counts the game's own uploads into a held id;
+  `MM2BP_CLASH_LOG=1` prints clashes. `tests/routes/bp/int_items.route` holds each item object above the slider.
 * **Lag frames.** A frame in which the game ran no sprite pass (the NMI came first) sends the previous OAM page
   again; the slide and charge tiles used to be given back at that frame's end, so the page drew with the game's own
-  tiles (a one-frame garbled shot, seen as a blob at frame ~1838 of `charge_heat`). A feature whose last page needed
-  its tiles now keeps them through a frame without a sprite pass (`mm2_bp_pass_done`, the `$CCE5` site).
+  tiles (a one-frame garbled shot, seen as a blob at frame ~1838 of `charge_heat`). The allocator now changes nothing in
+  a frame without a finished sprite pass (`mm2_bp_pass_done`, the `$CCE5` site), so the page keeps its tiles.
 * **Pose census.** `tools/int_poses.py` runs the 28 backport routes in the combinations (widescreen only, backports
   only, all three at 32:9, all three Fit) and compares, per Mega Man pose (status plus slide / hurt / flash / shot),
   the game's own count of Mega Man's OAM entries (`$06` delta around his object, `mm.native` in the backports log)

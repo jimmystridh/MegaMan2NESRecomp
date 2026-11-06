@@ -46,7 +46,10 @@ set(MM2_HOST_EXTRAS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_slide.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_charge.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_audio.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/mods/backports_plugin.c")
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_tiles.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/backports_plugin.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_slowdown.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/slowdown_plugin.c")
 
 message(STATUS "Mega Man 2: ${megaman2_variant} payload, ${megaman2_region} timing")
 include("${NESRECOMP_ROOT}/runner/cyc/project.cmake")
