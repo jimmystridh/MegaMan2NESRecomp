@@ -26,6 +26,7 @@ static struct {
     Mm2Part parts[MM2_MAX_PARTS];
     int     count;
     int     owner[64];        /* OAM slot -> part index, -1 none */
+    uint8_t objslot[MM2_MAX_PARTS];   /* the object (slot $2B) that drew the part */
     int     hud_start[4], hud_count;
     int     cam;              /* world X of the camera this page was drawn with */
     int     object_rel;       /* current object's world X - camera X */
@@ -38,6 +39,11 @@ static int s_enabled;
 static uint64_t s_stat[8]; /* 0 parts, 1 phantoms hidden, 2 overflow, 3 latches, 4 hud parts, 5 foreign */
 
 enum { ST_PARTS, ST_PHANTOMS, ST_OVERFLOW, ST_LATCHES, ST_HUD, ST_FOREIGN };
+
+/* Mega Man (object slot 0) at the last latch: parts the game wrote to OAM, parts in the wide list, and the OAM
+ * slots whose entry differs from the part that claims them (tile, attribute, Y or an in-range X). */
+static int s_mm_emit, s_mm_total, s_mism;
+void mm2_sprites_pose(int *emit, int *total, int *mism) { *emit = s_mm_emit; *total = s_mm_total; *mism = s_mism; }
 
 uint64_t mm2_sprites_stat(int which) { return which >= 0 && which < 8 ? s_stat[which] : 0; }
 
@@ -124,6 +130,7 @@ static int part_hook(uint16_t addr) {
     p->attr = RAM(RAM_OAM + 2 + slot_off);
     p->key = (uint8_t)(slot_off >> 2);
     p->flags = 0;
+    s_b.objslot[s_b.count] = RAM(RAM_zsprites_pointer) & 0x1F;
     s_b.cur = s_b.count++;
     s_stat[ST_PARTS]++;
     /* The game writes x = (object X - camera X) & 255 + offset if that does not
@@ -170,6 +177,8 @@ static int hud_bar_hook(uint16_t addr) {
     return 0;
 }
 
+static int s_add_obj = -1;
+void mm2_sprites_set_object(int slot) { s_add_obj = slot; }
 void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key) {
     if (!s_enabled) return;
     if (s_b.count >= MM2_MAX_PARTS) {
@@ -182,7 +191,8 @@ void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, in
     p->tile = (uint8_t)tile;
     p->attr = (uint8_t)attr;
     p->key = (uint8_t)key;
-    p->flags = MM2_PART_EMITTED;
+    p->flags = oam_slot >= 0 ? MM2_PART_EMITTED : 0;
+    s_b.objslot[s_b.count] = (uint8_t)(s_add_obj >= 0 ? s_add_obj : RAM(RAM_zsprites_pointer) & 0x1F);
     if (oam_slot >= 0 && oam_slot < 64) s_b.owner[oam_slot] = s_b.count;
     s_b.count++;
     s_stat[ST_PARTS]++;
@@ -247,6 +257,16 @@ static int oam_dma_hook(uint16_t addr) {
     }
     f->count = (uint16_t)n;
     f->phantoms = phantoms;
+    s_mm_emit = s_mm_total = s_mism = 0;
+    for (int i = 0; i < s_b.count; i++)
+        if (s_b.objslot[i] == 0) { s_mm_total++; if (s_b.parts[i].flags & MM2_PART_EMITTED) s_mm_emit++; }
+    for (int s = 0; s < 64; s++) {
+        int pi = s_b.owner[s];
+        if (pi < 0) continue;
+        const uint8_t *o = f->oam + s * 4;
+        const Mm2Part *p = &s_b.parts[pi];
+        if (o[0] != p->y || o[1] != p->tile || o[2] != p->attr || (p->rel >= 0 && p->rel <= 255 && o[3] != (uint8_t)p->rel)) s_mism++;
+    }
     qsort(f->parts, (size_t)n, sizeof f->parts[0], cmp_key);
     s_stat[ST_LATCHES]++;
     return 0;

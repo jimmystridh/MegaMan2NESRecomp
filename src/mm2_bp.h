@@ -82,10 +82,14 @@ static inline void    POKE(uint16_t a, uint8_t v) { cyc_mod_poke(a, v); }
  * with their true camera-relative X (mm2_ws.h mm2_sprites_add_native) so they render in the margins. */
 #ifdef MM2_HAS_WIDESCREEN
 void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key);
+void mm2_sprites_set_object(int slot);
 #define BP_WIDE_PART(rel, y, tile, attr, slot, key) mm2_sprites_add_native(rel, y, tile, attr, slot, key)
+#define BP_SET_OBJECT(slot) mm2_sprites_set_object(slot)
 #else
 #define BP_WIDE_PART(rel, y, tile, attr, slot, key) ((void)0)
+#define BP_SET_OBJECT(slot) ((void)0)
 #endif
+#define BP_OBJECT_DUST 0x1F      /* parts drawn after the last object (the slide's dust) belong to no object */
 /* X of a world position (screen * 256 + x) relative to the camera (screen id * 256 + scroll x) */
 static inline int bp_rel_x(int world16) { return world16 - ((int)RAM(Z_screen_id) << 8 | (int)RAM(Z_scroll_x)); }
 
@@ -108,6 +112,7 @@ extern int g_bp_audio_enabled;       /* play MM4's sound effects (the donor driv
 void mm2_bp_set_feature(int which, int enabled);   /* 0 slide, 1 charge */
 void mm2_bp_reset_features(void);
 void mm2_bp_register(void);
+int  mm2_bp_pass_done(void);          /* the sprite pass finished this frame (no: a lag frame, the OAM page is the last one again) */
 int  mm2_bp_tiles_pending(void);   /* CHR RAM tiles will change at this frame's frame_end */
 void mm2_bp_refresh_hooks(void);              /* enable exactly the hook sites the on features need */
 const struct CycHostExtras *mm2_bp_extras(void);
@@ -151,6 +156,7 @@ void mm2_slide_configure(int enabled);
 void mm2_slide_reset(void);
 void mm2_slide_frame_end(void);
 int  mm2_slide_tiles_pending(void);
+int  mm2_slide_owns_tile(int id);
 int  mm2_slide_state_get(uint8_t *buf, int cap);
 int  mm2_slide_state_set(const uint8_t *buf, int len);
 int  mm2_slide_json(char *buf, int cap);

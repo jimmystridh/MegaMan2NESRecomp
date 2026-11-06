@@ -190,16 +190,43 @@ static void x_power_on(void *ctx) {
 
 static void log_state(void);
 
+/* The sprite pass finished this frame (OAM built).  A frame the game did not run (a lag frame: the NMI came before the
+ * main loop finished) has none: the page of the frame before is sent again, so a feature whose tiles that page needs
+ * keeps them in CHR RAM. */
+static int s_pass_done;
+int mm2_bp_pass_done(void) { return s_pass_done; }
+
+/* Mega Man's OAM entries this frame, as the game counts them: $06 (the next OAM index) before his object is drawn
+ * and when the next object (or the end of the pass) is reached.  -1: his object was not drawn. */
+static int s_mm_start = -1, s_mm_native = -1, s_mm_last = -1;
+static void mm_close(void) {
+    if (s_mm_start < 0) return;
+    int z = RAM(0x06), n = 0;
+    /* the health bar (tile $87) is drawn after the last object: not Mega Man's */
+    for (int o = s_mm_start; o != (z & 0xFF); o = (o + 4) & 0xFF)
+        if (RAM((uint16_t)(A_oam + o + 1)) != 0x87) n++;
+    s_mm_native = n;
+    s_mm_start = -1;
+}
+
 int mm2_bp_tiles_pending(void) {
     return (g_bp.slide && mm2_slide_tiles_pending()) || (g_bp.charge && mm2_charge_tiles_pending());
 }
 
+static void toggles_apply(void);
+#ifdef MM2_HAS_WIDESCREEN
+void mm2_ws_set_mod_enabled(int enabled);
+#endif
 static void x_frame_end(void *ctx) {
     (void)ctx;
     s_frame++;
+    toggles_apply();
     if (g_bp.slide) mm2_slide_frame_end();
     if (g_bp.charge) mm2_charge_frame_end();
+    s_pass_done = 0;
     mm2_audio_frame_end();
+    s_mm_last = s_mm_native;
+    s_mm_native = -1;
     if (s_log) log_state();
     if (s_scan_path && (long)s_frame == s_scan_frame) mm2_bp_scan_stage(s_scan_path);
     if (s_chr_dump_path && (long)s_frame == s_chr_dump_frame) {
@@ -228,7 +255,25 @@ static const CycHostOption OPTIONS[] = {
     { "--mm2bp-scan", true, "FRAME:FILE: write the stage's terrain classes after that frame (probes)" },
     { "--mm2bp-audio", true, "on | off | nomute: MM4's sound effects overlay (default on; off, or on without taking the channel, for A/B probes)" },
     { "--mm4-rom", true, "FILE: the Mega Man 4 (USA) image the backports read" },
+    { "--mm2bp-toggle", true, "FRAME:slide|charge|widescreen:on|off: switch a mod at that frame's end (repeatable; mid-session probes)" },
 };
+
+/* --mm2bp-toggle: a mod switched on or off in a running session (what the Mods screen does), at a frame's end. */
+static struct { long frame; int what, on, done; } s_toggle[8];
+static int s_toggles;
+static void toggles_apply(void) {
+    for (int i = 0; i < s_toggles; i++) {
+        if (s_toggle[i].done || (long)s_frame < s_toggle[i].frame) continue;
+        s_toggle[i].done = 1;
+        if (s_toggle[i].what == 2) {
+#ifdef MM2_HAS_WIDESCREEN
+            mm2_ws_set_mod_enabled(s_toggle[i].on);
+#endif
+        } else if (!s_toggle[i].on || g_mm4.prg) mm2_bp_set_feature(s_toggle[i].what, s_toggle[i].on);
+        fprintf(stderr, "[Mods] frame %ld: %s %s
+", (long)s_frame, s_toggle[i].what == 0 ? "slide" : s_toggle[i].what == 1 ? "charge" : "widescreen", s_toggle[i].on ? "on" : "off");
+    }
+}
 
 static bool x_option(void *ctx, const char *name, const char *value) {
     (void)ctx;
@@ -249,6 +294,16 @@ static bool x_option(void *ctx, const char *name, const char *value) {
         s_scan_frame = atol(value);
         s_scan_path = colon + 1;
         return s_scan_frame > 0;
+    }
+    if (!strcmp(name, "--mm2bp-toggle")) {
+        char what[16], st[8];
+        long fr;
+        if (s_toggles >= 8 || sscanf(value, "%ld:%15[a-z]:%7s", &fr, what, st) != 3) return false;
+        int w = !strcmp(what, "slide") ? 0 : !strcmp(what, "charge") ? 1 : !strcmp(what, "widescreen") ? 2 : -1;
+        if (w < 0 || (strcmp(st, "on") && strcmp(st, "off"))) return false;
+        s_toggle[s_toggles].frame = fr; s_toggle[s_toggles].what = w; s_toggle[s_toggles].on = !strcmp(st, "on");
+        s_toggles++;
+        return true;
     }
     if (!strcmp(name, "--mm2bp-audio")) {
         if (strcmp(value, "on") && strcmp(value, "off") && strcmp(value, "nomute")) return false;
@@ -274,7 +329,7 @@ static bool x_option(void *ctx, const char *name, const char *value) {
 }
 
 static void log_state(void) {
-    char buf[1024];
+    char buf[2048];
     int n = snprintf(buf, sizeof buf, "{\"frame\":%llu,\"status\":%u,\"x\":%u,\"y\":%u,\"flag\":%u,\"hp\":%u,\"bhp\":%u,\"ai\":%u,\"scr\":%u,\"sx\":%u,\"lad\":%u,", (unsigned long long)s_frame,
                      RAM(Z_status), RAM(A_obj_x), RAM(A_obj_y), RAM(A_obj_flag), RAM(A_obj_hp), RAM(A_obj_hp + 1), RAM(Z_boss_ai), RAM(A_obj_screen), (unsigned)((RAM(A_obj_x) - RAM(Z_scroll_x)) & 255), RAM(Z_ladder));
     n += mm2_slide_json(buf + n, (int)sizeof buf - n);
@@ -283,6 +338,15 @@ static void log_state(void) {
     n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"hits\":[%llu,%llu,%llu,%llu,%llu],\"hitsites\":[%llu,%llu,%llu,%llu,%llu,%llu]", (unsigned long long)s_hits[0],
                   (unsigned long long)s_hits[1], (unsigned long long)s_hits[2], (unsigned long long)s_hits[3], (unsigned long long)s_hits[4], (unsigned long long)s_hit_sites[0], (unsigned long long)s_hit_sites[1],
                   (unsigned long long)s_hit_sites[2], (unsigned long long)s_hit_sites[3], (unsigned long long)s_hit_sites[4], (unsigned long long)s_hit_sites[5]);
+#ifdef MM2_HAS_WIDESCREEN
+    {
+        int e, tt, m;
+        mm2_sprites_pose(&e, &tt, &m);
+        n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"mm\":{\"native\":%d,\"emit\":%d,\"total\":%d,\"mism\":%d}", s_mm_last, e, tt, m);
+    }
+#else
+    n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"mm\":{\"native\":%d}", s_mm_last);
+#endif
     fprintf(s_log, "%.*s}\n", n, buf);
 }
 
@@ -342,6 +406,8 @@ static int h_after_run(uint16_t a) {
 static int h_object_begin(uint16_t a) {
     (void)a;
     s_hits[2]++;
+    mm_close();
+    if (RAM(Z_sprite_slot) == 0) s_mm_start = RAM(0x06);
     if (g_bp.slide && mm2_slide_object_begin()) return 1;
     if (g_bp.charge && mm2_charge_object_begin()) return 1;
     return 0;
@@ -349,6 +415,8 @@ static int h_object_begin(uint16_t a) {
 static int h_sprites_done(uint16_t a) {
     (void)a;
     s_hits[3]++;
+    s_pass_done = 1;
+    mm_close();
     if (g_bp.slide) mm2_slide_sprites_done();
     if (g_bp.charge) mm2_charge_sprites_done();
     return 0;

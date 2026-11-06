@@ -319,8 +319,21 @@ static void x_frame_begin(void *ctx) {
     mm2_game_frame_begin(g_mm2_enabled ? cyc_video_width() : 256);
 }
 
+static void dump_parts(void) {
+    static FILE *f; static int init;
+    if (!init) { init = 1; const char *p = getenv("MM2_WS_PARTS"); if (p) f = fopen(p, "w"); }
+    if (!f) return;
+    static long n;
+    fprintf(f, "F%ld valid=%d count=%d:", n++, g_mm2_frame.valid, g_mm2_frame.count);
+    for (int i = 0; i < g_mm2_frame.count; i++) { const Mm2Part *p = &g_mm2_frame.parts[i]; fprintf(f, " [%d,%02X,%02X,%02X,k%d,f%d]", p->rel, p->y, p->tile, p->attr, p->key, p->flags); }
+    fprintf(f, "\n inv=%02X st=%02X OAM:", mm2_ram[0x4B], mm2_ram[0x2C]);
+    for (int s = 0; s < 64; s++) { const uint8_t *o = mm2_ram + 0x200 + s * 4; if (o[0] < 0xEF) fprintf(f, " %d:%02X/%02X/%02X/%02X", s, o[0], o[1], o[2], o[3]); }
+    fprintf(f, "\n");
+}
+
 static void x_frame_end(void *ctx) {
     (void)ctx;
+    dump_parts();
     if (g_mm2_enabled) mm2_game_frame_end();
     census_frame();
     if (s_log) {
@@ -391,6 +404,11 @@ static int state_json(char *buf, int cap) {
                      (unsigned long long)s_c.pillar_scroll, (unsigned long long)s_c.pillar_decode,
                      (unsigned long long)s_c.vertical_frames, f->stage_on, f->comp_left, f->comp_right, f->count, s_c.sprite_parts, (unsigned long long)mm2_sprites_stat(1), (unsigned long long)mm2_sprites_stat(3),
                      (int)g_mm2_spawns, g_mm2_hud_edges, f->valid, RAM(RAM_zscroll_direction));
+    {
+        int e, tt, m;
+        mm2_sprites_pose(&e, &tt, &m);
+        n += snprintf(buf + n, (size_t)(cap - n), "\"mm\":{\"emit\":%d,\"total\":%d,\"mism\":%d,\"status\":%d},", e, tt, m, RAM(0x2C));
+    }
     n += mm2_game_json(buf + n, cap - n);
     return n;
 }

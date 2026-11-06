@@ -1,0 +1,65 @@
+# Mega Man pose gallery for the mod combinations (generated: tools/int_poses.py doc).  Heat stage start, then each
+# status (3 stand 4 walk 5 run 6 jump 7/8 landing 9/10 ladder 2 hit 0 teleport) is held with a QA poke on $2C for 14
+# frames in three passes: plain, with B held (charge counter and flash), and with a full charged shot in flight.
+INCLUDE ../boot_to_select.route
+850 HOLD 002A 01
++10 START
++1 HOLD 002A 0
++5 -
++20 UNHOLD 002A
+INCLUDE ../protect.route
+1540 -
+# a gallery pass: every status for 14 frames; PAD is held through the pass
+
+# pass: plain
++30 HOLD 002C 03
++14 HOLD 002C 04
++14 HOLD 002C 05
++14 HOLD 002C 06
++14 HOLD 002C 07
++14 HOLD 002C 08
++14 HOLD 002C 09
++14 HOLD 002C 0A
++14 HOLD 002C 02
++14 HOLD 002C 00
++14 UNHOLD 002C
++60 -
+# charge: hold B 70 frames (half then full), statuses cycle while the flash runs
++0 B
++8 HOLD 002C 03
++0 B
++14 HOLD 002C 04
++0 B
++14 HOLD 002C 05
++0 B
++14 HOLD 002C 06
++0 B
++14 HOLD 002C 07
++0 B
++14 HOLD 002C 08
++0 B
++14 HOLD 002C 09
++0 B
++14 HOLD 002C 0A
++0 B
++14 HOLD 002C 02
++0 B
++14 HOLD 002C 00
++0 B
++14 UNHOLD 002C
++0 B
++30 B
++1 -
+# the shot is out: statuses cycle while it flies
++6 HOLD 002C 03
++14 HOLD 002C 04
++14 HOLD 002C 05
++14 HOLD 002C 06
++14 HOLD 002C 07
++14 HOLD 002C 08
++14 HOLD 002C 09
++14 HOLD 002C 0A
++14 HOLD 002C 02
++14 HOLD 002C 00
++14 UNHOLD 002C
++120 -

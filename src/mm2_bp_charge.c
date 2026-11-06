@@ -27,8 +27,11 @@ enum {
 };
 static const uint8_t MM4_NORMAL[3] = { 0x0F, 0x2C, 0x11 };
 
-/* tile slots borrowed: the teleport beam's own tiles, never drawn while a shot flies */
-static const uint8_t SLOT_SHOT[6] = { 0x32, 0x40, 0x41, 0x42, 0x51, 0x52 };
+/* Tile slots borrowed for the shot's 6 tiles.  They are chosen every frame the shot is drawn: Mega Man's pose tiles
+ * (0x00-0x5F; every pose shares some with the others, e.g. the plain jump uses the teleport beam's 2F-52) are the
+ * only users of that range, so the shot takes the ids of it that no sprite in this frame's OAM uses (and the slide's
+ * own borrowed ids).  The ids are fixed while they stay free, and are never chosen from outside the range. */
+enum { POOL_LO = 0x00, POOL_HI = 0x5F };
 
 enum { KIND_NONE = 0, KIND_HALF = 1, KIND_FULL = 2 };
 typedef struct { uint8_t kind, age, dir, anim, frame, tick; } Shot;
@@ -39,6 +42,11 @@ typedef struct {
     uint8_t pending;           /* released during a slide: the counter value to fire when it ends (0 none) */
     uint8_t shot_drawn;        /* a charged shot is in this frame's OAM */
     uint8_t tiles_in, bk_valid;
+    uint8_t cur_valid;         /* cur[] was chosen for this frame */
+    uint8_t cur[6];            /* tile ids the shot is drawn with this frame */
+    uint8_t pool[6];           /* tile ids holding the shot's tiles in CHR RAM (valid while tiles_in) */
+    uint64_t mine;             /* OAM slots written by shots this frame */
+    uint8_t  last_need;        /* the last frame's OAM page needed our tiles (kept through a frame with no sprite pass) */
     uint8_t keep_slot, keep_flag, keep_valid;
     uint16_t keep_hp;
     Shot    shot[5];           /* by object slot (2-4 used) */
@@ -47,7 +55,7 @@ typedef struct {
 static Charge C;
 static int s_on;
 static uint64_t s_stat[8];
-enum { ST_HALF, ST_FULL, ST_NOFIRE, ST_PASS, ST_DESTROYED, ST_CANCEL };
+enum { ST_HALF, ST_FULL, ST_NOFIRE, ST_PASS, ST_DESTROYED, ST_CANCEL, ST_CLASH };
 
 /* ---- data read from the donor ---- */
 static uint8_t s_flash[3][16];
@@ -272,9 +280,33 @@ static int sprite_for(const Shot *sh) {          /* index into s_spr (sid - 0x31
     return ar->spr[sh->frame] - SID_FIRST;
 }
 
+/* Choose this frame's 6 tile ids (first shot drawn in a frame).  Used = every tile of the OAM page the game has
+ * written that is not a shot of ours from the last frame (stale or fresh: conservative). */
+static void pick_pool(void) {
+    uint8_t used[256] = { 0 };
+    for (int s = 0; s < 64; s++) {
+        if (C.mine >> s & 1) continue;
+        if (RAM((uint16_t)(A_oam + s * 4)) >= 0xEF) continue;
+        used[RAM((uint16_t)(A_oam + s * 4 + 1))] = 1;
+    }
+    int keep = C.tiles_in;
+    for (int i = 0; keep && i < 6; i++) if (used[C.pool[i]]) keep = 0;
+    if (keep) memcpy(C.cur, C.pool, 6);
+    else {
+        int n = 0;
+        for (int id = POOL_HI; id >= POOL_LO && n < 6; id--) {
+            if (used[id] || mm2_slide_owns_tile(id)) continue;
+            C.cur[n++] = (uint8_t)id;
+        }
+        for (; n < 6; n++) C.cur[n] = C.cur[0];       /* unreachable: the range holds 96 ids */
+    }
+    C.cur_valid = 1;
+    C.mine = 0;
+}
+
 static int slot_of_tile(uint8_t tile) {
-    for (int i = 0; i < 6; i++) if (TILE_OF_SLOT[i] == tile) return SLOT_SHOT[i];
-    return SLOT_SHOT[0];
+    for (int i = 0; i < 6; i++) if (TILE_OF_SLOT[i] == tile) return C.cur[i];
+    return C.cur[0];
 }
 
 /* _object_common for a charged shot's slot: Mega Man 4's sprite replaces the lemon's */
@@ -289,6 +321,7 @@ int mm2_charge_object_begin(void) {
     int slot0 = z06 >> 2;
     CycModRegs r;
     cyc_mod_regs(&r);
+    if (!C.cur_valid) pick_pool();
     for (int i = 0; i < sd->n; i++) {
         int px = cx + sd->dx[right][i], py = y + sd->dy[right][i];
         uint8_t wtile = (uint8_t)slot_of_tile(sd->tile[i]), wattr = (uint8_t)(sd->attr[i] ^ (right ? 0x40 : 0));
@@ -299,6 +332,7 @@ int mm2_charge_object_begin(void) {
         if (z06 > 0xFC) { r.p |= 1; cyc_mod_set_regs(&r); return 1; }
         if (py > 0xEE || py < 0) py = 0xF8;
         else BP_WIDE_PART(px, py, wtile, wattr, z06 >> 2, z06 >> 2);
+        C.mine |= 1ull << (z06 >> 2);
         POKE((uint16_t)(A_oam + z06), (uint8_t)py);
         POKE((uint16_t)(A_oam + z06 + 1), (uint8_t)slot_of_tile(sd->tile[i]));
         POKE((uint16_t)(A_oam + z06 + 2), (uint8_t)(sd->attr[i] ^ (right ? 0x40 : 0)));
@@ -366,7 +400,7 @@ void mm2_charge_configure(int enabled) {
         enabled = 0;
     }
     if (!enabled && s_on) {
-        if (C.tiles_in) mm2_bp_tiles_return(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid);
+        if (C.tiles_in) mm2_bp_tiles_return(C.pool, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid);
         C.tiles_in = 0;
         palette_normal();
     }
@@ -386,13 +420,42 @@ void mm2_charge_reset(void) {
 }
 
 /* between frames (the next NMI sends this frame's OAM): their tiles are in CHR RAM while a shot is drawn */
-void mm2_charge_frame_end(void) {
-    int need = C.shot_drawn;
-    C.shot_drawn = 0;
-    if (need && !C.tiles_in) { mm2_bp_tiles_take(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, &C.bk_valid); C.tiles_in = 1; }
-    else if (!need && C.tiles_in) { mm2_bp_tiles_return(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid); C.tiles_in = 0; }
+/* A shot was drawn this frame, or the game ran no sprite pass (the OAM page is the last one again) and that needed them. */
+static int need_now(void) {
+    if (C.shot_drawn) return 1;
+    return C.last_need && !mm2_bp_pass_done();
 }
-int mm2_charge_tiles_pending(void) { return (C.shot_drawn != 0) != (C.tiles_in != 0); }
+
+void mm2_charge_frame_end(void) {
+    int need = need_now();
+    int drawn = C.shot_drawn;
+    C.last_need = (uint8_t)need;
+    C.shot_drawn = 0;
+    C.cur_valid = 0;
+    if (need && !drawn) return;                      /* lag frame: tiles stay as they are */
+    if (need) {
+        /* the ids chosen must not be drawn by anything but our shots */
+        for (int s = 0; s < 64; s++) {
+            if (C.mine >> s & 1) continue;
+            if (RAM((uint16_t)(A_oam + s * 4)) >= 0xEF) continue;
+            uint8_t t = RAM((uint16_t)(A_oam + s * 4 + 1));
+            for (int i = 0; i < 6; i++) if (C.cur[i] == t) { s_stat[ST_CLASH]++; break; }
+        }
+        if (C.tiles_in && memcmp(C.cur, C.pool, 6) == 0) return;
+        if (C.tiles_in) { mm2_bp_tiles_return(C.pool, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid); C.tiles_in = 0; }
+        memcpy(C.pool, C.cur, 6);
+        mm2_bp_tiles_take(C.pool, (const uint8_t (*)[16])s_pix, 6, C.backup, &C.bk_valid);
+        C.tiles_in = 1;
+    } else if (C.tiles_in) {
+        mm2_bp_tiles_return(C.pool, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid);
+        C.tiles_in = 0;
+    }
+}
+int mm2_charge_tiles_pending(void) {
+    if (!need_now()) return C.tiles_in != 0;
+    if (!C.shot_drawn) return 0;                    /* lag frame: same page, same tiles */
+    return !C.tiles_in || memcmp(C.cur, C.pool, 6) != 0;
+}
 
 int mm2_charge_state_get(uint8_t *buf, int cap) {
     if ((size_t)cap < sizeof C) return -1;
@@ -407,7 +470,7 @@ int mm2_charge_state_set(const uint8_t *buf, int len) {
 }
 int mm2_charge_json(char *buf, int cap) {
     return snprintf(buf, (size_t)cap,
-                    "\"charge\":{\"on\":%d,\"counter\":%d,\"flash\":%d,\"half\":%llu,\"full\":%llu,\"pass\":%llu,\"destroyed\":%llu,\"rec\":[%d,%d],\"shots\":[%d,%d,%d],\"s4\":[%d,%d,%d,%d]}",
+                    "\"charge\":{\"on\":%d,\"counter\":%d,\"flash\":%d,\"half\":%llu,\"full\":%llu,\"pass\":%llu,\"destroyed\":%llu,\"rec\":[%d,%d],\"shots\":[%d,%d,%d],\"s4\":[%d,%d,%d,%d],\"clash\":%llu,\"tin\":%d,\"pool\":\"%02X%02X%02X%02X%02X%02X\",\"lastneed\":%d}",
                     s_on, C.counter, C.flashing, (unsigned long long)s_stat[ST_HALF], (unsigned long long)s_stat[ST_FULL],
-                    (unsigned long long)s_stat[ST_PASS], (unsigned long long)s_stat[ST_DESTROYED], s_rec_hp, s_rec_dmg, C.shot[2].kind, C.shot[3].kind, C.shot[4].kind, C.shot[4].anim, C.shot[4].frame, C.shot[4].tick, C.shot[4].age);
+                    (unsigned long long)s_stat[ST_PASS], (unsigned long long)s_stat[ST_DESTROYED], s_rec_hp, s_rec_dmg, C.shot[2].kind, C.shot[3].kind, C.shot[4].kind, C.shot[4].anim, C.shot[4].frame, C.shot[4].tick, C.shot[4].age, (unsigned long long)s_stat[ST_CLASH], C.tiles_in, C.pool[0], C.pool[1], C.pool[2], C.pool[3], C.pool[4], C.pool[5], C.last_need);
 }

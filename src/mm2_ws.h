@@ -101,6 +101,8 @@ int mm2_view_left(int cam, int width, int run_left, int run_right, int *native_x
  * (-1 when the part is outside the native 256 columns and was not written), so the wide compositor draws it like a
  * part the game's own _object_common produced.  `key` orders it among the others (the OAM slot). */
 void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key);
+/* The object slot the parts added with mm2_sprites_add_native are attributed to (-1: the object being drawn, $2B). */
+void mm2_sprites_set_object(int slot);
 enum { MM2_MAX_PARTS = 256 };
 typedef struct {
     int16_t  rel;     /* canvas-relative X of the part: world X - camera X (the native picture's own columns) */
@@ -135,6 +137,7 @@ extern Mm2Frame g_mm2_frame;   /* the latched frame the compositor draws */
 void mm2_sprites_configure(int enabled);
 void mm2_sprites_reset(void);
 uint64_t mm2_sprites_stat(int which);
+void mm2_sprites_pose(int *emit, int *total, int *mism);   /* Mega Man parts written / listed, OAM slots differing from their part */
 
 /* ---- the game's logic under the mod (mm2_ws_game.c) ---- */
 void mm2_game_configure(int enabled);

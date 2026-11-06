@@ -109,6 +109,7 @@ typedef struct {
     uint8_t hurt, hurt_age;           /* frames of Mega Man 4's crouched hurt left / elapsed */
     uint8_t backup[POOL][16];
     uint8_t bk_valid;
+    uint8_t last_need;                /* the last frame's OAM page needed the slide tiles (kept through a frame with no sprite pass) */
 } Slide;
 static Slide S;
 static int s_on;
@@ -469,6 +470,7 @@ int mm2_slide_sprites_done(void) {
     int dx = S.dust_flip ? -12 : 4;
     int px = x + dx;
     int dattr = 0x01 ^ (S.dust_flip ? 0x40 : 0);
+    BP_SET_OBJECT(BP_OBJECT_DUST);       /* the dust is drawn after the last object: not Mega Man's */
     if (z06 != 0 && z06 <= 0xFC && (px < 0 || px > 255)) BP_WIDE_PART(px, S.dust_y + 4, SLOT_DUST[frame], dattr, -1, z06 >> 2);
     if (px >= 0 && px <= 255 && z06 != 0 && z06 <= 0xFC) {
         BP_WIDE_PART(px, S.dust_y + 4, SLOT_DUST[frame], dattr, z06 >> 2, z06 >> 2);
@@ -479,6 +481,7 @@ int mm2_slide_sprites_done(void) {
         POKE(0x06, (uint8_t)(z06 + 4));
         S.pose_drawn = 1;
     }
+    BP_SET_OBJECT(-1);
     return 0;
 }
 
@@ -521,10 +524,17 @@ void mm2_slide_reset(void) {
     overrides(0);
 }
 
+/* The pose was drawn this frame, or the game ran no sprite pass (a lag frame sends the last page again) and that page needed them. */
+static int need_now(void) {
+    if (S.pose_drawn) return 1;
+    return S.last_need && !mm2_bp_pass_done();
+}
+
 void mm2_slide_frame_end(void) {
     /* The slide pose or its dust is in the OAM the next NMI sends: have their tiles in CHR RAM; otherwise give
      * the borrowed slots back.  Done between frames so the PPU never draws a half-changed table. */
-    int need = S.pose_drawn;
+    int need = need_now();
+    S.last_need = (uint8_t)need;
     S.pose_drawn = 0;
     if (S.dust_on) {
         if (++S.dust_age >= DUST_FRAMES + 1) S.dust_on = 0;
@@ -535,7 +545,15 @@ void mm2_slide_frame_end(void) {
 
 /* The next frame's tiles are about to be written into CHR RAM at this frame's end (mm2_slide_frame_end): the host
  * composes the widescreen picture first (src/mm2_host.c), which reads CHR as this frame used it. */
-int mm2_slide_tiles_pending(void) { return (S.pose_drawn != 0) != (S.tiles_in != 0); }
+int mm2_slide_tiles_pending(void) { return need_now() != (S.tiles_in != 0); }
+
+/* A CHR tile id the slide (pose, dust, hurt poses) may hold in CHR RAM: other borrowers must stay off it. */
+int mm2_slide_owns_tile(int id) {
+    for (int i = 0; i < SLIDE_PARTS; i++) if (SLOT_SLIDE[i] == id) return 1;
+    for (int i = 0; i < 3; i++) if (SLOT_DUST[i] == id) return 1;
+    for (int i = 0; i < HURT_TILES; i++) if (SLOT_HURT[i] == id) return 1;
+    return 0;
+}
 
 int mm2_slide_state_get(uint8_t *buf, int cap) {
     if ((size_t)cap < sizeof S) return -1;
