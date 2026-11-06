@@ -201,8 +201,24 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     /* the bars sit at the left edge of the map the canvas shows (a shaft or a
      * boss room is centered with black around it) */
     int hud_left = run_left - vl > 0 ? run_left - vl : 0;
-    /* sprites: slot order, the first on top */
+    /* previews of what the original window has not created yet (4:3 spawns): under the real sprites, and never
+     * over the native picture, which stays exactly what the game drew */
     int drawn = 0;
+    {
+        const Mm2Previews *pv = &g_mm2_previews;
+        for (int i = pv->count - 1; i >= 0; i--) {
+            const Mm2Part *p = &pv->parts[i];
+            if (p->y >= 0xEF) continue;
+            int cx = nx0 + p->rel + (pv->cam - f->cam);
+            if (cx <= -8 || cx >= W || (cx + 8 > nx0 && cx < nx0 + 256)) continue;
+            uint16_t table = cyc_render_line_sprite_table(p->y < 239 ? p->y + 1 : 239);
+            unsigned flags = (p->attr & 0x40 ? CYC_TILE_HFLIP : 0) | (p->attr & 0x80 ? CYC_TILE_VFLIP : 0) |
+                             (p->attr & 0x20 ? CYC_TILE_BEHIND : 0);
+            cyc_render_tile(out, W, H, cx, p->y + 1, (uint16_t)(table + p->tile * 16), 4 + (p->attr & 3), flags, s_opaque, NULL);
+            drawn++;
+        }
+    }
+    /* sprites: slot order, the first on top */
     for (int i = f->count - 1; i >= 0; i--) {
         const Mm2Part *p = &f->parts[i];
         if (p->y >= 0xEF) continue;

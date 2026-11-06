@@ -22,7 +22,7 @@
 Mm2Frame g_mm2_frame;
 static int s_scene_stage;
 
-static struct {
+typedef struct {
     Mm2Part parts[MM2_MAX_PARTS];
     int     count;
     int     owner[64];        /* OAM slot -> part index, -1 none */
@@ -32,7 +32,8 @@ static struct {
     int     cur;              /* current part index, -1 none */
     uint8_t z00;
     int     z00_restore;
-} s_b;
+} PageState;
+static PageState s_b;
 
 static int s_enabled;
 static uint64_t s_stat[8]; /* 0 parts, 1 phantoms hidden, 2 overflow, 3 latches, 4 hud parts, 5 foreign */
@@ -128,10 +129,12 @@ static int part_hook(uint16_t addr) {
     s_stat[ST_PARTS]++;
     /* The game writes x = (object X - camera X) & 255 + offset if that does not
      * carry.  If that lands anywhere but the true column, force its hidden
-     * path (offset +127, X 255: carry), so no phantom takes an OAM slot. */
+     * path (offset +127, X 255: carry), so no phantom takes an OAM slot.  Only with widened spawns:
+     * with 4:3 spawns the guest's OAM is the stock game's, phantoms included (the compositor draws
+     * the parts list, not the OAM). */
     uint8_t z00 = RAM(0x00);
     int native = z00 + offset;
-    if (g_mm2_view_width > 256 && native >= 0 && native <= 255 && native != rel) {
+    if (g_mm2_spawns == MM2_SPAWN_WIDENED && g_mm2_view_width > 256 && native >= 0 && native <= 255 && native != rel) {
         s_b.z00 = z00;
         s_b.z00_restore = 1;
         POKE(0x00, 0xFF);
@@ -253,12 +256,29 @@ void mm2_sprites_configure(int enabled) {
 
 /* ---- save states: the latched frame the next picture is drawn from ---- */
 
+/* The record: the latched frame and the page being built.  A frame boundary can fall inside _sprites (a lag
+ * frame), between two parts of an object, so the page (current object, parts so far, the $00 the part hook
+ * changed) is part of the state: a loaded state must make the same hide-or-emit decisions as the run it came from. */
+typedef struct {
+    Mm2Frame  frame;
+    PageState page;
+    int32_t   sprites_calls;
+    uint32_t  magic;
+} FrameRecord;
+enum { FRAME_RECORD_MAGIC = 0x50473032 };
+
 static int save_frame(uint8_t *data, int cap) {
-    if (cap < (int)sizeof g_mm2_frame) return -1;
+    if (cap < (int)sizeof(FrameRecord)) return -1;
+    static FrameRecord r;
+    memset(&r, 0, sizeof r);
     g_mm2_frame.z00_restore = (uint8_t)s_b.z00_restore;
     g_mm2_frame.z00 = s_b.z00;
-    memcpy(data, &g_mm2_frame, sizeof g_mm2_frame);
-    return sizeof g_mm2_frame;
+    r.frame = g_mm2_frame;
+    r.page = s_b;
+    r.sprites_calls = s_sprites_calls;
+    r.magic = FRAME_RECORD_MAGIC;
+    memcpy(data, &r, sizeof r);
+    return (int)sizeof r;
 }
 /* A record of another layout (a state saved by an earlier build of the mod) loads as an empty
  * frame: the first picture after it is the native one and the next OAM DMA latches a real one. */
@@ -271,11 +291,22 @@ static int load_frame(const uint8_t *data, int len) {
     uint32_t version = 0;
     memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
     g_mm2_frame.version = 5;
-    if (len == (int)sizeof g_mm2_frame) {
+    page_reset();
+    s_sprites_calls = 0;
+    if (len == (int)sizeof(FrameRecord)) {
+        static FrameRecord r;
+        memcpy(&r, data, sizeof r);
+        memcpy(&version, &r.frame, sizeof version);
+        if (version == 5 && r.magic == FRAME_RECORD_MAGIC) {
+            g_mm2_frame = r.frame;
+            s_b = r.page;
+            s_sprites_calls = r.sprites_calls;
+            return 1;
+        }
+    } else if (len == (int)sizeof g_mm2_frame) {
         memcpy(&version, data, sizeof version);
         if (version == 5) memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
     }
-    page_reset();
     s_b.z00_restore = g_mm2_frame.z00_restore;   /* a state taken inside a part the hook had changed */
     s_b.z00 = g_mm2_frame.z00;
     return 1;

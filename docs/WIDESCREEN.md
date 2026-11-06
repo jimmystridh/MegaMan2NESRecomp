@@ -82,19 +82,23 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   scrolled into; each line picks its screen from the scroll's vertical bit, and the margins
   draw each screen's own neighbours (a wide run above a shaft keeps its terrain beside it
   while it scrolls out; the shaft, a one-screen run, has nothing).
-* **Previews (4:3 spawns).** The spawn window is widened as in the default mode, but an
-  object that appears outside the native picture is *frozen*: it is drawn (animated in
-  place) and untouched by its handler (the dispatch `jmp ($0008)` is pointed at an RTS), so it
-  cannot move, hit or be hit, until it enters the native picture, which is exactly when the
-  original window would have created it. It then runs from the state it was created in. A
-  preview that leaves the wide window is deleted the way the original deletes it
-  (`_set_object_is_oob`), and the spawn table retreats past it as in the original.
+* **4:3 spawns = the stock game.** In this mode none of the hook sites that change the game's logic is on (the
+  widened window, the object frames, the mover/weapon/stand cameras, the zone-marker rule, the part hider): the
+  guest's RAM, CPU and hardware state are exactly the unmodified game's (per-frame machine hashes equal mod-off on
+  every QA route in full). The objects the original window has not created yet are *previews*, drawn host side
+  (`src/mm2_ws_preview.c`): at each frame start the spawn-table entries beyond the window that no slot holds
+  (items already taken excluded) are created and drawn by the game's own `_generate_enemies`/`_generate_items` and
+  `_draw_enemies_with_animation` inside an isolated guest call (`cyc_mod_isolate_begin`: a machine whose cycles clock
+  nothing, restored at the end), with the camera placed so the object stands at X `$80` and its OAM X is exact. A
+  preview is therefore the game's own first frame of that object (invisible generators draw nothing), animates in
+  place, is drawn under the real sprites, never over the native picture, and is gone in the frame the game creates
+  the real object. Previews are limited to the wide view of the current run, like the terrain.
 * **Zone markers.** Some spawn-table entries are scripted triggers, not creatures: the "remove" objects
   (`LDA #T; STA $00; JMP $9652`) delete every object of type T when they come alive; the pipi, mole, kukku, claw and
   m_445 *generators* (single-instance objects that spawn creatures at the screen edge until a marker ends their zone)
   rely on them. The wide window creates a generator and its end marker in the same frame, and the marker removed the
   generator at once (Wily 1: no pipi, no birds; Wily 2: no moles). Two rules restore the original order of events:
-  a marker waits frozen until the original window would have created it (in both spawn modes), and when it
+  a marker waits frozen until the original window would have created it, and when it
   removes objects it spares those the original window would create *after* it (a later table entry going right, an
   earlier one going left; hook sites `zone-remove`/`zone-remove-end` at `$9652`/`$9666`).
 * **Slots.** The 16 enemy/item slots can run out. The wide spawn window is limited by the
@@ -117,9 +121,11 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   respawn and never shrink inside a room, so resizing a Fit window cannot despawn what a wider view created or
   consume entries that then never respawn; widening again creates the newly reachable entries. (Because the
   simulation depends on the window the mod is local play only; saves record the width.)
-* **Save states** record the mod's frame latch, the preview state of every slot, the object frame in flight and the
-  simulation width (`mm2.widescreen.frame`, `mm2.widescreen.game`), so a loaded state continues exactly as the
-  uninterrupted run (tools/ws_state_test.py). States from earlier builds load with that state re-derived.
+* **Save states** record the mod's frame latch and the sprite page being built (a frame boundary can fall between two
+  parts of an object: the part hook's decision depends on the current object), the dormant-marker state of every slot,
+  the object frame in flight, the zone-marker removal in flight and the simulation width (`mm2.widescreen.frame`,
+  `mm2.widescreen.game`), so a loaded state continues exactly as the uninterrupted run (`tools/ws_state_test.py`
+  for one state, `tools/ws_state_sweep.py` for many per route and mode). 4:3 previews are recomputed every frame. States from earlier builds load with that state re-derived.
 * **Item-1/2/3 platforms** (weapon slots 2-4, the loop at $8D86) use the same standing fix as enemy platforms. A
   platform whose centre is beyond the picture can only be stood on within its stand width of Mega Man, which needs
   him at the screen edge, where the door/limit check (`CPY #$EC`) fires first, so this is not reachable in play; the
@@ -156,8 +162,9 @@ python tools/ws_state_test.py ROUTE FRAME TOTAL DIR --widescreen 32:9      # sav
 ```
 
 The census check catches a hook that culls or never creates a type (a type alive for N frames in the stock run must
-be alive for at least 0.4 N with the mod on). Routes that poke a respawn at a fixed frame (`stage_bubble`) can
-diverge under 4:3 spawns because the player's death lands a few frames later and the poke then hits the death
-sequence; the `ws_fly_*` routes wait on the game's own state and are the reliable set for that mode.
+be alive for at least 0.4 N with the mod on). It applies to widened spawns; with 4:3 spawns the guest is the stock
+game, so `ws_route.py ... 32:9,classic` hashes must equal the mod-off hashes line for line (compare with
+`--hash-out` files), and the sweep `tools/ws_state_sweep.py` checks save-state continuation for many states per
+route, in mod-off, widened and 4:3 modes.
 
 See the bead beads-2dw.30.2 and the commit messages for the measured results.
