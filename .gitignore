@@ -21,3 +21,4 @@ __pycache__/
 /_donor/
 /qa_*/
 /*.cycstate
+/release/
