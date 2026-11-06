@@ -59,6 +59,19 @@ def main():
             ok = width is not None and abs(width - want) <= 2
             print(f'{w}x{h}: width {width} (expect ~{want}) reason {s.get("reason")} {"ok" if ok else "FAIL"}')
             bad += not ok
+        # policy: shrinking the window never despawns what a wider view created (the simulation width only grows
+        # inside a room), and growing it again does not lose entries
+        cmd('window_size', w=3840, h=1080); time.sleep(1.0)
+        before = cmd('mm2_ws_state')
+        cmd('window_size', w=640, h=960); time.sleep(1.0)      # a 256-wide aspect
+        small = cmd('mm2_ws_state')
+        cmd('window_size', w=3840, h=1080); time.sleep(1.0)
+        after = cmd('mm2_ws_state')
+        ok = (small.get('render_width') == 256 and small.get('sim_width', 0) >= before.get('sim_width', 0) > 256 and
+              small.get('enemy_slots', 0) >= min(before.get('enemy_slots', 0), 1))
+        print(f"resize policy: slots {before.get('enemy_slots')} -> {small.get('enemy_slots')} -> {after.get('enemy_slots')}, "
+              f"sim width {before.get('sim_width')} -> {small.get('sim_width')} -> {after.get('sim_width')}, render {small.get('render_width')} {'ok' if ok else 'FAIL'}")
+        bad += not ok
     finally:
         cmd('quit'); p.wait(timeout=30)
     return 1 if bad else 0

@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "mod_function_hooks.h"
+#include "mod_savestate.h"
 
 int g_mm2_view_width = 256;
 
@@ -343,13 +344,10 @@ static int weapon_next_hook(uint16_t addr) {
  * 128 or more pixels away, so that it cannot match) for the one subtraction. */
 static struct { int active; uint8_t cam_lo, cam_hi; } s_s;
 
-static int stand_a_hook(uint16_t addr) {
-    (void)addr;
+static int stand_begin(int slot) {
     s_s.active = 0;
     if (!s_enabled || g_mm2_view_width <= 256) return 0;
-    CycModRegs r;
-    cyc_mod_regs(&r);
-    int slot = 0x10 + (r.x & 0x0F), p = obj16(slot), mm = obj16(0), rel = p - camera16();
+    int p = obj16(slot), mm = obj16(0), rel = p - camera16();
     if (rel >= 0 && rel < 256) return 0;
     s_s.cam_lo = RAM(RAM_zscreen_xcoord);
     s_s.cam_hi = RAM(RAM_zscreen_id);
@@ -361,6 +359,22 @@ static int stand_a_hook(uint16_t addr) {
     return 0;
 }
 
+/* an enemy-slot platform: $0470,X (X 0-15) */
+static int stand_a_hook(uint16_t addr) {
+    (void)addr;
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    return stand_begin(0x10 + (r.x & 0x0F));
+}
+
+/* an Item-1/2/3 platform: $0462,X (weapon slots 2-4, the loop at $8D86) */
+static int stand_c_hook(uint16_t addr) {
+    (void)addr;
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    return stand_begin(2 + (r.x & 0x03));
+}
+
 static int stand_b_hook(uint16_t addr) {
     (void)addr;
     if (!s_s.active) return 0;
@@ -370,19 +384,92 @@ static int stand_b_hook(uint16_t addr) {
     return 0;
 }
 
+static int s_sim_reset;
+
 static int init_checkpoint_hook(uint16_t addr) {
     (void)addr;
     mm2_world_reset();
+    s_sim_reset = 1;          /* a stage start or respawn takes the window's width again */
     return 0;
 }
 
 static const char *SITES[] = {
     "mm2.widescreen.enemy-dispatch-a", "mm2.widescreen.enemy-dispatch-b", "mm2.widescreen.enemy-dispatch-c",
-    "mm2.widescreen.stand-a", "mm2.widescreen.stand-b", "mm2.widescreen.slot-full",
+    "mm2.widescreen.stand-a", "mm2.widescreen.stand-b", "mm2.widescreen.stand-c", "mm2.widescreen.stand-d",
+    "mm2.widescreen.slot-full",
     "mm2.widescreen.init-checkpoint",
     "mm2.widescreen.find-objects", "mm2.widescreen.enemy-a",  "mm2.widescreen.enemy-b",  "mm2.widescreen.enemy-next-a",
     "mm2.widescreen.enemy-next-b", "mm2.widescreen.weapon-a", "mm2.widescreen.weapon-b", "mm2.widescreen.weapon-next",
 };
+
+/* The simulation width: the widest window since the stage start or respawn (see mm2_ws.h). */
+void mm2_game_frame_begin(int window_width) {
+    if (!s_enabled) { g_mm2_view_width = 256; s_sim_reset = 0; return; }
+    if (s_sim_reset || window_width > g_mm2_view_width) g_mm2_view_width = window_width;
+    s_sim_reset = 0;
+}
+
+/* ---- save record: what the hooks keep between frames, so a loaded state continues exactly ---- */
+typedef struct {
+    uint32_t version;
+    int32_t  sim_width;
+    uint8_t  sim_reset, scene, pad[2];
+    uint8_t  dstate[32];
+    uint16_t dtag[32];
+    uint8_t  e_active, w_active, s_active, pad2;
+    uint8_t  e_cam_lo, e_cam_hi, e_z2d, e_pad;
+    uint8_t  e_cx[16];
+    uint8_t  w_cam_lo, w_cam_hi, s_cam_lo, s_cam_hi;
+} GameRecord;
+enum { GAME_RECORD_VERSION = 1 };
+
+static int game_save(uint8_t *data, int cap) {
+    if (cap < (int)sizeof(GameRecord)) return -1;
+    GameRecord g;
+    memset(&g, 0, sizeof g);
+    g.version = GAME_RECORD_VERSION;
+    g.sim_width = g_mm2_view_width;
+    g.sim_reset = (uint8_t)s_sim_reset;
+    g.scene = (uint8_t)mm2_scene_get();
+    memcpy(g.dstate, s_dstate, sizeof g.dstate);
+    memcpy(g.dtag, s_dtag, sizeof g.dtag);
+    g.e_active = (uint8_t)s_e.active; g.e_cam_lo = s_e.cam_lo; g.e_cam_hi = s_e.cam_hi; g.e_z2d = s_e.z2d;
+    memcpy(g.e_cx, s_e.cx, sizeof g.e_cx);
+    g.w_active = (uint8_t)s_w.active; g.w_cam_lo = s_w.cam_lo; g.w_cam_hi = s_w.cam_hi;
+    g.s_active = (uint8_t)s_s.active; g.s_cam_lo = s_s.cam_lo; g.s_cam_hi = s_s.cam_hi;
+    memcpy(data, &g, sizeof g);
+    return (int)sizeof g;
+}
+static int game_validate(const uint8_t *data, int len) {
+    uint32_t version;
+    if (!len) return 1;                      /* a state from before this record: re-derive */
+    if (len != (int)sizeof(GameRecord)) return 0;
+    memcpy(&version, data, sizeof version);
+    return version == GAME_RECORD_VERSION;
+}
+static int game_load(const uint8_t *data, int len) {
+    memset(s_dstate, 0, sizeof s_dstate);
+    memset(s_dtag, 0, sizeof s_dtag);
+    memset(&s_e, 0, sizeof s_e);
+    memset(&s_w, 0, sizeof s_w);
+    memset(&s_s, 0, sizeof s_s);
+    s_sim_reset = 1;
+    mm2_scene_set(0);
+    if (!len) return 1;
+    if (!game_validate(data, len)) return 0;
+    GameRecord g;
+    memcpy(&g, data, sizeof g);
+    g_mm2_view_width = g.sim_width < 256 ? 256 : g.sim_width;
+    s_sim_reset = g.sim_reset;
+    mm2_scene_set(g.scene);
+    memcpy(s_dstate, g.dstate, sizeof g.dstate);
+    memcpy(s_dtag, g.dtag, sizeof g.dtag);
+    s_e.active = g.e_active; s_e.cam_lo = g.e_cam_lo; s_e.cam_hi = g.e_cam_hi; s_e.z2d = g.e_z2d;
+    memcpy(s_e.cx, g.e_cx, sizeof s_e.cx);
+    s_w.active = g.w_active; s_w.cam_lo = g.w_cam_lo; s_w.cam_hi = g.w_cam_hi;
+    s_s.active = g.s_active; s_s.cam_lo = g.s_cam_lo; s_s.cam_hi = g.s_cam_hi;
+    return 1;
+}
 
 void mm2_game_configure(int enabled) {
     s_enabled = enabled;
@@ -424,13 +511,17 @@ void mm2_game_register(void) {
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-dispatch-c", 0x92E4, enemy_dispatch_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.stand-a", 0x8D23, stand_a_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.stand-b", 0x8D2B, stand_b_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.stand-c", 0x8D8A, stand_c_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.stand-d", 0x8D92, stand_b_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.slot-full", 0xDA4D, slot_full_hook) ||
-        !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-a", 0x9281, enemy_begin_hook) ||
-        !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-b", 0x92B8, enemy_begin_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-a", 0x9283, enemy_begin_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-b", 0x92BA, enemy_begin_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-next-a", 0x9299, enemy_next_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-next-b", 0x92E7, enemy_next_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.weapon-a", 0xDCDD, weapon_begin_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.weapon-b", 0xDCF7, weapon_begin_hook) ||
-        !nes_mod_register_function_entry_plugin("mm2.widescreen.weapon-next", 0xDCE9, weapon_next_hook))
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.weapon-next", 0xDCE9, weapon_next_hook) ||
+        !nes_mod_register_savestate_hook("mm2.widescreen.game", game_save, game_load) ||
+        !nes_mod_register_savestate_validator("mm2.widescreen.game", game_validate))
         fprintf(stderr, "[Widescreen] Failed to register the game hooks\n");
 }

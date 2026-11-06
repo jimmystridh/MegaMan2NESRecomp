@@ -31,8 +31,9 @@ SITES = [
     ('mm2.widescreen.oam-dma', 0xD019, 'nmi: STA OAM_DMA, the OAM page is final (latch the wide list)'),
     ('mm2.widescreen.find-objects', 0xD670, '_find_objects: spawn window computed in $08-$0B (widen it)'),
     ('mm2.widescreen.init-checkpoint', 0xC4CD, '_init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)'),
-    ('mm2.widescreen.enemy-a', 0x9281, '_run_enemies_ai: slot X is about to dispatch ($2E/$2F computed from the camera)'),
-    ('mm2.widescreen.enemy-b', 0x92B8, '_run_enemies_ai (time stopper loop): slot X is about to dispatch'),
+    # a hook runs BEFORE its instruction: these two are the LDY/LDA after `STA $2F`, so $2E/$2F are final
+    ('mm2.widescreen.enemy-a', 0x9283, '_run_enemies_ai: after STA $2F, slot X is about to dispatch ($2E/$2F computed from the camera)'),
+    ('mm2.widescreen.enemy-b', 0x92BA, '_run_enemies_ai (time stopper loop): after STA $2F, slot X is about to dispatch'),
     ('mm2.widescreen.enemy-next-a', 0x9299, '_run_enemies_ai: the handler returned, next slot'),
     ('mm2.widescreen.enemy-next-b', 0x92E7, '_run_enemies_ai (time stopper loop): the handler returned, next slot'),
     ('mm2.widescreen.enemy-dispatch-a', 0x9296, '_run_enemies_ai: jmp ($0008) into the handler (a frozen preview gets an RTS)'),
@@ -40,6 +41,19 @@ SITES = [
     ('mm2.widescreen.enemy-dispatch-c', 0x92E4, '_run_enemies_ai (time stopper loop): jmp ($0008)'),
     ('mm2.widescreen.stand-a', 0x8D23, '_check_stand_object: a platform (slot $10+X) is about to be compared with Mega Man'),
     ('mm2.widescreen.stand-b', 0x8D2B, '_check_stand_object: the platform X is read; restore the camera'),
+    ('mm2.widescreen.stand-c', 0x8D8A, '_check_stand_object: an Item-1/2/3 platform (weapon slot 2+X) is about to be compared with Mega Man'),
+    ('mm2.widescreen.stand-d', 0x8D92, '_check_stand_object: the Item platform X is read; restore the camera'),
+    ('mm2.widescreen.scene-on', 0x80AB, '_continue_stage_regular: a stage starts (the scene is a stage until a scene below is entered)'),
+    ('mm2.widescreen.scene-stage-select', 0x8000, 'bank $0D jump table: stage select', 0x0D),
+    ('mm2.widescreen.scene-menu', 0x8003, 'bank $0D jump table: pause menu', 0x0D),
+    ('mm2.widescreen.scene-castle', 0x8006, 'bank $0D jump table: Wily castle', 0x0D),
+    ('mm2.widescreen.scene-intro', 0x8009, 'bank $0D jump table: title/intro', 0x0D),
+    ('mm2.widescreen.scene-game-over', 0x800C, 'bank $0D jump table: game over', 0x0D),
+    ('mm2.widescreen.scene-ending', 0x800F, 'bank $0D jump table: ending', 0x0D),
+    ('mm2.widescreen.scene-get-weapon', 0x8012, 'bank $0D jump table: weapon get', 0x0D),
+    ('mm2.widescreen.scene-staff-roll', 0x8603, 'bank $09 jump table: staff roll', 0x09),
+    ('mm2.widescreen.scene-credit-init', 0x8606, 'bank $09 jump table: credits init', 0x09),
+    ('mm2.widescreen.scene-credit', 0x8609, 'bank $09 jump table: credits', 0x09),
     ('mm2.widescreen.slot-full', 0xDA4D, '_check_object: no free enemy slot (an entry is lost)'),
     ('mm2.widescreen.weapon-a', 0xDCDD, '_run_weapons_trajectory: a plain weapon (slot X) is about to move'),
     ('mm2.widescreen.weapon-b', 0xDCF7, '_run_weapons_trajectory: a weapon with a trajectory handler (slot X) is about to dispatch'),
@@ -47,20 +61,20 @@ SITES = [
 ]
 
 
-def prg_offset(addr):
+def prg_offset(addr, bank=None):
     if addr >= 0xC000:
         return 0x10 + 0x0F * 0x4000 + (addr - 0xC000)
-    return 0x10 + 0x0E * 0x4000 + (addr - 0x8000)
+    return 0x10 + (0x0E if bank is None else bank) * 0x4000 + (addr - 0x8000)
 
 
-def key(rom, addr):
-    o = prg_offset(addr)
+def key(rom, addr, bank=None):
+    o = prg_offset(addr, bank)
     b = rom[o:o + 8]
     return b, zlib.crc32(b) & 0xFFFFFFFF
 
 
-def block(rom, ident, addr, what):
-    _, crc = key(rom, addr)
+def block(rom, ident, addr, what, bank=None):
+    _, crc = key(rom, addr, bank)
     return (f'[[mod_function_hook]]\nid = "{ident}"   # {what}\naddr = 0x{addr:04X}\nlength = 8\n'
             f'crc32 = 0x{crc:08X}\n')
 
@@ -76,9 +90,10 @@ def main():
         return 0
     toml = (ROOT / 'game.toml').read_text()
     bad = 0
-    for ident, addr, what in SITES:
+    for ident, addr, what, *bank in SITES:
+        bank = bank[0] if bank else None
         m = re.search(r'id = "%s".*?addr = 0x([0-9A-Fa-f]+).*?crc32 = 0x([0-9A-Fa-f]+)' % re.escape(ident), toml, re.S)
-        _, crc = key(rom, addr)
+        _, crc = key(rom, addr, bank)
         if not m or int(m.group(1), 16) != addr or int(m.group(2), 16) != crc:
             print(f'MISMATCH {ident}: game.toml {m.groups() if m else None}, ROM {addr:04X} {crc:08X}')
             bad += 1

@@ -43,7 +43,7 @@ static struct {
 
 enum { R_WIDE, R_DISABLED, R_NOFRAME, R_VERTICAL, R_BG_OFF, R_SCROLL_Y, R_SCROLL_X, R_RUN, R_DECODE, R_NOBG };
 static const char *const REASON[] = { "wide", "disabled", "no-frame", "vertical-transition", "bg-off", "scroll-y",
-                                      "scroll-x", "run", "decode", "no-bg" };
+                                      "scroll-x", "run", "not-stage", "no-bg" };
 
 /* ---- the compositor ---- */
 
@@ -88,10 +88,10 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
         s_lines[y].row = (int16_t)(ny % 240);
         s_lines[y].screen = (int16_t)(n == (s_old & 1) ? s_old : f->next_screen);
     }
-    /* The terrain the map decodes to must be the terrain the nametables hold:
-     * screens that are not a stage's map (menus, cutscenes, a boss's drawn
-     * arena) fail this and keep the native picture. */
+    /* Whether this is a stage is the game's own state (the scene hooks of mm2_ws_sprites.c), never a
+     * guess from the picture.  How well the map decodes to the nametables is kept as a diagnostic. */
     int matched = 0, compared = 0;
+    if (reason == R_WIDE && !f->stage_on) reason = R_DECODE;
     if (reason == R_WIDE) {
         for (int y = 0; y < 240; y += 8) {
             int ny = vertical ? cyc_render_line_scroll_y(y) : y;
@@ -100,15 +100,14 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
             for (int c = 0; c < 32; c++) {
                 int wx = cam + c * 8;
                 uint8_t tile, pal;
-                if (!mm2_world_tile_screen(f->stage, s_lines[y].screen, wx & 255, s_lines[y].row & ~7, &tile, &pal)) continue;
+                if (!mm2_world_tile_screen(f->stage, (wx >> 8) - (cam >> 8) + s_lines[y].screen, wx & 255, s_lines[y].row & ~7, &tile, &pal))
+                    continue;
                 uint16_t at = (uint16_t)(0x2000 + (vertical ? ntsel * 0x800 : 0) + ((wx >> 8) & 1) * 0x400 + r * 32 +
                                          ((wx >> 3) & 31));
                 compared++;
                 if (cyc_render_nametable(at) == tile) matched++;
             }
         }
-        /* a frame the game's own object phases drew is a stage even where it draws its own arena */
-        if (!f->gameplay && (compared < (vertical ? 400 : 900) || matched * 100 < compared * 85)) reason = R_DECODE;
     }
     s_c.matched = matched;
     s_c.compared = compared;
@@ -261,6 +260,42 @@ void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud) {
 
 static void log_frame(void);
 
+/* --widescreen-census FILE: how many frames each enemy/item type was alive (slots $10-$1F), written at exit,
+ * for stock and mod-on runs alike (tools/ws_census_check.py compares them: a hook that culls or never
+ * lets a type live shows as a type that is alive in stock and not with the mod). */
+static FILE *s_census;
+static char s_census_path[512];
+static uint64_t s_census_frames, s_census_alive[256], s_census_spawned[256];
+static uint8_t s_census_prev[32];
+
+static void census_write(void) {
+    if (!s_census_path[0]) return;
+    FILE *f = fopen(s_census_path, "w");
+    if (!f) return;
+    fprintf(f, "{\"frames\":%llu,\"alive\":{", (unsigned long long)s_census_frames);
+    int first = 1;
+    for (int t = 0; t < 256; t++) {
+        if (!s_census_alive[t]) continue;
+        fprintf(f, "%s\"%d\":[%llu,%llu]", first ? "" : ",", t, (unsigned long long)s_census_alive[t],
+                (unsigned long long)s_census_spawned[t]);
+        first = 0;
+    }
+    fputs("}}\n", f);
+    fclose(f);
+}
+
+static void census_frame(void) {
+    if (!s_census_path[0] || !mm2_ram) return;
+    s_census_frames++;
+    for (int k = 0x10; k < 0x20; k++) {
+        int alive = (RAM(RAM_aobject_flag + k) & 0x80) != 0, t = RAM(RAM_aobject_pointer + k) & 0xFF;
+        if (!alive) { s_census_prev[k] = 0; continue; }
+        s_census_alive[t]++;
+        if (!s_census_prev[k]) s_census_spawned[t]++;
+        s_census_prev[k] = 1;
+    }
+}
+
 static void x_power_on(void *ctx) {
     (void)ctx;
     mm2_ram = cyc_cpu_ram();
@@ -272,10 +307,15 @@ static void x_power_on(void *ctx) {
     apply();
 }
 
+static void x_frame_begin(void *ctx) {
+    (void)ctx;
+    mm2_game_frame_begin(g_mm2_enabled ? cyc_video_width() : 256);
+}
+
 static void x_frame_end(void *ctx) {
     (void)ctx;
-    g_mm2_view_width = g_mm2_enabled ? cyc_video_width() : 256;
     if (g_mm2_enabled) mm2_game_frame_end();
+    census_frame();
     if (s_log) {
         int w, h;
         cyc_render_present(&w, &h);
@@ -293,6 +333,7 @@ static const CycHostOption OPTIONS[] = {
     { "--widescreen-spawns", true, "widened | classic: spawn across the wide view, or at the original 4:3 timing" },
     { "--widescreen-hud", true, "edges | center: health bars at the screen edge or beside the playfield" },
     { "--widescreen-log", true, "FILE: one JSON line per frame (the mod's state; probes)" },
+    { "--widescreen-census", true, "FILE: alive/spawned frames per enemy type at exit (works with the mod off: the stock baseline)" },
 };
 
 static bool x_option(void *ctx, const char *name, const char *value) {
@@ -316,6 +357,11 @@ static bool x_option(void *ctx, const char *name, const char *value) {
         apply();
         return true;
     }
+    if (!strcmp(name, "--widescreen-census")) {
+        snprintf(s_census_path, sizeof s_census_path, "%s", value);
+        atexit(census_write);
+        return true;
+    }
     if (!strcmp(name, "--widescreen-log")) {
         s_log = fopen(value, "w");
         return s_log != NULL;
@@ -326,17 +372,17 @@ static bool x_option(void *ctx, const char *name, const char *value) {
 static int state_json(char *buf, int cap) {
     const Mm2Frame *f = &g_mm2_frame;
     int n = snprintf(buf, (size_t)cap,
-                     "\"enabled\":%d,\"compositor\":%d,\"render_width\":%d,\"camera\":%d,\"run\":[%d,%d],"
+                     "\"enabled\":%d,\"compositor\":%d,\"render_width\":%d,\"sim_width\":%d,\"camera\":%d,\"run\":[%d,%d],"
                      "\"stage\":%d,\"reason\":\"%s\",\"matched\":%d,\"compared\":%d,\"view_left\":%d,\"native_x0\":%d,"
                      "\"wide_frames\":%llu,\"pillar\":{\"scene\":%llu,\"vertical\":%llu,\"scroll\":%llu,\"decode\":%llu},"
-                     "\"vertical_frames\":%llu,\"gameplay\":%d,\"comp\":[%d,%d],\"parts\":%d,\"drawn\":%d,\"phantoms\":%llu,\"latches\":%llu,\"spawns\":%d,\"hud_edges\":%d,\"frame_valid\":%d,"
+                     "\"vertical_frames\":%llu,\"stage_on\":%d,\"comp\":[%d,%d],\"parts\":%d,\"drawn\":%d,\"phantoms\":%llu,\"latches\":%llu,\"spawns\":%d,\"hud_edges\":%d,\"frame_valid\":%d,"
                      "\"scroll_direction\":%d,",
-                     g_mm2_enabled, cyc_render_has_compositor(), cyc_video_width(), camera16(), RAM(RAM_zstart_scrolling_mapset),
+                     g_mm2_enabled, cyc_render_has_compositor(), cyc_video_width(), g_mm2_view_width, camera16(), RAM(RAM_zstart_scrolling_mapset),
                      RAM(RAM_zend_scrolling_mapset), RAM(RAM_zcurrent_stage), REASON[s_c.last_reason], s_c.matched,
                      s_c.compared, s_c.view_left, s_c.native_x0, (unsigned long long)s_c.wide,
                      (unsigned long long)s_c.pillar_scene, (unsigned long long)s_c.pillar_vertical,
                      (unsigned long long)s_c.pillar_scroll, (unsigned long long)s_c.pillar_decode,
-                     (unsigned long long)s_c.vertical_frames, f->gameplay, f->comp_left, f->comp_right, f->count, s_c.sprite_parts, (unsigned long long)mm2_sprites_stat(1), (unsigned long long)mm2_sprites_stat(3),
+                     (unsigned long long)s_c.vertical_frames, f->stage_on, f->comp_left, f->comp_right, f->count, s_c.sprite_parts, (unsigned long long)mm2_sprites_stat(1), (unsigned long long)mm2_sprites_stat(3),
                      (int)g_mm2_spawns, g_mm2_hud_edges, f->valid, RAM(RAM_zscroll_direction));
     n += mm2_game_json(buf + n, cap - n);
     return n;
@@ -379,6 +425,7 @@ static void x_tcp_setup(void *ctx) {
 static const CycHostExtras EXTRAS = {
     .ctx = NULL,
     .power_on = x_power_on,
+    .frame_begin = x_frame_begin,
     .frame_end = x_frame_end,
     .options = OPTIONS,
     .option_count = sizeof OPTIONS / sizeof OPTIONS[0],

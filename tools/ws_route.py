@@ -46,6 +46,8 @@ def run_one(args, route):
     for f, n in states:
         cmd += ['--save-state', f'{f}:{out / (n + ".cycstate")}']
     ma = mode_args(args.mode)
+    if args.census:
+        cmd += ['--widescreen-census', str(out / 'census.json')]
     if args.mode != 'off':
         cmd += ma + ['--present-out', str(out / 'p.png'), '--present-every', str(args.shot_every),
                      '--widescreen-log', str(out / 'log.jsonl')]
@@ -61,6 +63,7 @@ def main():
     ap.add_argument('--shot-every', type=int, default=120)
     ap.add_argument('--frames', type=int)
     ap.add_argument('--jobs', type=int, default=4)
+    ap.add_argument('--census', action='store_true', help='write census.json (alive frames per enemy type), also for mode off')
     a = ap.parse_args()
     with ThreadPoolExecutor(a.jobs) as ex:
         for name, rc, out in ex.map(lambda r: run_one(a, r), a.routes):

@@ -20,6 +20,7 @@
 #include "mod_savestate.h"
 
 Mm2Frame g_mm2_frame;
+static int s_scene_stage;
 
 static struct {
     Mm2Part parts[MM2_MAX_PARTS];
@@ -41,11 +42,12 @@ enum { ST_PARTS, ST_PHANTOMS, ST_OVERFLOW, ST_LATCHES, ST_HUD, ST_FOREIGN };
 uint64_t mm2_sprites_stat(int which) { return which >= 0 && which < 8 ? s_stat[which] : 0; }
 
 void mm2_sprites_reset(void) {
+    s_scene_stage = 0;
     memset(&s_b, 0, sizeof s_b);
     for (int i = 0; i < 64; i++) s_b.owner[i] = -1;
     s_b.cur = -1;
     memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
-    g_mm2_frame.version = 3;
+    g_mm2_frame.version = 5;
     memset(s_stat, 0, sizeof s_stat);
 }
 
@@ -66,9 +68,29 @@ static int sprites_init_hook(uint16_t addr) {
 }
 
 static int s_sprites_calls;
+int  mm2_scene_get(void) { return s_scene_stage; }
+void mm2_scene_set(int on) { s_scene_stage = on != 0; }
+
+/* The scene is a stage from the stage's start ($80AB) or any _sprites call (all callers are stage code:
+ * the main loop, scrolling, item pickups, the teleport beam, bosses, death) until the game enters a
+ * scene of its own: stage select, the pause menu, the Wily castle, the title, game over, the weapon
+ * get, the ending or the credits (the jump tables of banks $0D and $09).  Water frames that skip
+ * _sprites keep the scene; the pause menu ends it until the next _sprites. */
+static int scene_on_hook(uint16_t addr) {
+    (void)addr;
+    s_scene_stage = 1;
+    return 0;
+}
+static int scene_off_hook(uint16_t addr) {
+    (void)addr;
+    s_scene_stage = 0;
+    return 0;
+}
+
 static int sprites_hook(uint16_t addr) {
     (void)addr;
     s_sprites_calls++;
+    s_scene_stage = 1;
     return 0;
 }
 
@@ -114,6 +136,7 @@ static int part_hook(uint16_t addr) {
         s_b.z00_restore = 1;
         POKE(0x00, 0xFF);
         r.a = 0x7F;
+        r.p &= (uint8_t)~0x80;      /* the BMI after CLC tests N of the offset just loaded */
         cyc_mod_set_regs(&r);
         s_stat[ST_PHANTOMS]++;
     }
@@ -165,6 +188,7 @@ static int oam_dma_hook(uint16_t addr) {
     f->run_end = RAM(RAM_zend_scrolling_mapset);
     f->scroll_index = RAM(0x38);
     f->gameplay = s_sprites_calls > 0;
+    f->stage_on = (uint8_t)s_scene_stage;
     s_sprites_calls = 0;
     { int cl, cr; mm2_world_component(f->stage, f->scroll_index, f->run_start, f->run_end, &cl, &cr); f->comp_left = (uint8_t)cl; f->comp_right = (uint8_t)cr; }
     f->next_comp_left = f->comp_left;
@@ -216,6 +240,10 @@ static const struct { const char *id; } SITES[] = {
     { "mm2.widescreen.sprites-init" }, { "mm2.widescreen.sprites" }, { "mm2.widescreen.object-begin" },
     { "mm2.widescreen.part" },         { "mm2.widescreen.part-emit" }, { "mm2.widescreen.part-join" },
     { "mm2.widescreen.hud-bar" },      { "mm2.widescreen.oam-dma" },
+    { "mm2.widescreen.scene-on" },     { "mm2.widescreen.scene-stage-select" }, { "mm2.widescreen.scene-menu" },
+    { "mm2.widescreen.scene-castle" }, { "mm2.widescreen.scene-intro" },        { "mm2.widescreen.scene-game-over" },
+    { "mm2.widescreen.scene-ending" }, { "mm2.widescreen.scene-get-weapon" },   { "mm2.widescreen.scene-staff-roll" },
+    { "mm2.widescreen.scene-credit-init" }, { "mm2.widescreen.scene-credit" },
 };
 
 void mm2_sprites_configure(int enabled) {
@@ -227,6 +255,8 @@ void mm2_sprites_configure(int enabled) {
 
 static int save_frame(uint8_t *data, int cap) {
     if (cap < (int)sizeof g_mm2_frame) return -1;
+    g_mm2_frame.z00_restore = (uint8_t)s_b.z00_restore;
+    g_mm2_frame.z00 = s_b.z00;
     memcpy(data, &g_mm2_frame, sizeof g_mm2_frame);
     return sizeof g_mm2_frame;
 }
@@ -240,12 +270,14 @@ static int validate_frame(const uint8_t *data, int len) {
 static int load_frame(const uint8_t *data, int len) {
     uint32_t version = 0;
     memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
-    g_mm2_frame.version = 3;
+    g_mm2_frame.version = 5;
     if (len == (int)sizeof g_mm2_frame) {
         memcpy(&version, data, sizeof version);
-        if (version == 3) memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
+        if (version == 5) memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
     }
     page_reset();
+    s_b.z00_restore = g_mm2_frame.z00_restore;   /* a state taken inside a part the hook had changed */
+    s_b.z00 = g_mm2_frame.z00;
     return 1;
 }
 
@@ -258,6 +290,17 @@ void mm2_sprites_register(void) {
         !nes_mod_register_function_entry_plugin("mm2.widescreen.part-join", 0xCEED, part_join_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.hud-bar", 0xCFA8, hud_bar_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.oam-dma", 0xD019, oam_dma_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-on", 0x80AB, scene_on_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-stage-select", 0x8000, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-menu", 0x8003, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-castle", 0x8006, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-intro", 0x8009, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-game-over", 0x800C, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-ending", 0x800F, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-get-weapon", 0x8012, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-staff-roll", 0x8603, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-credit-init", 0x8606, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-credit", 0x8609, scene_off_hook) ||
         !nes_mod_register_savestate_hook("mm2.widescreen.frame", save_frame, load_frame) ||
         !nes_mod_register_savestate_validator("mm2.widescreen.frame", validate_frame))
         fprintf(stderr, "[Widescreen] Failed to register the sprite hooks\n");

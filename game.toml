@@ -69,16 +69,16 @@ length = 8
 crc32 = 0xC4B2C73C
 
 [[mod_function_hook]]
-id = "mm2.widescreen.enemy-a"   # _run_enemies_ai: slot X is about to dispatch ($2E/$2F computed from the camera)
-addr = 0x9281
+id = "mm2.widescreen.enemy-a"   # _run_enemies_ai: after STA $2F, slot X is about to dispatch ($2E/$2F computed from the camera)
+addr = 0x9283
 length = 8
-crc32 = 0x65548FB1
+crc32 = 0x52E3AAF7
 
 [[mod_function_hook]]
-id = "mm2.widescreen.enemy-b"   # _run_enemies_ai (time stopper loop): slot X is about to dispatch
-addr = 0x92B8
+id = "mm2.widescreen.enemy-b"   # _run_enemies_ai (time stopper loop): after STA $2F, slot X is about to dispatch
+addr = 0x92BA
 length = 8
-crc32 = 0x2AF3A201
+crc32 = 0xF3A61215
 
 [[mod_function_hook]]
 id = "mm2.widescreen.enemy-next-a"   # _run_enemies_ai: the handler returned, next slot
@@ -121,6 +121,84 @@ id = "mm2.widescreen.stand-b"   # _check_stand_object: the platform X is read; r
 addr = 0x8D2B
 length = 8
 crc32 = 0xC96591FE
+
+[[mod_function_hook]]
+id = "mm2.widescreen.stand-c"   # _check_stand_object: an Item-1/2/3 platform (weapon slot 2+X) is about to be compared with Mega Man
+addr = 0x8D8A
+length = 8
+crc32 = 0x7B8DC432
+
+[[mod_function_hook]]
+id = "mm2.widescreen.stand-d"   # _check_stand_object: the Item platform X is read; restore the camera
+addr = 0x8D92
+length = 8
+crc32 = 0xC96591FE
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-on"   # _continue_stage_regular: a stage starts (the scene is a stage until a scene below is entered)
+addr = 0x80AB
+length = 8
+crc32 = 0x49550912
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-stage-select"   # bank $0D jump table: stage select
+addr = 0x8000
+length = 8
+crc32 = 0xCEEDA545
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-menu"   # bank $0D jump table: pause menu
+addr = 0x8003
+length = 8
+crc32 = 0x6AC25C40
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-castle"   # bank $0D jump table: Wily castle
+addr = 0x8006
+length = 8
+crc32 = 0x05450A75
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-intro"   # bank $0D jump table: title/intro
+addr = 0x8009
+length = 8
+crc32 = 0x8D2E63E8
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-game-over"   # bank $0D jump table: game over
+addr = 0x800C
+length = 8
+crc32 = 0xF23D67F6
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-ending"   # bank $0D jump table: ending
+addr = 0x800F
+length = 8
+crc32 = 0xF44D51BC
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-get-weapon"   # bank $0D jump table: weapon get
+addr = 0x8012
+length = 8
+crc32 = 0xA1C5653B
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-staff-roll"   # bank $09 jump table: staff roll
+addr = 0x8603
+length = 8
+crc32 = 0xAE7E8D64
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-credit-init"   # bank $09 jump table: credits init
+addr = 0x8606
+length = 8
+crc32 = 0x9C4C2B1D
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-credit"   # bank $09 jump table: credits
+addr = 0x8609
+length = 8
+crc32 = 0x79D09367
 
 [[mod_function_hook]]
 id = "mm2.widescreen.slot-full"   # _check_object: no free enemy slot (an entry is lost)

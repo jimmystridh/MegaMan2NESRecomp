@@ -116,7 +116,9 @@ typedef struct {
     uint8_t  next_start, next_end;   /* during a vertical transition: the run being scrolled into */
     uint8_t  scroll_index, next_screen;  /* the screen scrolled into */
     uint8_t  comp_left, comp_right;      /* the screens joined to the run by doors (the whole room chain) */
-    uint8_t  next_comp_left, next_comp_right, pad3, pad4;
+    uint8_t  next_comp_left, next_comp_right, stage_on, z00_restore;  /* z00_restore/z00: the part hook has changed $00 and must restore it */
+    uint8_t  z00, pad5[3];
+     /* stage_on: the game was in a stage scene (see mm2_ws_sprites.c) */
     uint8_t  oam[256];
     uint16_t count;
     uint16_t phantoms;         /* parts the game wrote at a wrapped position (removed from its OAM) */
@@ -133,6 +135,12 @@ void mm2_game_reset(void);
 void mm2_game_frame_end(void);
 /* The live view window in world X: [left, left + width) for the current frame. */
 void mm2_game_view(int *left, int *right);
-extern int g_mm2_view_width;   /* the presented canvas width, set by the host glue */
+extern int g_mm2_view_width;   /* the SIMULATION width: spawning, culling and the object frames use it.  It is the
+                                  widest window seen since the stage start or respawn and never shrinks inside a room, so
+                                  resizing the window cannot despawn what a wider view already created. */
+void mm2_game_frame_begin(int window_width);
+/* Whether the game is in a stage (hook sites at the scene entries; saved with the game record). */
+int  mm2_scene_get(void);
+void mm2_scene_set(int on);
 uint64_t mm2_game_stat(int which);
 int  mm2_game_json(char *buf, int cap);
