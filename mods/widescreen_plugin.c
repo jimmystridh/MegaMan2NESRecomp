@@ -6,7 +6,7 @@
 #include <stdio.h>
 
 void mm2_ws_set_mod_enabled(int enabled);
-void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud);
+void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud, const char *flicker);
 void mm2_ws_register(void);
 
 static const char PACKAGE[] = "mega-man-2-usa.enhancement.widescreen";
@@ -16,11 +16,12 @@ static void reset_widescreen(void) {
 }
 
 static void activate_widescreen(void) {
-    char aspect[32] = "fit", spawns[32] = "widened", hud[32] = "edges";
+    char aspect[32] = "fit", spawns[32] = "widened", hud[32] = "edges", flicker[32] = "free";
     nes_mod_option_value(PACKAGE, "widescreen", "aspect", aspect, sizeof aspect);
     nes_mod_option_value(PACKAGE, "widescreen", "spawns", spawns, sizeof spawns);
     nes_mod_option_value(PACKAGE, "widescreen", "hud", hud, sizeof hud);
-    mm2_ws_configure(aspect, spawns, hud);
+    nes_mod_option_value(PACKAGE, "widescreen", "flicker", flicker, sizeof flicker);
+    mm2_ws_configure(aspect, spawns, hud, flicker);
     mm2_ws_set_mod_enabled(1);
 }
 

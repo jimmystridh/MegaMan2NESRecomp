@@ -77,7 +77,7 @@ static void poke_camera(int cam) {
 void mm2_preview_update(void) {
     Mm2Previews *pv = &g_mm2_previews;
     pv->count = 0;
-    if (!g_mm2_enabled || g_mm2_spawns != MM2_SPAWN_CLASSIC || g_mm2_view_width <= 256 || !mm2_scene_get() ||
+    if (!g_mm2_enabled || g_mm2_spawns != MM2_SPAWN_CLASSIC || g_mm2_view_width <= 256 || mm2_scene_get() != MM2_SCENE_STAGE ||
         !mm2_world_ready() || RAM(RAM_zscroll_direction) != 0)
         return;
     int stage = RAM(RAM_zcurrent_stage) & 7, cam = camera16(), wl, wr;

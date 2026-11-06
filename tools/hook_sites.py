@@ -28,6 +28,8 @@ SITES = [
     ('mm2.widescreen.part-emit', 0xCEE2, '_object_common: the part is emitted into OAM slot X/4'),
     ('mm2.widescreen.part-join', 0xCEED, '_object_common: after a part (emitted or hidden): restore what the part hook changed'),
     ('mm2.widescreen.hud-bar', 0xCFA8, '_draw_bar_tile: seven HUD sprites from OAM index X'),
+    ('mm2.widescreen.draw-max', 0xCEF7, '_draw_max: the 64th OAM slot was written, the sprite loop stops (flicker: the objects after it are not drawn)'),
+    ('mm2.widescreen.sprites-done', 0xCCE5, '_draw_sprites_done: the game has built its OAM page ($06 = next free index)'),
     ('mm2.widescreen.oam-dma', 0xD019, 'nmi: STA OAM_DMA, the OAM page is final (latch the wide list)'),
     ('mm2.widescreen.find-objects', 0xD670, '_find_objects: spawn window computed in $08-$0B (widen it)'),
     ('mm2.widescreen.init-checkpoint', 0xC4CD, '_init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)'),

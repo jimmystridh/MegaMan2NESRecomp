@@ -55,6 +55,7 @@ static inline int     camera16(void) { return RAM(RAM_zscreen_id) << 8 | RAM(RAM
 typedef enum { MM2_SPAWN_WIDENED = 0, MM2_SPAWN_CLASSIC } Mm2SpawnMode;
 extern int          g_mm2_enabled;
 extern int          g_mm2_hud_edges;
+extern int          g_mm2_flicker_free;   /* draw every part of the frame, in a fixed priority (mm2_ws_sprites.c), not the game's 64-slot page */
 extern Mm2SpawnMode g_mm2_spawns;
 
 /* ---- stage data and the visible window (mm2_ws_world.c) ---- */
@@ -83,6 +84,8 @@ void mm2_world_component(int stage, int scroll_index, int cur_start, int cur_end
 uint8_t mm2_world_bank_byte(int stage, uint16_t addr);
 /* A byte of any PRG bank (0-15) at its switched-in address. */
 uint8_t mm2_world_prg_byte(int bank, uint16_t addr);
+bool mm2_world_vertical_arrived(int stage, int scroll_index, int dir, int cam_screen, int cur_start, int cur_end,
+                                int *start, int *end);
 bool mm2_world_vertical_target(int stage, int scroll_index, int dir, int cam_screen, int cur_start, int cur_end,
                                int *start, int *end, int *screen);
 /* The map's extent for the horizontal run [start, end] (screens): world X
@@ -167,7 +170,9 @@ extern int g_mm2_view_width;   /* the SIMULATION width: spawning, culling and th
                                   widest window seen since the stage start or respawn and never shrinks inside a room, so
                                   resizing the window cannot despawn what a wider view already created. */
 void mm2_game_frame_begin(int window_width);
-/* Whether the game is in a stage (hook sites at the scene entries; saved with the game record). */
+/* Whether the game is in a stage (hook sites at the scene entries; saved with the game record):
+ * MM2_SCENE_STAGE, MM2_SCENE_MENU (the pause menu over a stage: the picture stays wide, the stage frozen) or 0. */
+enum { MM2_SCENE_OFF = 0, MM2_SCENE_STAGE = 1, MM2_SCENE_MENU = 2 };
 int  mm2_scene_get(void);
 void mm2_scene_set(int on);
 uint64_t mm2_game_stat(int which);

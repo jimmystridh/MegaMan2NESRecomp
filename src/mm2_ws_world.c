@@ -148,6 +148,26 @@ bool mm2_world_vertical_target(int stage, int scroll_index, int dir, int cam_scr
     return *end <= 0x27;
 }
 
+/* The second half of a vertical transition: the camera's screen id has already moved on to the screen scrolled
+ * into (INC/DEC zscreen_id after the scroll), while the run ($14/$15) and the scroll index ($38) change only when
+ * _end_/_start_scrolling_mapset finishes (they still name the run being left).  The run the camera is in then. */
+bool mm2_world_vertical_arrived(int stage, int scroll_index, int dir, int cam_screen, int cur_start, int cur_end,
+                                int *start, int *end) {
+    if (!s_prg || scroll_index < 0 || scroll_index > 0x3FE) return false;
+    const uint8_t *tbl = s_prg + (size_t)(stage & 7) * BANK_SIZE + 0x3400;
+    if (dir == 3) {
+        uint8_t e = tbl[scroll_index + 1];
+        if (cam_screen != cur_end + 1 || e == 0xFF || e == 0) return false;
+        *start = cam_screen;
+        *end = *start + (e & 0x1F);
+        return *end <= 0x27;
+    }
+    if (cam_screen != cur_start - 1 || scroll_index <= 0) return false;
+    *end = cam_screen;
+    *start = *end - (tbl[scroll_index - 1] & 0x1F);
+    return *start >= 0;
+}
+
 int mm2_view_left(int cam, int width, int run_left, int run_right, int *native_x0) {
     int left;
     if (run_right - run_left <= width) {

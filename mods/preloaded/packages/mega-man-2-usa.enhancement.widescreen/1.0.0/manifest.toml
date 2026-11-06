@@ -15,7 +15,7 @@ rom_crc32 = "0fcfc04d"
 [[feature]]
 id = "widescreen"
 name = "Adaptive Widescreen (Experimental)"
-description = "Render the stage map beyond the 4:3 picture at the window's width (or 16:9, 21:9, 32:9), with enemies and items spawning and staying active across the whole view. Menus, cutscenes and boss rooms keep the original centered picture."
+description = "Render the stage map beyond the 4:3 picture at the window's width (or 16:9, 21:9, 32:9), with enemies and items spawning and staying active across the whole view. The pause menu keeps the wide view; title, menus, cutscenes and stage select keep the original centered picture."
 group = "Display"
 exclusive_group = "display-mode"
 default_enabled = false
@@ -70,3 +70,16 @@ label = "Screen edge"
 [[option.choice]]
 value = "center"
 label = "Beside the playfield"
+
+[[option]]
+feature = "widescreen"
+id = "flicker"
+label = "Sprite flicker"
+type = "choice"
+default = "free"
+[[option.choice]]
+value = "free"
+label = "None (every sprite, every frame)"
+[[option.choice]]
+value = "original"
+label = "Original (the game's own flicker)"

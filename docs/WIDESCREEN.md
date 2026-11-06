@@ -12,6 +12,7 @@ Options:
 | Aspect | **Fit window** (adaptive, 16:15 .. 32:9), 16:9 (426), 21:9 (560), 32:9 (854) |
 | Enemies and items | **Spawn across the wide view** (default) / **4:3 spawns** (original activation timing) |
 | Health bars | **Screen edge** (default) / beside the playfield |
+| Sprite flicker | **None** (default: every sprite part, every frame) / the game's own flicker |
 
 Developer overrides (win over the saved Mods selection; headless runs accept them too):
 
@@ -19,6 +20,7 @@ Developer overrides (win over the saved Mods selection; headless runs accept the
 MegaMan2Recomp.exe --widescreen fit|16:9|21:9|32:9|off
                    --widescreen-spawns widened|classic
                    --widescreen-hud edges|center
+                   --widescreen-flicker free|original
                    --widescreen-log FILE      one JSON line per frame (probes)
 MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --present-size 1920x1080 --widescreen fit
 ```
@@ -81,7 +83,18 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
 * **Vertical transitions.** The two nametables hold the screen being left and the screen
   scrolled into; each line picks its screen from the scroll's vertical bit, and the margins
   draw each screen's own neighbours (a wide run above a shaft keeps its terrain beside it
-  while it scrolls out; the shaft, a one-screen run, has nothing).
+  while it scrolls out; the shaft, a one-screen run, has nothing).  The scroll never moves the picture
+  sideways: from the second frame of the transition (`$37` bit 0) to its last the native picture's column and
+  the bars' column are held, and the terrain limits are those of the room the camera is in.  The game bumps Mega Man's
+  screen id (`INC/DEC aobject_screen`) before the scroll and the camera's (`zscreen_id`) after it, and the run
+  registers (`$14`/`$15`) and scroll index (`$38`) only when it ends: Mega Man's column is the camera's during the
+  transition (his id counts a stacked screen, not a screen to the right: taking it literally drew him a screen
+  to the right and hid his OAM parts as phantoms for ~90 of the 125 frames of a fall; the guest's OAM now keeps them, so widened
+  runs through a vertical transition differ from earlier builds from that frame on, 4:3 spawns and mod-off do not), and the run the camera is in
+  during the second half comes from the scroll table (`mm2_world_vertical_arrived`).  After the transition the view
+  anchors to the new run: extents that shrink (a fall into a shaft) are taken at once, so no terrain that is not
+  beside the room is drawn; extents that grow (a shaft opening onto a wide room) are revealed at 8 px a frame; and the native
+  picture's column follows its target at no more than 5 px a frame, so it slides to its new place instead of jumping.
 * **4:3 spawns = the stock game.** In this mode none of the hook sites that change the game's logic is on (the
   widened window, the object frames, the mover/weapon/stand cameras, the zone-marker rule, the part hider): the
   guest's RAM, CPU and hardware state are exactly the unmodified game's (per-frame machine hashes equal mod-off on
@@ -115,8 +128,13 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
 * **Scene, from the game's own state.** Whether the picture is a stage is decided by hook sites at the scene entries
   (the jump tables of banks $0D and $09: stage select, pause menu, castle, title, game over, ending, weapon get,
   credits turn it off; a stage's start and any `_sprites` call turn it on), never guessed from how well the map
-  matches the nametables. The pause menu, the weapon get and the stage select are a centered native picture;
-  water frames that skip `_sprites` stay wide.
+  matches the nametables. The weapon get and the stage select are a centered native picture; water frames that skip
+  `_sprites` stay wide.  The pause menu (`_open_menu`, entered through the bank $0D jump table at $8003) is a third
+  scene value, `MM2_SCENE_MENU`: a stage frozen under the menu's window, so the picture stays wide.  The window is
+  drawn into the nametables over the stage and the game hides every sprite, so the margins show the stage
+  without sprites; the camera is the one the stage was paused at (the menu moves `$20`/`$1F` for its own drawing
+  in Quick Man's beam rooms and the Wily boss rooms), the nametables are not remembered as terrain, and the scroll
+  check is skipped.  Until the next `_sprites` call (the menu has closed) the scene stays `MENU`.
 * **Simulation width.** Spawning, culling and the object frames use the widest window seen since the stage start or
   respawn and never shrink inside a room, so resizing a Fit window cannot despawn what a wider view created or
   consume entries that then never respawn; widening again creates the newly reachable entries. (Because the
@@ -132,10 +150,34 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   hook is there so the case is never wrong.
 * **Screens that stay native.** Anything that is not a stage's map
   (title, stage select, menus, password, get-weapon, cutscenes, the Wily castle
-  map, ending), vertical screen transitions, and boss arenas the game draws
+  map, ending), and boss arenas the game draws
   itself (Mecha Dragon, Guts Tank, Wily machine: nametable != map decode or an
   offset scroll) keep the centered native picture with black around it. The
   decision is made per frame from the nametables, so it follows the game.
+
+* **Sprite flicker (option, default none).** `_sprites` (home/sprites.asm) builds the OAM page object by object and
+  stops at the 64th slot (`_draw_max`); it alternates its order with the frame's parity (Mega Man's objects, the
+  enemies, the bars on even frames; the bars, the enemies backwards, Mega Man's objects backwards on odd ones), so a
+  crowded frame loses, alternately, the bars or Mega Man, and the enemies after the cut: that is the flicker of
+  the health bars, Mega Man, items and enemies the owner saw.  (The PPU's 8-per-line limit is another, hardware, flicker;
+  the wide compositor draws from its own parts list and has no such limit.)  With *None* the compositor
+  draws every part: the parts the page never reached are drawn by the game's own draw routines in an isolated
+  call at the page's end (`mm2.widescreen.sprites-done`, after `mm2.widescreen.draw-max` marked the cut; the same scratch-machine
+  technique as the 4:3 previews: the guest is untouched, the camera is placed so the object stands at X $80 and the OAM X
+  is exact, frameset timers of unreached objects are kept host side so they keep animating), and the list is
+  ordered by object, not by parity: bars and overlays on top, then Mega Man, his weapons, enemies and items.  The guest's OAM
+  and the 64-slot cut itself are unchanged (the guest hashes are the same with either choice); a time stopper's loops
+  (`$AA`) keep the game's own page.  `MM2_OAM_PROBE=FILE` (environment) writes one CSV line per page built
+  (parity, slots used, whether it was cut, objects alive), also with the mod off, to measure it.
+  Measured (beads-2dw.30.11, with that probe; routes `ws_owner_wood`/`ws_owner_heat`, 4300 frames): the game's own
+  page is cut on 2.1% of its pages in the stock Wood forest, 9.5% with widened spawns (6.5 objects alive on average against 5.1) and
+  again 2.1% with 4:3 spawns (the guest is the stock game's); Heat Man's blocks 0.1% / 0.2% (16.5 objects alive against 9.8).  The
+  owner's session (27 replay segments) cut 36.7% of its pages: two large robots and Mega Man fill the 64 slots by themselves.
+  The margin parts (objects beyond the picture, 12.8 on average in the widened Wood run) take no OAM slot: the part hook
+  forces the game's "hidden" path for them.  Backport parts (slide dust, charged shots, `mm2_sprites_add_native`) are added at
+  `_draw_sprites_done`, after the page's own loop has ended, into whatever slots are free: they cannot make the game cut its page
+  earlier, and on a page that is already full they are only listed (2278 listed-only against 15236 written in the owner's session).
+  What does make the page fill more often with widened spawns is that more objects are alive near the picture.
 
 ## Hook sites (game.toml)
 

@@ -23,6 +23,7 @@ void mm2_game_register(void);
 const uint8_t *mm2_ram;
 int          g_mm2_enabled;
 int          g_mm2_hud_edges = 1;
+int          g_mm2_flicker_free = 1;
 Mm2SpawnMode g_mm2_spawns = MM2_SPAWN_WIDENED;
 
 static int s_aspect = NES_VIDEO_FIT;
@@ -31,6 +32,9 @@ static uint8_t s_opaque[CYC_VIDEO_MAX_WIDTH * 240];
 static uint32_t s_bg[256 * 240];
 static FILE *s_log;
 static int s_ext_left, s_ext_right, s_ext_valid;
+static int s_nx0, s_nx0_valid, s_nx0_w;       /* the native picture's canvas column, slewed (see render) */
+static int s_vt_hold, s_hud_left;             /* a vertical transition is under way: extents and columns are held */
+enum { NX0_SLEW = 5 };
 static uint64_t s_ext_clock, s_ext_gen;
 
 /* what the last composed picture did, for the probes */
@@ -65,10 +69,13 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     (void)native_x0;
     const Mm2Frame *f = &g_mm2_frame;
     int reason = R_WIDE, vertical = 0;
+    /* the pause menu over a stage: its window is drawn into the nametables, the stage is frozen, and the camera
+     * the frame carries is the one the stage was paused at (mm2_ws_sprites.c) */
+    int menu = f->stage_on == MM2_SCENE_MENU;
     if (!g_mm2_enabled || !mm2_world_ready()) reason = R_DISABLED;
     else if (!f->valid) reason = R_NOFRAME;
     else if (!(cyc_render_line_mask(PLAYFIELD_LINE) & 0x08)) reason = R_BG_OFF;
-    else if (vertical_scroll()) {
+    else if (!menu && vertical_scroll()) {
         if (f->scroll_direction & 1) vertical = 1;
         else reason = R_SCROLL_Y;
     }
@@ -76,7 +83,8 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     /* the run, joined to the rooms its doors open into: the world is real on both sides of a door */
     int run_left = mm2_run_left(f->comp_left), run_right = mm2_run_right(f->comp_right);
     if (reason == R_WIDE && vertical && (cam & 255) != 0) reason = R_VERTICAL;   /* a vertical scroll never moves X */
-    if (reason == R_WIDE && cyc_render_line_scroll_x(PLAYFIELD_LINE) != (cam & 511)) reason = R_SCROLL_X;
+    /* (the menu moves the scroll for its own drawing in a few rooms: Quick Man's beam rooms, the Wily boss rooms) */
+    if (reason == R_WIDE && !menu && cyc_render_line_scroll_x(PLAYFIELD_LINE) != (cam & 511)) reason = R_SCROLL_X;
     /* a screen transition (a door) carries the camera past the run's end */
     if (reason == R_WIDE && (cam < run_left - 256 || cam + 256 > run_right + 256)) reason = R_RUN;
     if (cam < run_left) run_left = cam;
@@ -92,7 +100,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
      * guess from the picture.  How well the map decodes to the nametables is kept as a diagnostic. */
     int matched = 0, compared = 0;
     if (reason == R_WIDE && !f->stage_on) reason = R_DECODE;
-    if (reason == R_WIDE) {
+    if (reason == R_WIDE && !menu) {
         for (int y = 0; y < 240; y += 8) {
             int ny = vertical ? cyc_render_line_scroll_y(y) : y;
             if (vertical && (ny % 8)) continue;
@@ -121,37 +129,68 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     }
     s_c.vertical_frames += vertical;
 
-    /* The extents the view anchors to follow a section change at a few pixels
-     * per frame (a new run's edge must not snap the picture); a checkpoint
-     * load or a new stage takes them at once.  A vertical transition anchors to the
-     * run being left. */
-    uint64_t clock = mm2_sprites_stat(3);
-    if (vertical || !s_ext_valid || s_ext_gen != mm2_world_generation() || clock < s_ext_clock || clock - s_ext_clock > 600) {
-        s_ext_left = run_left;
-        s_ext_right = run_right;
+    /* The extents the view anchors to.  A run that GROWS (a shaft opening onto a wide room, a door into a longer
+     * chain) is taken at a few pixels per frame, so terrain is revealed by a wipe rather than appearing at once;
+     * one that SHRINKS (a fall into a shaft or a boss room: nothing is beside the new room) is taken at once, so
+     * no terrain that is not beside the room is ever drawn.  A checkpoint load or a new stage takes the extents
+     * at once.
+     *
+     * A vertical transition never moves the picture sideways: from its second frame the native
+     * picture's column and the bars' column stay what they were when it began.  (The camera's screen id changes
+     * halfway through the scroll, the run's table index only at its end: following them moved the picture across
+     * by a screen's worth of extents and back, a fall from one shaft into the next swung it 85 pixels.) */
+    int vtrans = (f->scroll_direction & 1) != 0;       /* from the first frame the game starts the transition to its last */
+    int hold = vtrans && s_vt_hold;
+    s_vt_hold = vtrans;
+    int nx0, hud_left;
+    if (hold) {
+        /* (the terrain limits stay the room the camera is in: the true extents, never the held ones) */
+        nx0 = s_nx0;
+        hud_left = s_hud_left;
     } else {
-        int step = (int)(clock - s_ext_clock) * 8 + 8;
-        s_ext_left += run_left > s_ext_left ? (run_left - s_ext_left < step ? run_left - s_ext_left : step)
-                                            : -(s_ext_left - run_left < step ? s_ext_left - run_left : step);
-        s_ext_right += run_right > s_ext_right ? (run_right - s_ext_right < step ? run_right - s_ext_right : step)
-                                               : -(s_ext_right - run_right < step ? s_ext_right - run_right : step);
+        uint64_t clock = mm2_sprites_stat(3);
+        int snap = !s_ext_valid || s_ext_gen != mm2_world_generation() || clock < s_ext_clock || clock - s_ext_clock > 600;
+        if (snap) {
+            s_ext_left = run_left;
+            s_ext_right = run_right;
+        } else {
+            int step = (int)(clock - s_ext_clock) * 8 + 8;
+            s_ext_left = run_left < s_ext_left ? (s_ext_left - run_left < step ? run_left : s_ext_left - step) : run_left;
+            s_ext_right = run_right > s_ext_right ? (run_right - s_ext_right < step ? run_right : s_ext_right + step) : run_right;
+        }
+        s_ext_valid = 1;
+        s_ext_gen = mm2_world_generation();
+        s_ext_clock = clock;
+        if (s_ext_left > cam) s_ext_left = cam;
+        if (s_ext_right < cam + 256) s_ext_right = cam + 256;
+        run_left = s_ext_left;
+        run_right = s_ext_right;
+        mm2_view_left(cam, W, run_left, run_right, &nx0);
+        /* The native picture's column follows its target at no more than NX0_SLEW pixels a frame: a room whose
+         * surroundings differ (a fall from a wide room into a shaft) moves the picture across instead of jumping.
+         * Ordinary scrolling moves the target by the camera's own speed (at most 4), well inside the limit. */
+        if (snap || !s_nx0_valid || s_nx0_w != W) {
+            s_nx0 = nx0;
+        } else {
+            int d = nx0 - s_nx0;
+            s_nx0 += d > NX0_SLEW ? NX0_SLEW : d < -NX0_SLEW ? -NX0_SLEW : d;
+        }
+        nx0 = s_nx0;
+        /* the bars sit at the left edge of the map the canvas shows (a shaft or a boss room is centered with
+         * black around it) */
+        hud_left = run_left - (cam - nx0) > 0 ? run_left - (cam - nx0) : 0;
+        s_hud_left = hud_left;
     }
-    s_ext_valid = 1;
-    s_ext_gen = mm2_world_generation();
-    s_ext_clock = clock;
-    if (s_ext_left > cam) s_ext_left = cam;
-    if (s_ext_right < cam + 256) s_ext_right = cam + 256;
-    run_left = s_ext_left;
-    run_right = s_ext_right;
-    int nx0;
-    int vl = mm2_view_left(cam, W, run_left, run_right, &nx0);
+    s_nx0_valid = 1;
+    s_nx0_w = W;
+    int vl = cam - nx0;
     s_c.cam = cam;
     s_c.view_left = vl;
     s_c.native_x0 = nx0;
     s_c.run_left = run_left;
     s_c.run_right = run_right;
     cyc_render_set_native_origin(nx0);
-    if (!vertical) mm2_world_sync(f->stage, cam);
+    if (!vertical && !menu) mm2_world_sync(f->stage, cam);     /* the menu's window must not be remembered as terrain */
 
     uint32_t colors[4][4];
     uint32_t backdrop = cyc_render_color(0);
@@ -198,9 +237,6 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
         }
     }
 
-    /* the bars sit at the left edge of the map the canvas shows (a shaft or a
-     * boss room is centered with black around it) */
-    int hud_left = run_left - vl > 0 ? run_left - vl : 0;
     /* previews of what the original window has not created yet (4:3 spawns): under the real sprites, and never
      * over the native picture, which stays exactly what the game drew */
     int drawn = 0;
@@ -259,16 +295,18 @@ void mm2_ws_set_mod_enabled(int enabled) {
     if (!g_mm2_enabled) {
         s_aspect = NES_VIDEO_FIT;
         g_mm2_hud_edges = 1;
+        g_mm2_flicker_free = 1;
         g_mm2_spawns = MM2_SPAWN_WIDENED;
     }
     apply();
 }
 
-void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud) {
+void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud, const char *flicker) {
     int value;
     if (aspect && nes_video_geometry_parse(aspect, &value) && value != NES_VIDEO_STOCK) s_aspect = value;
     g_mm2_spawns = spawns && !strcmp(spawns, "classic") ? MM2_SPAWN_CLASSIC : MM2_SPAWN_WIDENED;
     g_mm2_hud_edges = !hud || strcmp(hud, "center") != 0;
+    g_mm2_flicker_free = !flicker || strcmp(flicker, "original") != 0;
     apply();
 }
 
@@ -368,6 +406,7 @@ static const CycHostOption OPTIONS[] = {
     { "--widescreen", true, "fit | 16:9 | 21:9 | 32:9 | off: enable the widescreen mod at that aspect (overrides Mods)" },
     { "--widescreen-spawns", true, "widened | classic: spawn across the wide view, or at the original 4:3 timing" },
     { "--widescreen-hud", true, "edges | center: health bars at the screen edge or beside the playfield" },
+    { "--widescreen-flicker", true, "free | original: draw every sprite part in a fixed priority (no flicker), or the game's own 64-slot page" },
     { "--widescreen-log", true, "FILE: one JSON line per frame (the mod's state; probes)" },
     { "--widescreen-census", true, "FILE: alive/spawned frames per enemy type at exit (works with the mod off: the stock baseline)" },
 };
@@ -382,6 +421,11 @@ static bool x_option(void *ctx, const char *name, const char *value) {
     if (!strcmp(name, "--widescreen-hud")) {
         if (strcmp(value, "edges") && strcmp(value, "center")) return false;
         g_mm2_hud_edges = !strcmp(value, "edges");
+        return true;
+    }
+    if (!strcmp(name, "--widescreen-flicker")) {
+        if (strcmp(value, "free") && strcmp(value, "original")) return false;
+        g_mm2_flicker_free = !strcmp(value, "free");
         return true;
     }
     if (!strcmp(name, "--widescreen")) {
@@ -424,6 +468,9 @@ static int state_json(char *buf, int cap) {
         int e, tt, m;
         mm2_sprites_pose(&e, &tt, &m);
         n += snprintf(buf + n, (size_t)(cap - n), "\"mm\":{\"emit\":%d,\"total\":%d,\"mism\":%d,\"status\":%d},", e, tt, m, RAM(0x2C));
+        n += snprintf(buf + n, (size_t)(cap - n), "\"flicker\":{\"free\":%d,\"oam_full\":%llu,\"extra_obj\":%llu,\"extra_parts\":%llu,\"extra_bar\":%llu,\"fail\":%llu},",
+                      g_mm2_flicker_free, (unsigned long long)mm2_sprites_stat(6), (unsigned long long)mm2_sprites_stat(7),
+                      (unsigned long long)mm2_sprites_stat(8), (unsigned long long)mm2_sprites_stat(9), (unsigned long long)mm2_sprites_stat(10));
     }
     n += mm2_game_json(buf + n, cap - n);
     return n;

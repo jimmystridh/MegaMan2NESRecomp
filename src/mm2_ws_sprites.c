@@ -20,7 +20,7 @@
 #include "mod_savestate.h"
 
 Mm2Frame g_mm2_frame;
-static int s_scene_stage;
+static int s_scene_stage;      /* MM2_SCENE_*: 0 not a stage, 1 a stage, 2 the pause menu over a stage */
 
 typedef struct {
     Mm2Part parts[MM2_MAX_PARTS];
@@ -37,16 +37,28 @@ typedef struct {
 static PageState s_b;
 
 static int s_enabled;
-static uint64_t s_stat[8]; /* 0 parts, 1 phantoms hidden, 2 overflow, 3 latches, 4 hud parts, 5 foreign */
+/* The page being built (not part of the saved record: a state loaded between two parts of a page just keeps
+ * the game's own list for that page). */
+static int     s_ov, s_ov_slot;            /* the sprite loop stopped at the 64th OAM slot, in this object's draw */
+static int     s_hud_extra;                /* the health bars were drawn by the host */
+static uint8_t s_drawn[32];                /* objects the game's own draw reached */
+static int     s_bp_emit, s_bp_hidden;     /* parts another mod (the backports) added this page: written to OAM / listed only */
+static uint8_t s_dead[MM2_MAX_PARTS];      /* parts of the object the game's page cut short: replaced by the host's full draw */
+static uint64_t s_stat[16]; /* 0 parts, 1 phantoms hidden, 2 overflow, 3 latches, 4 hud parts, 5 foreign, 6.. flicker (below) */
 
-enum { ST_PARTS, ST_PHANTOMS, ST_OVERFLOW, ST_LATCHES, ST_HUD, ST_FOREIGN };
+enum { ST_PARTS, ST_PHANTOMS, ST_OVERFLOW, ST_LATCHES, ST_HUD, ST_FOREIGN,
+       ST_OAM_FULL,      /* pages whose sprite loop stopped at the 64th OAM slot (the game's own flicker) */
+       ST_EXTRA_OBJ,     /* objects the game did not draw (or drew in part) that the host drew */
+       ST_EXTRA_PARTS,   /* their parts */
+       ST_EXTRA_BAR,     /* pages whose health bars the host drew */
+       ST_EXTRA_FAIL };  /* isolated scopes or calls that failed */
 
 /* Mega Man (object slot 0) at the last latch: parts the game wrote to OAM, parts in the wide list, and the OAM
  * slots whose entry differs from the part that claims them (tile, attribute, Y or an in-range X). */
 static int s_mm_emit, s_mm_total, s_mism;
 void mm2_sprites_pose(int *emit, int *total, int *mism) { *emit = s_mm_emit; *total = s_mm_total; *mism = s_mism; }
 
-uint64_t mm2_sprites_stat(int which) { return which >= 0 && which < 8 ? s_stat[which] : 0; }
+uint64_t mm2_sprites_stat(int which) { return which >= 0 && which < 16 ? s_stat[which] : 0; }
 
 void mm2_sprites_reset(void) {
     s_scene_stage = 0;
@@ -64,6 +76,11 @@ static void page_reset(void) {
     for (int i = 0; i < 64; i++) s_b.owner[i] = -1;
     s_b.cur = -1;
     s_b.z00_restore = 0;
+    s_ov = 0;
+    s_hud_extra = 0;
+    s_bp_emit = s_bp_hidden = 0;
+    memset(s_drawn, 0, sizeof s_drawn);
+    memset(s_dead, 0, sizeof s_dead);
 }
 
 /* ---- hook sites (game.toml) ---- */
@@ -76,7 +93,7 @@ static int sprites_init_hook(uint16_t addr) {
 
 static int s_sprites_calls;
 int  mm2_scene_get(void) { return s_scene_stage; }
-void mm2_scene_set(int on) { s_scene_stage = on != 0; }
+void mm2_scene_set(int on) { s_scene_stage = on == MM2_SCENE_MENU ? MM2_SCENE_MENU : on != 0; }
 
 /* The scene is a stage from the stage's start ($80AB) or any _sprites call (all callers are stage code:
  * the main loop, scrolling, item pickups, the teleport beam, bosses, death) until the game enters a
@@ -86,6 +103,13 @@ void mm2_scene_set(int on) { s_scene_stage = on != 0; }
 static int scene_on_hook(uint16_t addr) {
     (void)addr;
     s_scene_stage = 1;
+    return 0;
+}
+/* The pause menu (bank $0D jump table, _open_menu) draws its window into the nametable over the stage, hides the
+ * sprites and leaves the stage frozen: the wide view keeps the stage around it.  Only a stage can be paused. */
+static int scene_menu_hook(uint16_t addr) {
+    (void)addr;
+    if (s_scene_stage) s_scene_stage = MM2_SCENE_MENU;
     return 0;
 }
 static int scene_off_hook(uint16_t addr) {
@@ -101,14 +125,26 @@ static int sprites_hook(uint16_t addr) {
     return 0;
 }
 
+/* An object's world X.  A vertical screen transition bumps Mega Man's screen id (INC/DEC aobject_screen,
+ * home/scrolling_mapset.asm _start/_end_scrolling_mapset) BEFORE the scroll and the camera's own id after it.  The
+ * screens of a shaft are stacked, not side by side: his column is the camera's, whatever his screen id says
+ * meanwhile.  Taking the id literally put him a whole screen to the right (and hid his OAM parts as "phantoms")
+ * for the scroll. */
+static int object_world_x(int slot, int cam) {
+    int obj = RAM(RAM_aobject_screen + slot) << 8 | RAM(RAM_aobject_xcoord + slot);
+    int d = (obj >> 8) - (cam >> 8);
+    if (slot == 0 && (RAM(RAM_zscroll_direction) & 1) && (d == 1 || d == -1)) obj = (cam & ~255) | (obj & 255);   /* one screen: the transition's own bump */
+    return obj;
+}
+
 static int object_begin_hook(uint16_t addr) {
     (void)addr;
     CycModRegs r;
     cyc_mod_regs(&r);
     int slot = r.x & 0x1F;
-    int obj = RAM(RAM_aobject_screen + slot) << 8 | RAM(RAM_aobject_xcoord + slot);
     s_b.cam = camera16();
-    s_b.object_rel = obj - s_b.cam;
+    s_b.object_rel = object_world_x(slot, s_b.cam) - s_b.cam;
+    s_drawn[slot] = 1;
     s_b.cur = -1;
     return 0;
 }
@@ -195,6 +231,7 @@ int mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int
     p->attr = (uint8_t)attr;
     p->key = (uint8_t)key;
     p->flags = oam_slot >= 0 ? MM2_PART_EMITTED : 0;
+    if (oam_slot >= 0) s_bp_emit++; else s_bp_hidden++;
     s_b.objslot[s_b.count] = (uint8_t)(s_add_obj >= 0 ? s_add_obj : RAM(RAM_zsprites_pointer) & 0x1F);
     if (oam_slot >= 0 && oam_slot < 64) s_b.owner[oam_slot] = s_b.count;
     s_b.count++;
@@ -213,21 +250,205 @@ static int cmp_key(const void *a, const void *b) {
     return 0;
 }
 
+/* ---- flicker-free: the parts the game's own 64-slot page cannot hold ----
+ *
+ * _sprites (home/sprites.asm) builds the OAM page object by object and STOPS at the 64th slot (_draw_max), so a
+ * crowded frame loses the objects it had not reached.  To spread the loss over frames it alternates its order with
+ * the frame's parity: Mega Man's objects, the enemies, the health bars on even frames; the bars, the enemies
+ * backwards, Mega Man's objects backwards on odd ones.  That is the flicker.  (The PPU's eight-sprites-a-line limit
+ * is a different, hardware, flicker; the wide compositor draws from its own list and has no such limit.)
+ *
+ * The compositor can draw every part.  What it lacks are the parts of the objects the page never got to: this
+ * pass asks the game to draw them, in an isolated call (a scratch machine, restored bit for bit: the guest's RAM,
+ * OAM and cycles are exactly the stock game's), with the camera placed so the object stands at X $80 and its OAM X
+ * is exact, then reads the parts from the scratch OAM, the way the 4:3-spawn previews do.  The list is then
+ * ordered by object, not by the frame's parity: the health bars and the game's own overlays on top, Mega Man's
+ * objects (his weapons) above the enemies and items, each object's parts in the game's order. */
+enum {
+    GUEST_DRAW_MM = 0xCDE7,         /* _draw_megaman_with_animation: X = $2B (a slot below $10) */
+    GUEST_DRAW_ENEMY = 0xCEF9,      /* _draw_enemies_with_animation */
+    GUEST_DRAW_MM_STILL = 0xCD97,   /* ..._without_animation: for an object whose timers the page already advanced */
+    GUEST_DRAW_ENEMY_STILL = 0xCDBF,
+    GUEST_DRAW_BAR = 0xCF5D,        /* _draw_bar: the health and weapon bars, from OAM index $06 */
+    RAM_zoam_index = 0x06,
+    RAM_ztime_stopper = 0xAA,
+    RAM_znmi_frame = 0x1C,
+    RAM_aanim_lower = 0x0680,
+    RAM_aanim_upper = 0x06A0,
+};
+
+/* the frameset timers an object the page did not reach has, kept here so it animates between frames */
+static struct { uint8_t valid, pointer, lower, upper; } s_shadow[32];
+
+static int draw_max_hook(uint16_t addr) {
+    (void)addr;
+    s_ov = 1;
+    s_ov_slot = RAM(RAM_zsprites_pointer) & 0x1F;
+    return 0;
+}
+
+static void add_extra_part(int rel, int y, int tile, int attr, int slot, int flags) {
+    if (s_b.count >= MM2_MAX_PARTS) { s_stat[ST_OVERFLOW]++; return; }
+    Mm2Part *p = &s_b.parts[s_b.count];
+    p->rel = (int16_t)rel;
+    p->y = (uint8_t)y;
+    p->tile = (uint8_t)tile;
+    p->attr = (uint8_t)attr;
+    p->key = 0;
+    p->flags = (uint8_t)flags;
+    s_b.objslot[s_b.count] = (uint8_t)slot;
+    s_b.count++;
+    s_stat[ST_EXTRA_PARTS]++;
+}
+
+static int call_routine(uint16_t routine, int x) {
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    r.x = (uint8_t)x;
+    return cyc_mod_call(routine, &r);
+}
+
+static void flicker_complete_page(void) {
+    if (!s_ov) return;
+    s_stat[ST_OAM_FULL]++;
+    if (!g_mm2_flicker_free || !s_enabled || cyc_mod_isolated() || RAM(RAM_ztime_stopper) != 0 ||
+        s_b.count >= MM2_MAX_PARTS - 16 || s_scene_stage != MM2_SCENE_STAGE)
+        return;      /* a time stopper's loops draw other variants: that page stays the game's own */
+    int even = !(RAM(RAM_znmi_frame) & 1);
+    int cam = camera16();
+    int todo[32], n = 0;
+    for (int s = 0; s < 32; s++) {
+        if (!(RAM(RAM_aobject_flag + s) & 0x80)) { s_shadow[s].valid = 0; continue; }
+        if (s_drawn[s] && s != s_ov_slot) { s_shadow[s].valid = 0; continue; }     /* the page drew it: its own timers rule */
+        todo[n++] = s;
+    }
+    if (!n && !even) return;
+    if (!cyc_mod_isolate_begin()) { s_stat[ST_EXTRA_FAIL]++; return; }
+    int orig = s_b.count;
+    for (int i = 0; i < n; i++) {
+        int s = todo[i], still = s == s_ov_slot;
+        uint16_t routine = s < 0x10 ? (still ? GUEST_DRAW_MM_STILL : GUEST_DRAW_MM)
+                                    : (still ? GUEST_DRAW_ENEMY_STILL : GUEST_DRAW_ENEMY);
+        if (!still && s_shadow[s].valid && s_shadow[s].pointer == (RAM(RAM_aobject_pointer + s) & 0xFF)) {
+            cyc_mod_poke((uint16_t)(RAM_aanim_lower + s), s_shadow[s].lower);
+            cyc_mod_poke((uint16_t)(RAM_aanim_upper + s), s_shadow[s].upper);
+        }
+        cyc_mod_poke(RAM_zsprites_pointer, (uint8_t)s);
+        cyc_mod_poke(RAM_zoam_index, 0);
+        cyc_mod_poke(RAM_zscreen_xcoord, (uint8_t)(RAM(RAM_aobject_xcoord + s) - 0x80));   /* the object stands at X $80 */
+        if (!call_routine(routine, s)) { s_stat[ST_EXTRA_FAIL]++; break; }
+        if (!still) {
+            s_shadow[s].valid = 1;
+            s_shadow[s].pointer = (uint8_t)(RAM(RAM_aobject_pointer + s) & 0xFF);
+            s_shadow[s].lower = cyc_mod_peek((uint16_t)(RAM_aanim_lower + s));
+            s_shadow[s].upper = cyc_mod_peek((uint16_t)(RAM_aanim_upper + s));
+        }
+        int world = object_world_x(s, cam), parts = cyc_mod_peek(RAM_zoam_index) / 4, got = 0;
+        for (int q = 0; q < parts; q++) {
+            int y = cyc_mod_peek((uint16_t)(RAM_OAM + q * 4));
+            if (y >= 0xEF) continue;
+            add_extra_part(world - cam + (cyc_mod_peek((uint16_t)(RAM_OAM + 3 + q * 4)) - 0x80), y,
+                           cyc_mod_peek((uint16_t)(RAM_OAM + 1 + q * 4)), cyc_mod_peek((uint16_t)(RAM_OAM + 2 + q * 4)), s, 0);
+            got++;
+        }
+        if (still) {          /* the parts the page did write for this object are redrawn here in full */
+            for (int k = 0; k < orig; k++) if (s_b.objslot[k] == s && !(s_b.parts[k].flags & MM2_PART_HUD)) s_dead[k] = 1;
+        }
+        if (got || !still) s_stat[ST_EXTRA_OBJ]++;
+    }
+    if (even) {
+        /* on even frames the bars come last: not reached, or cut short by the 64th slot */
+        cyc_mod_poke(RAM_zoam_index, 0);
+        if (call_routine(GUEST_DRAW_BAR, 0)) {
+            int parts = cyc_mod_peek(RAM_zoam_index) / 4;
+            for (int q = 0; q < parts; q++) {
+                int y = cyc_mod_peek((uint16_t)(RAM_OAM + q * 4));
+                if (y >= 0xEF) continue;
+                add_extra_part(cyc_mod_peek((uint16_t)(RAM_OAM + 3 + q * 4)), y, cyc_mod_peek((uint16_t)(RAM_OAM + 1 + q * 4)),
+                               cyc_mod_peek((uint16_t)(RAM_OAM + 2 + q * 4)), 0xFF, MM2_PART_HUD);
+            }
+            s_hud_extra = 1;
+            s_stat[ST_EXTRA_BAR]++;
+        } else {
+            s_stat[ST_EXTRA_FAIL]++;
+        }
+    }
+    cyc_mod_isolate_end();
+}
+
+/* MM2_OAM_PROBE=FILE: one CSV line per page the game builds (stock or modded: the observers run with the mod off),
+ * to measure how often the 64-slot page fills and what fills it: frame parity, OAM slots used, objects alive. */
+static FILE *s_probe, *s_probe_dma;
+static int   s_probe_init;
+static long  s_probe_n;
+static void probe_close(void) { if (s_probe) fclose(s_probe); if (s_probe_dma) fclose(s_probe_dma); s_probe = s_probe_dma = NULL; }
+static int probe_wanted(void) {
+    if (!s_probe_init) {
+        s_probe_init = 1;
+        const char *p = getenv("MM2_OAM_PROBE");
+        if (p && *p && (s_probe = fopen(p, "w")) != NULL) {
+            fputs("page,nmi_parity,oam_used,full,full_slot,alive,time_stopper,wide_parts\n", s_probe);
+            char dma[600];
+            snprintf(dma, sizeof dma, "%s.dma", p);
+            s_probe_dma = fopen(dma, "w");
+            if (s_probe_dma) fputs("dma,oam_visible,wide_parts,margin_parts,bp_emitted,bp_listed_only\n", s_probe_dma);
+            atexit(probe_close);
+        }
+    }
+    return s_probe != NULL;
+}
+
+static int sprites_done_hook(uint16_t addr) {
+    (void)addr;
+    if (s_probe) {
+        int alive = 0;
+        for (int s = 0; s < 32; s++) alive += (RAM(RAM_aobject_flag + s) & 0x80) != 0;
+        fprintf(s_probe, "%ld,%d,%d,%d,%d,%d,%d,%d\n", s_probe_n++, RAM(RAM_znmi_frame) & 1, RAM(RAM_zoam_index) / 4, s_ov,
+                s_ov ? s_ov_slot : -1, alive, RAM(RAM_ztime_stopper) != 0, s_b.count);
+    }
+    flicker_complete_page();
+    return 0;
+}
+
+/* The draw order of the flicker-free list: the health bars and overlays (key 0), then the objects by slot: Mega
+ * Man's first, so he is never behind an enemy, then his weapons, then enemies and items. */
+static void flicker_free_order(Mm2Frame *f, int n, int nobj) {
+    for (int i = 0; i < n; i++) {
+        Mm2Part *p = &f->parts[i];
+        p->key = (uint8_t)(i < nobj && s_b.objslot[i] < 32 && !(p->flags & MM2_PART_HUD) ? 1 + s_b.objslot[i] : 0);
+    }
+    for (int i = 1; i < n; i++) {         /* stable: each object keeps the game's own order of its parts */
+        Mm2Part t = f->parts[i];
+        int j = i - 1;
+        while (j >= 0 && f->parts[j].key > t.key) { f->parts[j + 1] = f->parts[j]; j--; }
+        f->parts[j + 1] = t;
+    }
+}
+
 /* The OAM page is final: latch it with the list, the camera and the run. */
 static int oam_dma_hook(uint16_t addr) {
     (void)addr;
     Mm2Frame *f = &g_mm2_frame;
-    f->valid = 1;
     f->stage = RAM(RAM_zcurrent_stage);
     f->scroll_direction = RAM(RAM_zscroll_direction);
-    f->cam = camera16();
+    /* in the pause menu the camera is the one the stage was paused at: _open_menu moves $20/$1F for its own
+     * drawing (Quick Man's beam rooms, the Wily boss rooms), which is not where the stage is */
+    if (s_scene_stage != MM2_SCENE_MENU || !f->valid) f->cam = camera16();
+    f->valid = 1;
     f->run_start = RAM(RAM_zstart_scrolling_mapset);
     f->run_end = RAM(RAM_zend_scrolling_mapset);
     f->scroll_index = RAM(0x38);
     f->gameplay = s_sprites_calls > 0;
     f->stage_on = (uint8_t)s_scene_stage;
     s_sprites_calls = 0;
-    { int cl, cr; mm2_world_component(f->stage, f->scroll_index, f->run_start, f->run_end, &cl, &cr); f->comp_left = (uint8_t)cl; f->comp_right = (uint8_t)cr; }
+    {
+        int cl, cr;
+        mm2_world_component(f->stage, f->scroll_index, f->run_start, f->run_end, &cl, &cr);
+        /* the run's own screens when the table index lags the run for a frame (the end of a vertical transition) */
+        if ((f->cam >> 8) < cl || (f->cam >> 8) > cr) { cl = f->run_start; cr = f->run_end; }
+        f->comp_left = (uint8_t)cl;
+        f->comp_right = (uint8_t)cr;
+    }
     f->next_comp_left = f->comp_left;
     f->next_comp_right = f->comp_right;
     f->next_start = f->run_start;
@@ -235,7 +456,16 @@ static int oam_dma_hook(uint16_t addr) {
     f->next_screen = (uint8_t)(f->cam >> 8);
     if (f->scroll_direction & 1) {
         int ns, ne, sc;
-        if (mm2_world_vertical_target(f->stage, f->scroll_index, f->scroll_direction == 3 ? 3 : 1, f->cam >> 8,
+        /* second half of the transition: the camera is in the run scrolled into, the run registers still name the one left */
+        if (mm2_world_vertical_arrived(f->stage, f->scroll_index, f->scroll_direction == 3 ? 3 : 1, f->cam >> 8,
+                                       f->run_start, f->run_end, &ns, &ne)) {
+            int cl, cr;
+            mm2_world_component(f->stage, f->scroll_index + (f->scroll_direction == 3 ? 1 : -1), ns, ne, &cl, &cr);
+            f->run_start = f->next_start = (uint8_t)ns;
+            f->run_end = f->next_end = (uint8_t)ne;
+            f->comp_left = f->next_comp_left = (uint8_t)cl;
+            f->comp_right = f->next_comp_right = (uint8_t)cr;
+        } else if (mm2_world_vertical_target(f->stage, f->scroll_index, f->scroll_direction == 3 ? 3 : 1, f->cam >> 8,
                                       f->run_start, f->run_end, &ns, &ne, &sc)) {
             f->next_start = (uint8_t)ns;
             f->next_end = (uint8_t)ne;
@@ -244,6 +474,13 @@ static int oam_dma_hook(uint16_t addr) {
         }
     }
     memcpy(f->oam, mm2_ram + RAM_OAM, 256);
+    if (s_probe_dma) {       /* what the PPU gets: visible OAM entries, against the parts the wide list has (the margin ones are not in OAM) */
+        static long dma_n;
+        int vis = 0, margin = 0;
+        for (int s = 0; s < 64; s++) vis += f->oam[s * 4] < 0xEF;
+        for (int i = 0; i < s_b.count; i++) margin += !(s_b.parts[i].flags & MM2_PART_EMITTED) && s_b.parts[i].y < 0xEF;
+        fprintf(s_probe_dma, "%ld,%d,%d,%d,%d,%d\n", dma_n++, vis, s_b.count, margin, s_bp_emit, s_bp_hidden);
+    }
     int n = 0;
     for (int i = 0; i < s_b.count && n < MM2_MAX_PARTS; i++) f->parts[n++] = s_b.parts[i];
     /* slots no object routine wrote: the health bars, READY, ... */
@@ -255,6 +492,7 @@ static int oam_dma_hook(uint16_t addr) {
         if (s_b.owner[s] >= 0) continue;
         const uint8_t *o = f->oam + s * 4;
         if (o[0] >= 0xEF) continue;
+        if (s_hud_extra && hud[s]) continue;      /* the host drew the whole bars (flicker-free): not the cut ones */
         Mm2Part *p = &f->parts[n++];
         p->y = o[0];
         p->tile = o[1];
@@ -280,7 +518,9 @@ static int oam_dma_hook(uint16_t addr) {
         if (pi < n) f->parts[pi].attr = o[2];        /* f->parts[0..s_b.count) is s_b.parts in order */
         if (o[0] != p->y || o[1] != p->tile || o[2] != p->attr || (p->rel >= 0 && p->rel <= 255 && o[3] != (uint8_t)p->rel)) s_mism++;
     }
-    qsort(f->parts, (size_t)n, sizeof f->parts[0], cmp_key);
+    for (int i = 0; i < s_b.count && i < n; i++) if (s_dead[i]) f->parts[i].y = 0xFF;
+    if (g_mm2_flicker_free) flicker_free_order(f, n, s_b.count < n ? s_b.count : n);
+    else qsort(f->parts, (size_t)n, sizeof f->parts[0], cmp_key);
     s_stat[ST_LATCHES]++;
     return 0;
 }
@@ -288,6 +528,7 @@ static int oam_dma_hook(uint16_t addr) {
 /* ---- configuration ---- */
 
 static const struct { const char *id; } SITES[] = {
+    { "mm2.widescreen.draw-max" },     { "mm2.widescreen.sprites-done" },
     { "mm2.widescreen.sprites-init" }, { "mm2.widescreen.sprites" }, { "mm2.widescreen.object-begin" },
     { "mm2.widescreen.part" },         { "mm2.widescreen.part-emit" }, { "mm2.widescreen.part-join" },
     { "mm2.widescreen.hud-bar" },      { "mm2.widescreen.oam-dma" },
@@ -300,6 +541,12 @@ static const struct { const char *id; } SITES[] = {
 void mm2_sprites_configure(int enabled) {
     s_enabled = enabled;
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++) nes_mod_set_function_hook_enabled(SITES[i].id, enabled);
+    if (probe_wanted()) {     /* the measuring observers also run with the mod off (they change nothing) */
+        nes_mod_set_function_hook_enabled("mm2.widescreen.draw-max", 1);
+        nes_mod_set_function_hook_enabled("mm2.widescreen.sprites-done", 1);
+        nes_mod_set_function_hook_enabled("mm2.widescreen.sprites-init", 1);
+        nes_mod_set_function_hook_enabled("mm2.widescreen.oam-dma", 1);
+    }
 }
 
 /* ---- save states: the latched frame the next picture is drawn from ---- */
@@ -362,6 +609,8 @@ static int load_frame(const uint8_t *data, int len) {
 
 void mm2_sprites_register(void) {
     if (!nes_mod_register_function_entry_plugin("mm2.widescreen.sprites-init", 0xCC6C, sprites_init_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.draw-max", 0xCEF7, draw_max_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.sprites-done", 0xCCE5, sprites_done_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.sprites", 0xCC77, sprites_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.object-begin", 0xCE69, object_begin_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.part", 0xCECE, part_hook) ||
@@ -371,7 +620,7 @@ void mm2_sprites_register(void) {
         !nes_mod_register_function_entry_plugin("mm2.widescreen.oam-dma", 0xD019, oam_dma_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-on", 0x80AB, scene_on_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-stage-select", 0x8000, scene_off_hook) ||
-        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-menu", 0x8003, scene_off_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-menu", 0x8003, scene_menu_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-castle", 0x8006, scene_off_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-intro", 0x8009, scene_off_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.scene-game-over", 0x800C, scene_off_hook) ||

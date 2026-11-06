@@ -51,6 +51,18 @@ length = 8
 crc32 = 0x44A5B312
 
 [[mod_function_hook]]
+id = "mm2.widescreen.draw-max"   # _draw_max: the 64th OAM slot was written, the sprite loop stops (flicker: the objects after it are not drawn)
+addr = 0xCEF7
+length = 8
+crc32 = 0x540812AD
+
+[[mod_function_hook]]
+id = "mm2.widescreen.sprites-done"   # _draw_sprites_done: the game has built its OAM page ($06 = next free index)
+addr = 0xCCE5
+length = 8
+crc32 = 0x5C52E378
+
+[[mod_function_hook]]
 id = "mm2.widescreen.oam-dma"   # nmi: STA OAM_DMA, the OAM page is final (latch the wide list)
 addr = 0xD019
 length = 8
