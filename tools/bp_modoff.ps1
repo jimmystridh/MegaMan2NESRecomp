@@ -7,7 +7,7 @@ $py = 'C:\Users\Matthew\AppData\Local\Programs\Python\Python312\python.exe'
 $env:SDL_VIDEODRIVER = 'dummy'
 $bad = 0
 foreach ($r in $Routes) {
-    & $py tools/qa_route.py "tests/routes/$r.route" --exe $Base --out "qa_base\$r" --no-interp | Out-Null
+    if (-not (Test-Path "qa_base\$r\native.hash")) { & $py tools/qa_route.py "tests/routes/$r.route" --exe $Base --out "qa_base\$r" --no-interp | Out-Null }
     & $py tools/qa_route.py "tests/routes/$r.route" --exe $Exe --out "qa_off\$r" --no-interp | Out-Null
     $a = (Get-FileHash "qa_base\$r\native.hash").Hash; $b = (Get-FileHash "qa_off\$r\native.hash").Hash
     $ok = if ($a -eq $b) { 'IDENTICAL' } else { $bad++; 'DIFFERENT' }
