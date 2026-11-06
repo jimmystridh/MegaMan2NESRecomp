@@ -26,10 +26,10 @@
 
 enum { MAX_ENT = 192 };
 
-typedef struct { int16_t part; int8_t slot; uint8_t key; } Ent;
+typedef struct { int16_t part; int8_t slot; uint16_t key; } Ent;
 
 typedef struct {
-    uint8_t  held[256];             /* 0 free, else key + 1: this CHR tile holds that key's pixels */
+    uint16_t held[256];             /* 0 free, else key + 1: this CHR tile holds that key's pixels */
     uint8_t  backup[256][16];       /* what the game had in a held tile */
     uint8_t  id[MM2_TP_KEYS];       /* the id a key is drawn with (valid while has) */
     uint8_t  has[MM2_TP_KEYS];
@@ -54,7 +54,8 @@ int mm2_tp_id(int key) { return key >= 0 && key < MM2_TP_KEYS && T.has[key] ? T.
 
 void mm2_tp_note(int key, int oam_slot, int part) {
     if (T.nent >= MAX_ENT) { s_stat[ST_OVERFLOW]++; return; }
-    T.ent[T.nent].key = (uint8_t)key;
+    if (key < 0 || key >= MM2_TP_KEYS || !s_def[key]) return;
+    T.ent[T.nent].key = (uint16_t)key;
     T.ent[T.nent].slot = (int8_t)oam_slot;
     T.ent[T.nent].part = (int16_t)part;
     T.nent++;
@@ -150,7 +151,7 @@ static void take(int id, int key) {
         if (cur && memcmp(cur, s_pix[old], 16)) memcpy(T.backup[id], cur, 16);   /* the game wrote it meanwhile: that is the new original */
     } else if (cur) memcpy(T.backup[id], cur, 16);
     upload(id, s_pix[key]);
-    T.held[id] = (uint8_t)(key + 1);
+    T.held[id] = (uint16_t)(key + 1);
     s_stat[ST_TAKE]++;
 }
 
@@ -226,7 +227,7 @@ void mm2_tp_frame_end(void) {
 void mm2_tp_adopt_v1(int key, int id, const uint8_t *backup) {
     const uint8_t *cur = chr_tile(id);
     if (key < 0 || key >= MM2_TP_KEYS || !s_def[key] || !cur || memcmp(cur, s_pix[key], 16) || T.held[id] || T.has[key]) return;
-    T.held[id] = (uint8_t)(key + 1);
+    T.held[id] = (uint16_t)(key + 1);
     memcpy(T.backup[id], backup, 16);
     T.id[key] = (uint8_t)id;
     T.has[key] = 1;
@@ -261,7 +262,16 @@ int mm2_tp_state_get(uint8_t *buf, int cap) {
 }
 int mm2_tp_state_set(const uint8_t *buf, int len) {
     if (len != (int)sizeof T) return 0;
-    memcpy(&T, buf, sizeof T);
+    Tp next;
+    memcpy(&next, buf, sizeof next);
+    if (next.nent > MAX_ENT) return 0;
+    for (int i = 0; i < next.nent; i++)
+        if (next.ent[i].key >= MM2_TP_KEYS || next.ent[i].slot < -1 || next.ent[i].slot >= 64 ||
+            next.ent[i].part < -1 || next.ent[i].part >= 256) return 0;
+    for (int i = 0; i < 256; i++) if (next.held[i] > MM2_TP_KEYS) return 0;
+    for (int k = 0; k < MM2_TP_KEYS; k++)
+        if (next.has[k] > 1 || (next.has[k] && next.held[next.id[k]] != k + 1)) return 0;
+    memcpy(&T, &next, sizeof T);
     return 1;
 }
 

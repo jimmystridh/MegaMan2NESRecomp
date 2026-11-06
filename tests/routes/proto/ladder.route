@@ -1,0 +1,19 @@
+# Climb a real ladder, charge and shoot while attached, then jump off.
+INCLUDE ../boot_to_select.route
+850 HOLD 002A 01
++10 START
++1 HOLD 002A 07
++5 -
++20 UNHOLD 002A
+1580 POKE 0460 B8
++1 UP
++30 -
++0 SAVESTATE proto_ladder
++10 B
++105 -
++4 SAVESTATE proto_ladder_shot
++30 DOWN
++12 -
++10 A
++8 -
++30 -

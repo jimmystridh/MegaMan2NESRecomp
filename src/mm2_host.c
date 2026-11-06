@@ -8,6 +8,7 @@
  * order listed; audio_mix passes the same buffer through each in turn.
  */
 #include "cyc_host_extras.h"
+#include "mm2_proto.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -27,10 +28,11 @@ static const CycHostExtras *s_part[] = {
 #endif
     NULL,   /* mm2_bp_extras() */
     NULL,   /* mm2_slowdown_extras() */
+    NULL,   /* mm2_proto_extras() */
 };
 static int s_parts;
 static CycHostExtras s_merged;
-static CycHostOption s_options[32];
+static CycHostOption s_options[64];
 static size_t s_option_count;
 static int s_ready;
 
@@ -72,6 +74,7 @@ static void init(void) {
 #endif
     s_part[n++] = mm2_bp_extras();
     s_part[n++] = mm2_slowdown_extras();
+    s_part[n++] = mm2_proto_extras();
     s_parts = n;
     for (int i = 0; i < s_parts; i++) {
         const CycHostExtras *x = s_part[i];

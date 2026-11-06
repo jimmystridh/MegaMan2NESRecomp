@@ -8,6 +8,7 @@
  * other mods' fragments into the game's single cyc_host_extras().
  */
 #include "mm2_bp.h"
+#include "mm2_proto.h"
 
 #include "cyc_host_extras.h"
 #include "mod_runtime.h"
@@ -93,13 +94,28 @@ int mm2_bp_scan_stage(const char *path) {
 
 /* ---- features ---- */
 
-void mm2_bp_set_feature(int which, int enabled) {
-    if (which == 0) mm2_slide_configure(enabled);
-    else mm2_charge_configure(enabled);
+static int s_requested[2], s_character[2];
+static void features_apply(void) {
+    mm2_slide_configure(s_requested[0] || s_character[0]);
+    mm2_charge_configure(s_requested[1] || s_character[1]);
     mm2_bp_refresh_hooks();
 }
 
+void mm2_bp_set_feature(int which, int enabled) {
+    if (which < 0 || which > 1) return;
+    s_requested[which] = enabled != 0;
+    features_apply();
+}
+
+void mm2_bp_character_features(int slide, int charge) {
+    s_character[0] = slide != 0;
+    s_character[1] = charge != 0;
+    features_apply();
+}
+
 void mm2_bp_reset_features(void) {
+    memset(s_requested, 0, sizeof s_requested);
+    memset(s_character, 0, sizeof s_character);
     mm2_slide_configure(0);
     mm2_charge_configure(0);
     memset(&g_bp, 0, sizeof g_bp);
@@ -108,9 +124,9 @@ void mm2_bp_reset_features(void) {
 
 /* ---- the mods' savestate record ---- */
 
-/* BP02: header (magic, slide on, charge on), then three length-prefixed blobs: slide, charge, tile allocator.
- * BP01 (builds before the tile allocator): the slide and charge blobs only, with their fixed-slot tile backups; read
- * by mm2_*_state_set_v1, which hand the borrowed tiles back to CHR RAM. */
+/* BP03: header and three length-prefixed blobs: slide, charge, tile allocator.
+ * The expanded character tile keys use a different allocator layout. Older
+ * snapshots are rejected; save states are specific to a build. */
 static int put_blob(uint8_t *buf, int cap, int n, int len) {
     (void)cap;
     buf[n] = (uint8_t)len;
@@ -121,7 +137,7 @@ static int put_blob(uint8_t *buf, int cap, int n, int len) {
 static int record_get(uint8_t *buf, int cap) {
     int n = 8, k;
     if (cap < 8) return -1;
-    memcpy(buf, "BP02", 4);
+    memcpy(buf, "BP03", 4);
     buf[4] = (uint8_t)g_bp.slide;
     buf[5] = (uint8_t)g_bp.charge;
     buf[6] = buf[7] = 0;
@@ -135,7 +151,7 @@ static int record_get(uint8_t *buf, int cap) {
 
 static int record_valid(const uint8_t *buf, int len) {
     if (!buf || len == 0) return 1;                  /* a state from before the mods: nothing to restore */
-    if (len < 12 || (memcmp(buf, "BP02", 4) && memcmp(buf, "BP01", 4))) return 0;
+    if (len < 12 || memcmp(buf, "BP03", 4)) return 0;
     /* a state saved with a feature on needs it on now: its hooks drive guest state */
     if (buf[4] != (uint8_t)g_bp.slide || buf[5] != (uint8_t)g_bp.charge) return 0;
     return 1;
@@ -145,16 +161,14 @@ static int record_set(const uint8_t *buf, int len) {
     if (!record_valid(buf, len)) return 0;
     mm2_tp_reset();
     if (len == 0) { mm2_slide_reset(); mm2_charge_reset(); return 1; }
-    int v1 = !memcmp(buf, "BP01", 4);
     int n = 8;
     int a = buf[n] | buf[n + 1] << 8;
     if (n + 2 + a + 2 > len) return 0;
-    if (!(v1 ? mm2_slide_state_set_v1(buf + n + 2, a) : mm2_slide_state_set(buf + n + 2, a))) return 0;
+    if (!mm2_slide_state_set(buf + n + 2, a)) return 0;
     n += 2 + a;
     int b = buf[n] | buf[n + 1] << 8;
     if (n + 2 + b > len) return 0;
-    if (!(v1 ? mm2_charge_state_set_v1(buf + n + 2, b) : mm2_charge_state_set(buf + n + 2, b))) return 0;
-    if (v1) return 1;
+    if (!mm2_charge_state_set(buf + n + 2, b)) return 0;
     n += 2 + b;
     if (n + 2 > len) return 0;
     int c = buf[n] | buf[n + 1] << 8;
@@ -196,7 +210,7 @@ static void mm_close(void) {
 }
 
 int mm2_bp_tiles_pending(void) {
-    return (g_bp.slide || g_bp.charge) && mm2_tp_pending();
+    return (g_bp.slide || g_bp.charge || mm2_proto_enabled()) && mm2_tp_pending();
 }
 
 static void toggles_apply(void);
@@ -210,7 +224,7 @@ static void x_frame_end(void *ctx) {
     toggles_apply();
     if (g_bp.slide) mm2_slide_frame_end();
     if (g_bp.charge) mm2_charge_frame_end();
-    if (g_bp.slide || g_bp.charge) mm2_tp_frame_end();       /* the page is final: tile ids for everything the mods drew */
+    if (g_bp.slide || g_bp.charge || mm2_proto_enabled()) mm2_tp_frame_end(); /* the final page */
     s_pass_done = 0;
     mm2_audio_frame_end();
     s_mm_last = s_mm_native;
@@ -328,6 +342,8 @@ static void log_state(void) {
     n += mm2_charge_json(buf + n, (int)sizeof buf - n);
     buf[n++] = ',';
     n += mm2_tp_json(buf + n, (int)sizeof buf - n);
+    buf[n++] = ',';
+    n += mm2_proto_json(buf + n, (int)sizeof buf - n);
     n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"hits\":[%llu,%llu,%llu,%llu,%llu],\"hitsites\":[%llu,%llu,%llu,%llu,%llu,%llu]", (unsigned long long)s_hits[0],
                   (unsigned long long)s_hits[1], (unsigned long long)s_hits[2], (unsigned long long)s_hits[3], (unsigned long long)s_hits[4], (unsigned long long)s_hit_sites[0], (unsigned long long)s_hit_sites[1],
                   (unsigned long long)s_hit_sites[2], (unsigned long long)s_hit_sites[3], (unsigned long long)s_hit_sites[4], (unsigned long long)s_hit_sites[5]);
@@ -380,7 +396,7 @@ const CycHostExtras *mm2_bp_extras(void) { return &EXTRAS; }
 /* ---- hook sites ----
  * One plugin id per site (game.toml [[mod_function_hook]]); a site is enabled while a feature that
  * uses it is on.  Callbacks return nonzero when they handled the routine (see cyc_hooks.h). */
-enum { USE_SLIDE = 1, USE_CHARGE = 2 };
+enum { USE_SLIDE = 1, USE_CHARGE = 2, USE_CHARACTER = 4 };
 typedef struct { const char *id; uint16_t addr; int (*cb)(uint16_t); int use; } Site;
 
 static int h_dispatch(uint16_t a) {
@@ -401,6 +417,7 @@ static int h_object_begin(uint16_t a) {
     s_hits[2]++;
     mm_close();
     if (RAM(Z_sprite_slot) == 0) s_mm_start = RAM(0x06);
+    if (mm2_proto_enabled() && mm2_proto_draw()) return 1;
     if (g_bp.slide && mm2_slide_object_begin()) return 1;
     if (g_bp.charge && mm2_charge_object_begin()) return 1;
     return 0;
@@ -425,8 +442,8 @@ static const Site SITES[] = {
     { "mm2.bp.after-run",    0x8187, h_after_run,    USE_SLIDE | USE_CHARGE },
     { "mm2.bp.after-run-b",  0x823C, h_after_run,    USE_SLIDE | USE_CHARGE },
     { "mm2.bp.after-run-c",  0xC822, h_after_run,    USE_SLIDE | USE_CHARGE },
-    { "mm2.bp.object-begin", 0xCE69, h_object_begin, USE_SLIDE | USE_CHARGE },
-    { "mm2.bp.sprites-done", 0xCCE5, h_sprites_done, USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.object-begin", 0xCE69, h_object_begin, USE_SLIDE | USE_CHARGE | USE_CHARACTER },
+    { "mm2.bp.sprites-done", 0xCCE5, h_sprites_done, USE_SLIDE | USE_CHARGE | USE_CHARACTER },
     { "mm2.bp.contact",      0xE58A, h_contact,      USE_SLIDE },
     { "mm2.bp.hit-enemy-dmg",     0xE666, h_hit_scale,      USE_CHARGE },
     { "mm2.bp.hit-enemy-destroy", 0xE669, h_hit_rec_enemy,  USE_CHARGE },
@@ -437,7 +454,8 @@ static const Site SITES[] = {
 };
 
 void mm2_bp_refresh_hooks(void) {
-    int on = (g_bp.slide ? USE_SLIDE : 0) | (g_bp.charge ? USE_CHARGE : 0);
+    int on = (g_bp.slide ? USE_SLIDE : 0) | (g_bp.charge ? USE_CHARGE : 0) |
+        (mm2_proto_enabled() ? USE_CHARACTER : 0);
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
         nes_mod_set_function_hook_enabled(SITES[i].id, (SITES[i].use & on) != 0);
 }

@@ -18,7 +18,7 @@ name = "Adaptive Widescreen (Experimental)"
 description = "Render the stage map beyond the 4:3 picture at the window's width (or 16:9, 21:9, 32:9), with enemies and items spawning and staying active across the whole view. The pause menu keeps the wide view; title, menus, cutscenes and stage select keep the original centered picture."
 group = "Display"
 exclusive_group = "display-mode"
-default_enabled = false
+default_enabled = true
 experimental = true
 
 [[plugin]]

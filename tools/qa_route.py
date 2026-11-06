@@ -20,6 +20,7 @@ Exit status: 0 parity and the run completed; 1 native/interpreter divergence;
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -55,7 +56,10 @@ def expand(path, frame=0, out=None, depth=0):
 
 def run(cmd, log):
     with open(log, 'w') as f:
-        return subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT).returncode
+        return subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT,
+            env=dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy'),
+            creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+            if os.name == 'nt' else 0).returncode
 
 
 def load_hashes(p):

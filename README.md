@@ -23,3 +23,30 @@ Teleporting uses the game's own respawn: Mega Man's death picks the checkpoint
 from his screen (`$0440`, `home/megaman_death.asm` in the
 [lsmmega/mm2](https://github.com/lsmmega/mm2) disassembly), so a route pokes
 the screen of the wanted checkpoint and drops him into a pit (`$04A0` ≥ `$E8`).
+
+## Proto Man (experimental)
+
+The opt-in **Play as Proto Man** package uses a selected external PNG for its
+graphics and the existing Mega Man 4 source ROM for shared slide, charge and
+sound data. Neither source is included. Select both in Mods before enabling
+the feature. Shield, slide, charge, incoming damage, recoil and the buster
+shot limit are configurable; the defaults follow an MM9-style profile:
+normal-strength pellets, charged shots, two buster shots, an airborne front
+shield, and double incoming damage and knockback. MM2's weapons, items,
+boss immunities and progression remain available. The movement and charge
+implementation reuses the MM4 backports rather than claiming frame-exact MM9
+timing. The shield deflects supported small bullets; bodies, large attacks
+and terrain hazards remain dangerous. This character is currently local-only.
+
+Developer overrides, after supplying the base game ROM:
+
+```text
+--mm4-rom <MM4-ROM> --proto-sheet <PNG> --protoman on
+```
+
+Use `--present-out` to capture the character's full-colour presented picture.
+`--screenshot` retains the console's indexed hardware picture for diagnostics.
+Current-build save/load is supported; older snapshots may be rejected.
+
+Fresh launcher profiles enable adaptive Fit widescreen. Existing saved display
+choices are preserved. Proto Man remains disabled until explicitly selected.

@@ -351,3 +351,41 @@ addr = 0xA61E
 length = 8
 crc32 = 0x3B6863E2
 # END mm4 backports hook sites
+
+# BEGIN Proto Man hook sites (tools/proto_hook_sites.py)
+[[mod_function_hook]]
+id = "mm2.proto.damage-enemy" # STA player HP after enemy damage subtraction
+addr = 0xE5A1
+length = 8
+crc32 = 0xC5DEA6F4
+
+[[mod_function_hook]]
+id = "mm2.proto.damage-boss" # STA player HP after boss damage subtraction
+addr = 0xA571
+length = 8
+crc32 = 0xC5DEA6F4
+
+[[mod_function_hook]]
+id = "mm2.proto.recoil" # after native horizontal hurt velocity is stored
+addr = 0xD361
+length = 8
+crc32 = 0x0DA8B6FE
+
+[[mod_function_hook]]
+id = "mm2.proto.shot-limit" # buster object allocation after the shoot press test
+addr = 0xDA72
+length = 8
+crc32 = 0xB924BD6A
+
+[[mod_function_hook]]
+id = "mm2.proto.muzzle" # after native buster creation, before firing animation
+addr = 0xDA8A
+length = 8
+crc32 = 0x694987CD
+
+[[mod_function_hook]]
+id = "mm2.proto.shield" # enemy contact routine entry: shield precedes body collision
+addr = 0xE55A
+length = 8
+crc32 = 0x5104B05D
+# END Proto Man hook sites

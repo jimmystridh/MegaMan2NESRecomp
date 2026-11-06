@@ -1,0 +1,61 @@
+# One stage, real menu selection, one use of every special weapon.
+INCLUDE ../boot_to_select.route
+850 HOLD 002A 01
++10 START
++1 HOLD 002A 00
++5 -
++20 UNHOLD 002A
++0 POKE 009A FF
++0 POKE 009B 07
++0 POKE 009C-00A6 1C
+1580 -
+# MM2 refuses to open its menu while a weapon object is live.
++1 B
++100 B
++1 -
++80 -
+# First page: H, A, W, B, Q.
+INCLUDE next_weapon.route
+# Native Atomic Fire has its own charge logic, independent of the Proto Buster.
++0 B
++250 B
++1 -
++180 -
+INCLUDE next_weapon.route
+INCLUDE next_weapon.route
+# Throw the persistent Leaf Shield, then stop in the same opening area.
++0 RIGHT
++6 -
++0 LEFT
++6 -
++180 -
+INCLUDE next_weapon.route
+INCLUDE next_weapon.route
+# From Q, UP six times reaches the page toggle.
++0 START
++4 -
++50 UP
++4 -
++20 UP
++4 -
++20 UP
++4 -
++20 UP
++4 -
++20 UP
++4 -
++20 UP
++4 -
++30 START
++4 -
++50 DOWN
++4 -
++30 START
++4 -
++60 B
++1 -
++600 -
+# The other two weapons on page two.
+INCLUDE next_weapon.route
+INCLUDE next_weapon.route
++120 -

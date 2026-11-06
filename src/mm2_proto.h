@@ -1,0 +1,20 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+int mm2_proto_enabled(void);
+int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap);
+void mm2_proto_set(int enabled, int shield, int slide, int charge, int damage, int recoil, int shots);
+void mm2_proto_register(void);
+int mm2_proto_draw(void);
+int mm2_proto_extra(int obj, int rel);
+int mm2_proto_shot_available(void);
+int mm2_proto_json(char *out, int cap);
+uint32_t mm2_proto_color(int palette, int index);
+const struct CycHostExtras *mm2_proto_extras(void);
+void mm2_sprites_mark_character(int part);
+void mm2_sprites_character_overflow(int obj);
+int mm2_sprites_character_extra(int rel, int y, int tile, int attr, int obj);
+void mm2_ws_refresh(void);
+int mm2_charge_kind(int slot);
+int mm2_charge_counter(void);

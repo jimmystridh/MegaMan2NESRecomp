@@ -54,6 +54,8 @@ set(MM2_HOST_EXTRAS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_charge.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_audio.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_tiles.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_proto.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/protoman_plugin.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/backports_plugin.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_slowdown.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/slowdown_plugin.c")
@@ -71,7 +73,7 @@ nesrecomp_add_cycle_game(MegaMan2Recomp
     MODS GAME_ID "mega-man-2-${megaman2_variant}"
     HOST_EXTRAS ${MM2_HOST_EXTRAS})
 target_compile_definitions(MegaMan2Recomp PRIVATE MM2_HAS_WIDESCREEN=1)
-target_include_directories(MegaMan2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(MegaMan2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${NESRECOMP_ROOT}/runner/src")
 
 # The preloaded mod catalog beside the executable (packages only: the player's
 # selection, state.toml, is written there by the launcher).

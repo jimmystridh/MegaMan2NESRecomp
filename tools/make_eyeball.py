@@ -7,11 +7,13 @@ the .bat's command line (e.g. the widescreen mod's `--widescreen fit` developer 
 
 For each state: verifies it loads in the headless host (runs 120 frames from
 it and keeps a screenshot), copies it into OUT_DIR, and writes OUT_DIR/<name>.bat,
-which installs it as the window's save-state slot (<exe dir>/saves/<ROM stem>.cycstate)
-and starts the game. In the window, load it from the state menu (F7).
+which starts the game directly from that state without replacing a player's
+save-state slot. Extra game arguments apply to both validation and launch.
 States are tied to the exact build that wrote them; regenerate after a rebuild.
 """
 import shutil
+import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -24,29 +26,34 @@ ROM = ROOT / 'Mega Man 2 (USA).nes'
 def main():
     global EXE
     argv = sys.argv[1:]
-    game_args = ''
-    while argv and argv[0] in ('--exe', '--game-args'):
+    game_args = []
+    while argv and argv[0] in ('--exe', '--game-args', '--game-arg'):
         if argv[0] == '--exe':
             EXE = Path(argv[1]).resolve()
+        elif argv[0] == '--game-arg':
+            game_args.append(argv[1])
         else:
-            game_args = argv[1]
+            parts = shlex.split(argv[1], posix=os.name != 'nt')
+            game_args += [p[1:-1] if os.name == 'nt' and len(p) >= 2 and p[0] == p[-1] == '"' else p for p in parts]
         argv = argv[2:]
     out = Path(argv[0]).resolve()
     out.mkdir(parents=True, exist_ok=True)
     ok = True
+    env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy')
+    flags = (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if os.name == 'nt' else 0
     for s in map(Path, argv[1:]):
         name = s.stem
         shot = out / f'{name}.png'
         # --frames is absolute: learn the state's frame, then run 120 frames past it.
-        probe = subprocess.run([str(EXE), str(ROM), '--load-state', str(s), '--frames', '0', '--no-save'],
-                               capture_output=True, text=True, timeout=120)
+        probe = subprocess.run([str(EXE), str(ROM)] + game_args + ['--load-state', str(s), '--frames', '0', '--no-save'],
+                               capture_output=True, text=True, timeout=120, env=env, creationflags=flags)
         frame = next((int(l.split()[-1]) for l in probe.stdout.splitlines() if 'continuing at frame' in l), None)
         if frame is None:
             print(f'{name}: REFUSED\n{probe.stdout}{probe.stderr}')
             ok = False
             continue
-        r = subprocess.run([str(EXE), str(ROM), '--load-state', str(s), '--frames', str(frame + 120), '--no-save',
-                            '--screenshot', str(shot)], capture_output=True, text=True, timeout=300)
+        r = subprocess.run([str(EXE), str(ROM)] + game_args + ['--load-state', str(s), '--frames', str(frame + 120), '--no-save',
+                            '--present-out', str(shot)], capture_output=True, text=True, timeout=300, env=env, creationflags=flags)
         if r.returncode != 0:
             print(f'{name}: run failed\n{r.stdout[-400:]}{r.stderr[-400:]}')
             ok = False
@@ -55,10 +62,8 @@ def main():
         (out / f'{name}.bat').write_text(
             '@echo off\r\n'
             f'set "EXE={EXE}"\r\n'
-            f'if not exist "{EXE.parent / "saves"}" mkdir "{EXE.parent / "saves"}"\r\n'
-            f'copy /y "%~dp0{s.name}" "{EXE.parent / "saves" / (ROM.stem + ".cycstate")}" >nul\r\n'
-            f'start "" "%EXE%" "{ROM}"\r\n'
-            f'echo Loaded {name} into the save-state slot. In the game press F7 and choose Load.\r\n')
+            f'cd /d "{EXE.parent}"\r\n'
+            f'start /wait "" "%EXE%" "{ROM}" --no-save --load-state "%~dp0{s.name}" {subprocess.list2cmdline(game_args)}\r\n')
         print(f'{name}: ok (frame {frame}), {shot}')
     return 0 if ok else 1
 

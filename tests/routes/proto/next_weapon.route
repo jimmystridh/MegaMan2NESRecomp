@@ -1,0 +1,11 @@
+# Open the real menu, move down one weapon, close, use it, then release.
++0 START
++4 -
++50 DOWN
++4 -
++30 START
++4 -
++60 B
++110 B
++1 -
++180 -

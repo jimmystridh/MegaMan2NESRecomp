@@ -20,6 +20,7 @@
  * Y = standing Y + 2; probes: feet y+10 at x-14/0/+14, sides x+-15 at y+0/+9.
  */
 #include "mm2_bp.h"
+#include "mm2_proto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -328,6 +329,7 @@ static int slide_pre(void) {
     } else if (S.hurt) {
         return hurt_hold();
     } else if (RAM(Z_status) == 2) {                       /* hit during the last frame */
+        if (mm2_proto_enabled()) { end_slide(ST_END_OTHER, 0); return 0; }
         S.hurt = HURT_FRAMES;
         S.hurt_age = 0;
         s_stat[ST_HURT]++;

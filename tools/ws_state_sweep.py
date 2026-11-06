@@ -51,6 +51,10 @@ def sweep_one(args, route, mode):
     total = last + 120
     shift = sum(map(ord, name)) % 7
     frames = sorted({int(total * (0.2 + 0.75 * i / max(1, args.states - 1))) + shift for i in range(args.states)})
+    if args.at_frame:
+        frames = sorted(set(args.at_frame))
+        if any(f < 1 or f >= total for f in frames):
+            raise ValueError('Requested save frame is outside the route')
     rom = str(ROOT / 'Mega Man 2 (USA).nes')
     base = [args.exe, rom, '--input', str(out / 'input.txt'), '--no-save'] + mode_args(mode) + args.extra
     cmd = base + ['--frames', str(total), '--hash-out', str(out / 'a.hash')]
@@ -84,6 +88,7 @@ def main():
     ap.add_argument('outdir'); ap.add_argument('routes', nargs='+')
     ap.add_argument('--exe', default=str(ROOT / 'build_ws' / 'MegaMan2Recomp.exe'))
     ap.add_argument('--states', type=int, default=6)
+    ap.add_argument('--at-frame', type=int, action='append', default=[], help='explicit save frame (repeatable)')
     ap.add_argument('--window', type=int, default=300)
     ap.add_argument('--modes', default='off,32:9,32:9/classic')
     ap.add_argument('--jobs', type=int, default=5)

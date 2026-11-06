@@ -1,0 +1,94 @@
+format_version = 1
+id = "mega-man-2-usa.character.protoman"
+version = "1.0.0"
+name = "Proto Man (Experimental)"
+author = "NESRecomp"
+description = "Play as Proto Man with slide, charge, an airborne shield, two buster shots, and double incoming damage and recoil. Requires your own character sheet and Mega Man 4 ROM."
+license = "MIT"
+resolver = "declarative"
+save_compatibility = "requires-same-mods"
+
+[[target]]
+game_id = "mega-man-2-usa"
+rom_crc32 = "0fcfc04d"
+
+[[feature]]
+id = "protoman"
+name = "Play as Proto Man"
+description = "MM9-style abilities and drawbacks. MM2 weapons, items and progression remain available."
+group = "Gameplay"
+default_enabled = false
+experimental = true
+
+[[plugin]]
+feature = "protoman"
+id = "mega-man-2-usa.character.protoman"
+
+[[external_rom]]
+feature = "protoman"
+id = "character-sheet"
+label = "Proto Man sprite sheet"
+description = "Select the supported PNG. Pixels and palettes are read locally; no artwork is included in this package."
+format = "raw"
+identity = "Supported Proto Man character sheet"
+size = 44372
+normalized_sha1 = "d13e3aacf062f89aa28b46412fb6c889959b81c9"
+
+[[external_rom]]
+feature = "protoman"
+id = "mm4-usa"
+label = "Mega Man 4 ROM"
+description = "Source data for the shared slide and charge implementation and sound effects."
+format = "nes"
+identity = "Mega Man 4 (USA)"
+size = 524288
+shared = true
+normalized_sha1 = "673a888c468abe33fb0b3f063c6837dd21d5d32b"
+
+[[option]]
+feature = "protoman"
+id = "shield"
+label = "Airborne shield"
+type = "boolean"
+default = true
+
+[[option]]
+feature = "protoman"
+id = "slide"
+label = "Slide"
+type = "boolean"
+default = true
+
+[[option]]
+feature = "protoman"
+id = "charge"
+label = "Charged buster"
+type = "boolean"
+default = true
+
+[[option]]
+feature = "protoman"
+id = "damage"
+label = "Incoming damage multiplier"
+type = "integer"
+default = 2
+min = 1
+max = 4
+
+[[option]]
+feature = "protoman"
+id = "recoil"
+label = "Knockback multiplier"
+type = "integer"
+default = 2
+min = 1
+max = 3
+
+[[option]]
+feature = "protoman"
+id = "shots"
+label = "Buster shot limit"
+type = "integer"
+default = 2
+min = 1
+max = 3

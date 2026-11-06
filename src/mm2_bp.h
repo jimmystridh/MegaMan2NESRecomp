@@ -120,6 +120,7 @@ extern int g_bp_audio_enabled;       /* play MM4's sound effects (the donor driv
 
 void mm2_bp_set_feature(int which, int enabled);   /* 0 slide, 1 charge */
 void mm2_bp_reset_features(void);
+void mm2_bp_character_features(int slide, int charge);
 void mm2_bp_register(void);
 int  mm2_bp_pass_done(void);          /* the sprite pass finished this frame (no: a lag frame, the OAM page is the last one again) */
 int  mm2_bp_tiles_pending(void);   /* CHR RAM tiles will change at this frame's frame_end */
@@ -157,7 +158,8 @@ enum {
     MM2_TK_SLIDE = 6,   MM2_TK_SLIDE_N = 11,        /* the slide pose, part order */
     MM2_TK_DUST = 17,   MM2_TK_DUST_N = 3,
     MM2_TK_HURT = 20,   MM2_TK_HURT_N = 15,         /* the hurt-in-slide poses' distinct tiles */
-    MM2_TP_KEYS = 40,
+    MM2_TK_CHARACTER = 40,
+    MM2_TP_KEYS = 1024, /* immutable tiles decoded from a selected character sheet */
 };
 void mm2_tp_define(int key, const uint8_t *pix16);
 int  mm2_tp_id(int key);                             /* placeholder to draw with now */

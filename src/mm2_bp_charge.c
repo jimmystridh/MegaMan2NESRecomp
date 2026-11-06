@@ -16,6 +16,7 @@
  * See docs/BACKPORTS.md for the damage mapping.
  */
 #include "mm2_bp.h"
+#include "mm2_proto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,6 +45,8 @@ typedef struct {
     Shot    shot[5];           /* by object slot (2-4 used) */
 } Charge;
 static Charge C;
+int mm2_charge_kind(int slot) { return slot >= 2 && slot <= 4 ? C.shot[slot].kind : 0; }
+int mm2_charge_counter(void) { return C.counter; }
 static int s_on;
 static uint64_t s_stat[8];
 enum { ST_HALF, ST_FULL, ST_NOFIRE, ST_PASS, ST_DESTROYED, ST_CANCEL };
@@ -153,6 +156,7 @@ static int full_alive(void) {
 }
 
 static void fire(int kind) {
+    if (!mm2_proto_shot_available()) { s_stat[ST_NOFIRE]++; return; }
     int slot = 0;
     for (int x = 4; x >= 2; x--)
         if (!(RAM((uint16_t)(A_obj_flag + x)) & OBJ_EXISTS)) { slot = x; break; }

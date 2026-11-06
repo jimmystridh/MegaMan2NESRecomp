@@ -1,0 +1,26 @@
+# Real input at Heat Man's stage start. No forced player states or success flags.
+INCLUDE ../boot_to_select.route
+850 HOLD 002A 01
++10 START
++1 HOLD 002A 00
++5 -
++20 UNHOLD 002A
++0 HOLD 00A8 09
+1540 -
+1580 SAVESTATE proto_idle
+1590 RIGHT
+1610 -
+1630 A
+1638 SAVESTATE proto_shield
+1642 -
+1670 LEFT+B
+1685 -
+1720 DOWN+A
+1725 SAVESTATE proto_slide
+1730 -
+1770 B
+1830 SAVESTATE proto_midcharge
+1870 -
+1875 SAVESTATE proto_charged_shot
+1920 SAVESTATE proto_ready
+2000 -

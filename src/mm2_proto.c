@@ -1,0 +1,374 @@
+/* Opt-in character adapter. Only coordinate descriptors live in source; all
+ * pixels and palettes are decoded from the player's selected PNG at launch. */
+#include "mm2_proto.h"
+#include "mm2_bp.h"
+#include "cyc_host_extras.h"
+#include "cyc_render.h"
+#include "mod_runtime.h"
+#include "mod_function_hooks.h"
+#include "mod_savestate.h"
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
+#define STBI_ONLY_PNG
+#include "stb_image.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct { int16_t x, y; uint16_t key; uint8_t palette; } Piece;
+typedef struct { int n, width, height; Piece pieces[40]; } Pose;
+enum { IDLE0, IDLE1, IDLE2, IDLE3, JUMP_GUARD, HURT,
+    RUN0, RUN1, RUN2, JUMP_FIRE, FIRE_RUN0, FIRE_RUN1, FIRE_RUN2,
+    FIRE_IDLE0, FIRE_IDLE1, JUMP_OPEN, LADDER0, LADDER1, LADDER_FIRE0, LADDER_FIRE1,
+    SLIDE, TELEPORT, HALF_SHOT, FULL_SHOT, POSES };
+typedef struct { int x, y, w, h; } Rect;
+static const Rect RECTS[POSES] = {
+    {60,270,24,32}, {85,270,24,32}, {110,270,24,32}, {135,270,24,32},
+    {160,270,32,32}, {51,336,32,32},
+    {226,270,24,32}, {251,278,32,24}, {284,270,32,32}, {317,270,32,32},
+    {350,270,32,32}, {383,278,32,24}, {416,270,32,32},
+    {1,311,32,24}, {34,311,32,24}, {67,303,24,32},
+    {354,311,29,24}, {383,311,29,24}, {412,311,25,24}, {437,311,25,24},
+    {84,344,32,24}, {2,270,6,32}, {134,381,16,16}, {94,379,20,20},
+};
+static Pose s_poses[POSES];
+static uint32_t s_colors[6];
+static uint8_t s_tiles[MM2_TP_KEYS - MM2_TK_CHARACTER][16];
+static int s_ncolors, s_ntiles, s_loaded, s_on;
+static struct { uint8_t shield, slide, charge, damage, recoil, shots; } s_config = {1,1,1,2,2,2};
+typedef struct {
+    uint8_t magic[4], enabled, shield, slide, charge, damage, recoil, shots, pad;
+    uint64_t blocked, damage_hits, shot_limit;
+} ProtoState;
+static ProtoState S;
+static unsigned s_last_hit[6], s_last_recoil[2]; /* diagnostics, never simulation input */
+int mm2_scene_get(void);
+
+int mm2_proto_enabled(void) { return s_on; }
+
+static uint32_t pixel(const unsigned char *rgba, int x, int y) {
+    const unsigned char *p = rgba + (y * 466 + x) * 4;
+    return 0xFF000000u | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+}
+
+static int colour_index(uint32_t c) {
+    for (int i = 0; i < s_ncolors; i++) if (s_colors[i] == c) return i;
+    if (s_ncolors == 6) return -1;
+    s_colors[s_ncolors] = c;
+    return s_ncolors++;
+}
+
+int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap) {
+    if (!sheet || !*sheet) { snprintf(why, cap, "Select the supported character PNG"); return 0; }
+    FILE *f = fopen(sheet, "rb");
+    if (!f) { snprintf(why, cap, "Cannot open the character PNG"); return 0; }
+    unsigned char encoded[44373];
+    size_t bytes = fread(encoded, 1, sizeof encoded, f);
+    fclose(f);
+    if (bytes != 44372) { snprintf(why, cap, "Unsupported character sheet size"); return 0; }
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < bytes; i++) {
+        crc ^= encoded[i];
+        for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ ((crc & 1) ? 0xEDB88320u : 0);
+    }
+    if ((crc ^ 0xFFFFFFFFu) != 0x49CAFFC7u) {
+        snprintf(why, cap, "Unsupported character PNG revision"); return 0;
+    }
+    int w, h, channels;
+    unsigned char *rgba = stbi_load_from_memory(encoded, (int)bytes, &w, &h, &channels, 4);
+    if (!rgba || w != 466 || h != 602) {
+        stbi_image_free(rgba);
+        snprintf(why, cap, "Unsupported or invalid character PNG"); return 0;
+    }
+    s_ncolors = s_ntiles = 0;
+    memset(s_poses, 0, sizeof s_poses);
+    uint32_t bg0 = pixel(rgba, 465, 269), bg1 = pixel(rgba, 60, 270);
+    int ok = 1;
+    for (int p = 0; p < POSES && ok; p++) {
+        const Rect *r = &RECTS[p];
+        Pose *pose = &s_poses[p];
+        pose->width = r->w; pose->height = r->h;
+        for (int layer = 0; layer < 2 && ok; layer++)
+            for (int ty = 0; ty < r->h && ok; ty += 8)
+                for (int tx = 0; tx < r->w && ok; tx += 8) {
+                    uint8_t tile[16] = {0};
+                    int any = 0;
+                    for (int y = 0; y < 8 && y + ty < r->h; y++)
+                        for (int x = 0; x < 8 && x + tx < r->w; x++) {
+                            uint32_t c = pixel(rgba, r->x + tx + x, r->y + ty + y);
+                            if (c == bg0 || c == bg1) continue;
+                            int ci = colour_index(c);
+                            if (ci < 0) { ok = 0; continue; }
+                            if (ci / 3 != layer) continue;
+                            int v = ci % 3 + 1;
+                            tile[y] |= (uint8_t)((v & 1) << (7 - x));
+                            tile[y + 8] |= (uint8_t)((v >> 1) << (7 - x));
+                            any = 1;
+                        }
+                    if (!any) continue;
+                    int key;
+                    for (key = 0; key < s_ntiles; key++) if (!memcmp(tile, s_tiles[key], 16)) break;
+                    if (pose->n == 40 || key >= MM2_TP_KEYS - MM2_TK_CHARACTER) { ok = 0; break; }
+                    if (key == s_ntiles) { memcpy(s_tiles[key], tile, 16); s_ntiles++; }
+                    Piece *part = &pose->pieces[pose->n++];
+                    part->x = (int16_t)(tx - r->w / 2);
+                    part->y = (int16_t)(ty - r->h + 11); /* OAM stores the displayed Y minus one */
+                    part->palette = (uint8_t)layer;
+                    part->key = (uint16_t)(MM2_TK_CHARACTER + key);
+                }
+    }
+    stbi_image_free(rgba);
+    if (!ok || s_ncolors != 6) { snprintf(why, cap, "Unsupported character sheet palette or layout"); return 0; }
+    if (!mm4_donor_load(donor, why, cap)) return 0;
+    for (int i = 0; i < s_ntiles; i++) mm2_tp_define(MM2_TK_CHARACTER + i, s_tiles[i]);
+    s_loaded = 1;
+    return 1;
+}
+
+uint32_t mm2_proto_color(int palette, int index) {
+    if (palette > 1 || index < 1 || index > 3) return 0;
+    uint32_t c = s_colors[palette * 3 + index - 1];
+    if (RAM(Z_weapon) != 0) {
+        unsigned r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        if (r == g && g == b && r > 32 && r < 240) return cyc_render_color(18);
+        if (r > 64 && r > g + b) return cyc_render_color(19);
+    }
+    if (s_on && mm2_charge_counter() >= 32 && (mm2_charge_counter() & 2) && (c & 0xFFFFFFu))
+        c = 0xFF000000u | (((c & 0xFEFEFEu) >> 1) + 0x7F7F7Fu);
+    return c;
+}
+
+static int shield_up(void) {
+    return s_on && s_config.shield && RAM(Z_status) == 6 && !RAM(Z_hit_type) && !RAM(Z_timer) &&
+        !mm2_slide_active() && !RAM(Z_out_of_screen);
+}
+
+static int body_pose(void) {
+    int st = RAM(Z_status), firing = RAM(Z_hit_type) != 0;
+    if (st == 0 || st == 1) return TELEPORT;
+    if (st == 2) return HURT;
+    if (g_bp.slide && mm2_slide_active()) return SLIDE;
+    if (st == 9 || st == 10) return (firing ? LADDER_FIRE0 : LADDER0) + (RAM(A_anim_hi) & 1);
+    if (st == 6) return firing ? JUMP_FIRE : shield_up() ? JUMP_GUARD : JUMP_OPEN;
+    if (st == 4 || st == 5) {
+        static const int run[4] = {0,1,2,1};
+        return (firing ? FIRE_RUN0 : RUN0) + run[RAM(A_anim_hi) & 3];
+    }
+    if (firing) return FIRE_IDLE0 + ((RAM(0x1C) >> 3) & 1);
+    return IDLE0 + ((RAM(0x1C) >> 3) & 3);
+}
+
+int mm2_proto_draw(void) {
+    if (!s_on || !s_loaded || mm2_scene_get() != 1) return 0;
+    int obj = RAM(Z_sprite_slot), pose_id, shot = mm2_charge_kind(obj);
+    if (obj == 0) pose_id = body_pose();
+    else if (shot) pose_id = shot == 2 ? FULL_SHOT : HALF_SHOT;
+    else return 0;
+    const Pose *pose = &s_poses[pose_id];
+    int x = bp_rel_x((int)RAM((uint16_t)(A_obj_screen + obj)) << 8 | RAM((uint16_t)(A_obj_x + obj)));
+    int y = RAM((uint16_t)(A_obj_y + obj));
+    int right = (RAM((uint16_t)(A_obj_flag + obj)) & OBJ_FACING_RIGHT) != 0;
+    int next = RAM(0x06), priority = next >> 2;
+    CycModRegs regs;
+    cyc_mod_regs(&regs);
+    for (int i = 0; i < pose->n; i++) {
+        const Piece *p = &pose->pieces[i];
+        int px = x + (right ? -p->x - 8 : p->x), py = y + p->y;
+        if (obj) py -= 11 - pose->height / 2;
+        int tile = mm2_tp_id(p->key), attr = p->palette | (right ? 0x40 : 0);
+        if (py < 0 || py >= 0xEF) continue;
+        int slot = px >= 0 && px <= 255 && next <= 0xFC ? next >> 2 : -1;
+        if (px >= 0 && px <= 255 && slot < 0) {
+            POKE(0x06, (uint8_t)next);
+            mm2_sprites_character_overflow(obj);
+            regs.p |= 1; cyc_mod_set_regs(&regs); return 1;
+        }
+        int part = BP_WIDE_PART(px, py, tile, attr, slot, slot >= 0 ? slot : priority);
+        mm2_sprites_mark_character(part);
+        if (slot >= 0 || part >= 0) mm2_tp_note(p->key, slot, part);
+        if (slot >= 0) {
+            POKE((uint16_t)(A_oam + next), (uint8_t)py);
+            POKE((uint16_t)(A_oam + next + 1), (uint8_t)tile);
+            POKE((uint16_t)(A_oam + next + 2), (uint8_t)attr);
+            POKE((uint16_t)(A_oam + next + 3), (uint8_t)px);
+            next += 4;
+        }
+    }
+    POKE(0x06, (uint8_t)next);
+    if (next >= 256) { regs.p |= 1; mm2_sprites_character_overflow(obj); }
+    else regs.p &= (uint8_t)~1;
+    cyc_mod_set_regs(&regs);
+    return 1;
+}
+
+int mm2_proto_extra(int obj, int rel) {
+    if (!s_on || (obj != 0 && !mm2_charge_kind(obj))) return 0;
+    const Pose *pose = &s_poses[obj == 0 ? body_pose() : mm2_charge_kind(obj) == 2 ? FULL_SHOT : HALF_SHOT];
+    int y = RAM((uint16_t)(A_obj_y + obj));
+    int right = (RAM((uint16_t)(A_obj_flag + obj)) & OBJ_FACING_RIGHT) != 0;
+    for (int i = 0; i < pose->n; i++) {
+        const Piece *p = &pose->pieces[i];
+        int px = rel + (right ? -p->x - 8 : p->x), py = y + p->y;
+        if (obj) py -= 11 - pose->height / 2;
+        if (py < 0 || py >= 0xEF) continue;
+        int part = mm2_sprites_character_extra(px, py, mm2_tp_id(p->key), p->palette | (right ? 0x40 : 0), obj);
+        if (part >= 0) mm2_tp_note(p->key, -1, part);
+    }
+    return 1;
+}
+
+static int damage_hook(uint16_t addr) {
+    (void)addr;
+    CycModRegs r;
+    cyc_mod_regs(&r);
+    int hp = RAM(A_obj_hp), damage = (hp - r.a) & 255;
+    s_last_hit[0] = addr == 0xA571; s_last_hit[1] = r.y;
+    s_last_hit[2] = damage; s_last_hit[4] = hp;
+    damage *= s_config.damage;
+    if (damage > 255) damage = 255;
+    int result = hp - damage;
+    s_last_hit[3] = damage; s_last_hit[5] = result < 0 ? 0 : (unsigned)result;
+    r.a = (uint8_t)result;
+    r.p = (uint8_t)((r.p & ~0xC3) | (result >= 0 ? 1 : 0) | (r.a == 0 ? 2 : 0) |
+        (r.a & 0x80) | (((hp ^ damage) & (hp ^ r.a) & 0x80) ? 0x40 : 0));
+    cyc_mod_set_regs(&r);
+    S.damage_hits++;
+    return 0; /* original STA, death test, and hit response still execute */
+}
+
+static int recoil_hook(uint16_t addr) {
+    (void)addr;
+    int speed = (RAM(A_xspd) * 256 + RAM(A_xspd_frac)) * s_config.recoil;
+    s_last_recoil[0] = RAM(A_xspd) * 256 + RAM(A_xspd_frac); s_last_recoil[1] = speed;
+    POKE(A_xspd, (uint8_t)(speed >> 8)); POKE(A_xspd_frac, (uint8_t)speed);
+    return 0;
+}
+
+int mm2_proto_shot_available(void) {
+    if (!s_on) return 1;
+    int live = 0;
+    for (int s = 2; s <= 4; s++) live += (RAM((uint16_t)(A_obj_flag + s)) & OBJ_EXISTS) != 0;
+    return live < s_config.shots;
+}
+static int shot_hook(uint16_t addr) {
+    (void)addr;
+    if (mm2_proto_shot_available()) return 0;
+    CycModRegs r; cyc_mod_regs(&r); r.p |= 1; cyc_mod_set_regs(&r);
+    S.shot_limit++;
+    return 1;
+}
+
+static int muzzle_hook(uint16_t addr) {
+    (void)addr;
+    CycModRegs r; cyc_mod_regs(&r);
+    if (RAM(Z_weapon) == 0 && r.x >= 2 && r.x <= 4)
+        POKE((uint16_t)(A_obj_y + r.x), (uint8_t)(RAM((uint16_t)(A_obj_y + r.x)) + 3));
+    return 0;
+}
+
+static int shield_hook(uint16_t addr) {
+    (void)addr;
+    if (!shield_up()) return 0;
+    CycModRegs r; cyc_mod_regs(&r);
+    int slot = r.x;
+    if (slot < 0x10 || slot >= 0x20) return 0;
+    int type = RAM((uint16_t)(A_obj_ptr + slot));
+    /* Small ballistic bullets only. Bodies, beams, leaves, explosives, large
+     * boss attacks and all terrain hazards retain their native collision. */
+    if (!(type == 0x35 || type == 0x5A || type == 0x6E || type == 0x6F)) return 0;
+    int dx = ((int)RAM((uint16_t)(A_obj_screen + slot)) - RAM(A_obj_screen)) * 256 +
+        RAM((uint16_t)(A_obj_x + slot)) - RAM(A_obj_x);
+    int dy = (int)RAM((uint16_t)(A_obj_y + slot)) - RAM(A_obj_y);
+    int right = (RAM(A_obj_flag) & OBJ_FACING_RIGHT) != 0;
+    int front = right ? dx : -dx;
+    if (front < 6 || front > 22 || dy < -20 || dy > 4 || RAM(0xBD)) return 0;
+    POKE(0x01, 0); /* the skipped routine's no-contact result */
+    POKE((uint16_t)(A_obj_flag + slot), (uint8_t)((RAM((uint16_t)(A_obj_flag + slot)) & ~OBJ_FACING_RIGHT) |
+        (right ? OBJ_FACING_RIGHT : 0)));
+    POKE((uint16_t)(A_xspd + slot), 4); POKE((uint16_t)(A_xspd_frac + slot), 0);
+    POKE((uint16_t)(A_yspd + slot), 0); POKE((uint16_t)(A_yspd_frac + slot), 0);
+    S.blocked++;
+    return 1;
+}
+
+typedef struct { const char *id; uint16_t addr; int (*fn)(uint16_t); } Site;
+static const Site SITES[] = {
+    {"mm2.proto.damage-enemy", 0xE5A1, damage_hook},
+    {"mm2.proto.damage-boss", 0xA571, damage_hook},
+    {"mm2.proto.recoil", 0xD361, recoil_hook},
+    {"mm2.proto.shot-limit", 0xDA72, shot_hook},
+    {"mm2.proto.muzzle", 0xDA8A, muzzle_hook},
+    {"mm2.proto.shield", 0xE55A, shield_hook},
+};
+
+void mm2_proto_set(int enabled, int shield, int slide, int charge, int damage, int recoil, int shots) {
+    if (!enabled && s_on) mm2_tp_release_range(MM2_TK_CHARACTER, MM2_TP_KEYS - MM2_TK_CHARACTER);
+    s_on = enabled && s_loaded;
+    nes_mod_set_local_only("Proto Man", s_on);
+    s_config.shield = shield != 0; s_config.slide = slide != 0; s_config.charge = charge != 0;
+    s_config.damage = (uint8_t)(damage >= 1 && damage <= 4 ? damage : 2);
+    s_config.recoil = (uint8_t)(recoil >= 1 && recoil <= 3 ? recoil : 2);
+    s_config.shots = (uint8_t)(shots >= 1 && shots <= 3 ? shots : 2);
+    for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
+        nes_mod_set_function_hook_enabled(SITES[i].id, s_on);
+    mm2_bp_character_features(s_on && s_config.slide, s_on && s_config.charge);
+    mm2_bp_refresh_hooks(); mm2_ws_refresh();
+}
+
+static int record_get(uint8_t *buf, int cap) {
+    if (cap < (int)sizeof S) return -1;
+    memcpy(S.magic, "PM02", 4); S.enabled = (uint8_t)s_on;
+    memcpy(&S.shield, &s_config, sizeof s_config);
+    memcpy(buf, &S, sizeof S); return (int)sizeof S;
+}
+static int record_valid(const uint8_t *buf, int len) {
+    if (!buf || len == 0) return !s_on;
+    if (len != sizeof S || memcmp(buf, "PM02", 4)) return 0;
+    return buf[4] == s_on && !memcmp(buf + 5, &s_config, sizeof s_config);
+}
+static int record_set(const uint8_t *buf, int len) {
+    if (!record_valid(buf, len)) return 0;
+    if (len) memcpy(&S, buf, sizeof S); else memset(&S, 0, sizeof S);
+    return 1;
+}
+static void power_on(void *ctx) {
+    (void)ctx; memset(&S, 0, sizeof S);
+    memset(s_last_hit, 0, sizeof s_last_hit); memset(s_last_recoil, 0, sizeof s_last_recoil);
+}
+int mm2_proto_json(char *out, int cap) {
+    return snprintf(out, (size_t)cap, "\"proto\":{\"on\":%d,\"pose\":%d,\"shield\":%d,\"blocks\":%llu,\"hits\":%llu,\"shot_limit\":%llu,\"last_hit\":[%u,%u,%u,%u,%u,%u],\"recoil\":[%u,%u],\"weapon\":%u,\"energy\":%u,\"lives\":%u,\"etanks\":%u}",
+        s_on, s_on ? body_pose() : -1, shield_up(), (unsigned long long)S.blocked,
+        (unsigned long long)S.damage_hits, (unsigned long long)S.shot_limit,
+        s_last_hit[0], s_last_hit[1], s_last_hit[2], s_last_hit[3], s_last_hit[4], s_last_hit[5],
+        s_last_recoil[0], s_last_recoil[1], RAM(Z_weapon), RAM(Z_weapon) ? RAM((uint16_t)(0x9B + RAM(Z_weapon))) : 0,
+        RAM(0xA8), RAM(0xA7));
+}
+static const char *s_sheet;
+static bool option(void *ctx, const char *name, const char *value) {
+    (void)ctx;
+    if (!strcmp(name, "--proto-sheet")) { s_sheet = value; return 1; }
+    if (!strcmp(name, "--protoman")) {
+        int on = strcmp(value, "off") && strcmp(value, "0");
+        char why[160];
+        if (on && !mm2_proto_load(s_sheet, NULL, why, sizeof why)) {
+            fprintf(stderr, "[Mods] Proto Man: %s\n", why); return 0;
+        }
+        mm2_proto_set(on, 1, 1, 1, 2, 2, 2); return 1;
+    }
+    return 0;
+}
+static const CycHostOption OPTIONS[] = {
+    {"--proto-sheet", true, "FILE: the player's supported Proto Man PNG"},
+    {"--protoman", true, "on|off: MM9-style Proto Man (set --mm4-rom and --proto-sheet first)"},
+};
+const CycHostExtras *mm2_proto_extras(void) {
+    static const CycHostExtras extras = { .power_on = power_on, .option = option,
+        .options = OPTIONS, .option_count = sizeof OPTIONS / sizeof OPTIONS[0] };
+    return &extras;
+}
+void mm2_proto_register(void) {
+    for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
+        nes_mod_register_function_entry_plugin(SITES[i].id, SITES[i].addr, SITES[i].fn);
+    nes_mod_register_savestate_hook("mm2.protoman", record_get, record_set);
+    nes_mod_register_savestate_validator("mm2.protoman", record_valid);
+}

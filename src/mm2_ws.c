@@ -3,6 +3,7 @@
  * widescreen (docs/WIDESCREEN.md) and No sprite flicker (docs/SPRITE_FLICKER.md), which also works at the stock
  * width (render_stock) and is what the widescreen draws its sprites with. */
 #include "mm2_ws.h"
+#include "mm2_proto.h"
 
 #include "cyc_host_extras.h"
 #include "cyc_render.h"
@@ -87,6 +88,14 @@ static int draw_part(uint32_t *out, const uint8_t *behind, int W, int H, int cx,
     for (int r = 0; r < 8; r++) {
         int py = p->y + 1 + r;
         if (py < 0 || py >= H || py >= 240) continue;
+        if (W == 256 && mm2_proto_enabled() && !g_mm2_flicker_free && p->slot < 64) {
+            int selected = 0;
+            for (int s = 0; s <= p->slot; s++) {
+                int sy = g_mm2_frame.oam[s * 4] + 1;
+                if (py >= sy && py < sy + 8) selected++;
+            }
+            if (selected > 8) continue;
+        }
         uint8_t mask = cyc_render_line_mask(py);
         if (!(mask & 0x10)) continue;
         int row = (p->attr & 0x80) ? 7 - r : r;
@@ -103,7 +112,8 @@ static int draw_part(uint32_t *out, const uint8_t *behind, int W, int H, int cx,
             if (s_claim[at]) continue;
             s_claim[at] = 1;
             if ((p->attr & 0x20) && behind && behind[at]) continue;
-            out[at] = cyc_render_color(16 + (p->attr & 3) * 4 + v);
+            out[at] = (p->flags & MM2_PART_CHARACTER) ? mm2_proto_color(p->attr & 3, v) :
+                cyc_render_color(16 + (p->attr & 3) * 4 + v);
             drawn++;
         }
     }
@@ -169,7 +179,7 @@ static void stock_audit(const Mm2Frame *f, const uint32_t *composed, const uint3
  * the native picture: the compositor declines. */
 static int render_stock(uint32_t *out, int W, int H, const uint32_t *native) {
     const Mm2Frame *f = &g_mm2_frame;
-    if (!g_mm2_flicker_free || !f->valid || f->stage_on != MM2_SCENE_STAGE || W != 256 || H != 240 ||
+    if ((!g_mm2_flicker_free && !mm2_proto_enabled()) || !f->valid || f->stage_on != MM2_SCENE_STAGE || W != 256 || H != 240 ||
         !cyc_render_background(out)) {
         s_stock.declined++;
         return 0;
@@ -248,6 +258,12 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
         else if (reason == R_DECODE) s_c.pillar_decode++;
         else if (reason == R_SCROLL_X || reason == R_SCROLL_Y) s_c.pillar_scroll++;
         else s_c.pillar_scene++;
+        if (H == 240 && mm2_proto_enabled() && render_stock(s_bg, 256, 240, native)) {
+            for (size_t p = 0; p < (size_t)W * (size_t)H; p++) out[p] = 0xFF000000u;
+            for (int y = 0; y < 240; y++)
+                memcpy(out + y * W + (W - 256) / 2, s_bg + y * 256, 256 * sizeof *out);
+            return 1;
+        }
         return 0;
     }
     s_c.vertical_frames += vertical;
@@ -393,7 +409,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
 
 /* The compositor, the background capture and the sprite list are on for either feature: the widescreen (any
  * width) or No sprite flicker (the stock width included).  With neither the machine's own picture is presented. */
-int mm2_ws_composing(void) { return g_mm2_enabled || g_mm2_flicker_free; }
+int mm2_ws_composing(void) { return g_mm2_enabled || g_mm2_flicker_free || mm2_proto_enabled(); }
 
 static void apply(void) {
     if (!s_ready) return;
@@ -413,6 +429,8 @@ static void apply(void) {
 }
 
 /* The No sprite flicker feature (mods/noflicker_plugin.c, --no-flicker). */
+void mm2_ws_refresh(void) { apply(); }
+
 void mm2_noflicker_set(int enabled) {
     g_mm2_flicker_free = enabled != 0;
     apply();

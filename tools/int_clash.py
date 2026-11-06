@@ -47,9 +47,11 @@ def run_one(a, route):
             cmd += ['--widescreen-spawns', a.mode.split(',')[1]]
     if a.slowdown:
         cmd += ['--mm2-slowdown', str(a.slowdown)]
+    cmd += a.extra
     env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy')
     with open(out / 'run.log', 'wb') as f:
-        rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, creationflags=0x4000 if os.name == 'nt' else 0).returncode
+        rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env,
+                            creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if os.name == 'nt' else 0).returncode
     last_line = None
     slide = shots = 0
     with open(out / 'bp.jsonl') as f:
@@ -70,6 +72,7 @@ def main():
     ap.add_argument('--rom', default=str(ROOT / 'Mega Man 2 (USA).nes'))
     ap.add_argument('--mm4', default=r'F:\Projects\nesrecomp\_donor\Mega Man 4 (USA).nes')
     ap.add_argument('--slowdown', type=int, default=0)
+    ap.add_argument('--extra', action='append', default=[], help='extra game argument (repeatable)')
     a = ap.parse_args()
     routes = a.routes or default_routes()
     bad = 0

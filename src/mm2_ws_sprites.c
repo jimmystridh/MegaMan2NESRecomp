@@ -11,6 +11,7 @@
  * the game would have written at a wrapped position is hidden in its OAM
  * (without using a slot) so the 64-slot budget is not spent on phantoms. */
 #include "mm2_ws.h"
+#include "mm2_proto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -249,6 +250,11 @@ void mm2_sprites_set_part_tile(int part, int tile) {
     s_b.parts[part].tile = (uint8_t)tile;
 }
 
+void mm2_sprites_mark_character(int part) {
+    if (s_enabled && part >= 0 && part < s_b.count)
+        s_b.parts[part].flags |= MM2_PART_CHARACTER;
+}
+
 static int cmp_key(const void *a, const void *b) {
     const Mm2Part *p = a, *q = b;
     if (p->key != q->key) return p->key < q->key ? -1 : 1;
@@ -293,6 +299,8 @@ static int draw_max_hook(uint16_t addr) {
     return 0;
 }
 
+void mm2_sprites_character_overflow(int obj) { s_ov = 1; s_ov_slot = obj; }
+
 static void add_extra_part(int rel, int y, int tile, int attr, int slot, int flags) {
     if (s_b.count >= MM2_MAX_PARTS) { s_stat[ST_OVERFLOW]++; return; }
     /* Air Man's stage: _draw_sprites_done sets the behind-background bit of every object part of the page (not the
@@ -309,6 +317,12 @@ static void add_extra_part(int rel, int y, int tile, int attr, int slot, int fla
     s_b.objslot[s_b.count] = (uint8_t)slot;
     s_b.count++;
     s_stat[ST_EXTRA_PARTS]++;
+}
+
+int mm2_sprites_character_extra(int rel, int y, int tile, int attr, int obj) {
+    int part = s_b.count;
+    add_extra_part(rel, y, tile, attr, obj, MM2_PART_CHARACTER);
+    return s_b.count > part ? part : -1;
 }
 
 static int call_routine(uint16_t routine, int x) {
@@ -354,7 +368,8 @@ static void flicker_complete_page(void) {
             s_shadow[s].upper = cyc_mod_peek((uint16_t)(RAM_aanim_upper + s));
         }
         int world = object_world_x(s, cam), parts = cyc_mod_peek(RAM_zoam_index) / 4, got = 0;
-        for (int q = 0; q < parts; q++) {
+        if (parts && mm2_proto_extra(s, world - cam)) got = 1;
+        else for (int q = 0; q < parts; q++) {
             int y = cyc_mod_peek((uint16_t)(RAM_OAM + q * 4));
             if (y >= 0xEF) continue;
             add_extra_part(world - cam + (cyc_mod_peek((uint16_t)(RAM_OAM + 3 + q * 4)) - 0x80), y,

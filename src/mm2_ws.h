@@ -123,6 +123,7 @@ enum {
     MM2_PART_EMITTED = 1,  /* the game wrote it to OAM at its true position */
     MM2_PART_HUD     = 2,  /* a health or energy bar sprite */
     MM2_PART_FOREIGN = 4,  /* an OAM slot no object routine wrote (READY text and the like) */
+    MM2_PART_CHARACTER = 8, /* external character palette; pixels use allocated CHR tiles */
 };
 typedef struct {
     uint32_t version;
