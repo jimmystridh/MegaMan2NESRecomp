@@ -23,3 +23,15 @@ Teleporting uses the game's own respawn: Mega Man's death picks the checkpoint
 from his screen (`$0440`, `home/megaman_death.asm` in the
 [lsmmega/mm2](https://github.com/lsmmega/mm2) disassembly), so a route pokes
 the screen of the wanted checkpoint and drops him into a pit (`$04A0` ≥ `$E8`).
+
+## License
+
+For this project's code covered by the [PolyForm Noncommercial License](LICENSE),
+[PERMISSIONS.md](PERMISSIONS.md) grants standing permission for voluntary
+donations, sponsorships, and advertising revenue, including support for broader
+development initiatives. Payment must not buy access to the software, games
+built with it, or their updates, features, or game content, including early access.
+
+Matthew Stanley has authority from the relevant copyright holders to grant
+these permissions for the project's PolyForm-covered code. Third-party
+components and code explicitly licensed under other terms retain those terms.
