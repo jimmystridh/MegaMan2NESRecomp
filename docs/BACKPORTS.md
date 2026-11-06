@@ -137,28 +137,28 @@ MM4's driver silences the music channels under a sound; the overlay does the sam
   "stay low" rule is exercised only by constructed cases (a fake solid object above the slider, with the camera
   following, `qa/bp/sheets/solid_sheet.png`; tile probes in a map region read as horizontal).
 
-## Merge notes (feat/widescreen)
+## Integration with the widescreen mod (branch feat/mods-integration)
 
+* **Host callbacks.** `cyc_host_extras()` is defined once, in `src/mm2_host.c`, which composes each mod's
+  `CycHostExtras` fragment (`mm2_ws_extras()` from `mm2_ws.c`, `mm2_bp_extras()` from `mm2_bp_core.c`): power_on,
+  frame_begin/end, options, TCP, state_loaded and audio_mix are called for every fragment in order.
+  `MM2_HAS_WIDESCREEN` is defined by CMake.
 * **Sprites.** The slide/hurt pose, its dust and the charged shots are written straight into OAM at the
-  `_object_common` entry (`$CE69`, handled return) and `_draw_sprites_done` (`$CCE5`), so the widescreen
-  mod's `object-begin`/`part`/`part-emit` hooks never see their parts. They must be treated as *native*
-  sprites, not foreign ones: for the object in `$2B` (slot 0 = Mega Man, slots 2-4 = buster/charged shots)
-  the part positions are `x = obj_x - camera_x + dx` exactly as `_object_common` computes them (facing right:
-  mirrored dx and attr ^ $40), so the widescreen sprite list can read the entries this mod writes from OAM
-  after `_object_common` returns, anchored to that object's world X (not to the 4:3 column), the same way it
-  does for the game's own parts. Concretely: register the widescreen post-draw hook at the *return* of the
-  draw (after this mod's handled return, or at `_skip_draw`) and attribute the OAM entries written since the
-  site's entry ($06 before/after) to the object in `$2B`; the dust (written at `$CCE5`) belongs to world X =
-  its own fixed X.
-
-* `cyc_host_extras()` is defined once, in `src/mm2_host.c`, which merges each
-  mod's `CycHostExtras` fragment. Widescreen's `mm2_ws.c` must expose its table
-  as `mm2_ws_extras()` and drop its own `cyc_host_extras()`; define
-  `MM2_HAS_WIDESCREEN`.
-* CMake: `MM2_HOST_EXTRAS` is a list; add widescreen's sources to it.
-* `game.toml`: the backports' blocks sit between `# BEGIN mm4 backports hook
-  sites` and `# END ...`; both mods may declare a site at the same address
-  (`$CE69`) under different ids.
+  `_object_common` entry (`$CE69`, handled return) and `_draw_sprites_done` (`$CCE5`), so widescreen's per-part hooks
+  never see them. Each part is reported to the wide list with its true camera-relative X
+  (`mm2_sprites_add_native`, `src/mm2_ws_sprites.c`; `BP_WIDE_PART` in the backports) and the OAM slot it took
+  (-1 when it is outside the native 256 columns and so not in OAM), so it is a native part for the compositor:
+  a charged shot flies into the margin, a pose at the picture's edge spills into it.
+* **CHR timing.** The backports rewrite CHR RAM tiles at their `frame_end`; the wide picture of that frame reads CHR
+  when it is composed (otherwise at present, after every `frame_end`). `m_frame_end` composes the wide picture
+  first on the frames whose tiles change (`mm2_ws_precompose`), so the tiles under a frame are the ones it used.
+* **Slide fix found by the integration.** The slide pose took Mega Man's camera-relative X from the low bytes
+  (`x - scroll`), which wraps negative whenever the camera's X byte is above his (about half of all positions); the
+  pose vanished on those frames. It now uses the 16-bit positions (`bp_rel_x`), as the charged shots always did.
+* **Build.** `CMakeLists.txt`: `MM2_HOST_EXTRAS` lists both mods' sources and both plugins; `game.toml`: the
+  widescreen blocks are untouched and the backports' blocks sit between `# BEGIN mm4 backports hook sites` and
+  `# END ...` (`tools/hook_sites.py --check` and `tools/bp_hook_sites.py --check` both pass; ids are distinct, both
+  mods declare `$CE69`); `mods/preloaded/packages` carries both packages.
 
 ## Testing
 

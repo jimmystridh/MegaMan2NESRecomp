@@ -1,0 +1,9 @@
+# Integration render check: Mega Man's slide pose and dust (and, next, a charged shot's glow and flight) with his X
+# pinned at $FC against camera 0, i.e. at the very right edge of the native picture, so the pose's parts cross into
+# the widescreen margin.  The pin is a QA poke (HOLD), not play: stock geometry never lets Mega Man stand there.
+# Run from a <stage>_start state (X 128, camera 0, floor under X $FC) with widescreen, slide and charge on.
++0 HOLD 0460 FC
++1 DOWN+RIGHT+A
++1 DOWN+RIGHT
++30 UNHOLD ALL
++4 RIGHT

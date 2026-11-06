@@ -29,6 +29,7 @@ def main():
     ap.add_argument('--from-frame', type=int, default=0)
     ap.add_argument('--to-frame', type=int, default=10 ** 9)
     ap.add_argument('--cols', type=int, default=2)
+    ap.add_argument('--scale', type=float, default=0.5)
     a = ap.parse_args()
     out = Path(a.out)
     shutil.rmtree(out, ignore_errors=True)
@@ -73,7 +74,7 @@ def main():
         return 3
     im0 = Image.open(files[0][1]).convert('RGB')
     w, h = im0.size
-    sc = 0.5
+    sc = a.scale
     tw, th = int(w * sc), int(h * sc)
     cols = a.cols
     sheet = Image.new('RGB', (cols * tw, ((len(files) + cols - 1) // cols) * (th + 12)), (30, 30, 30))
