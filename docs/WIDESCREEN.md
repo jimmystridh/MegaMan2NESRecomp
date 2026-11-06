@@ -51,19 +51,25 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   enemies and items appear across the whole view and stay live. With **4:3
   spawns** the window is left alone: things appear at the original timing, at
   the native picture's edge.
-* **Culling and hit boxes (both modes).** Every on-screen decision of the object
-  phases is made in the camera's 8-bit frame (`$2E`/`$2F` = object minus camera
-  before each enemy handler; the mover's `[8, $F8)` test; the 8-bit hit tests
-  that wrap at 256). An object inside the widened view but near or beyond the
-  native picture runs its handler in its own frame: the camera is placed so the
-  object stands at `$80`, Mega Man's `$2D` and the weapons' collision X
-  (`$06E0`) are expressed against it, `$2F` is 0. Everything the handler
-  computes is the original computation of an object mid-screen: no deletion, no
-  wrapped hit test (no phantom hit boxes, shots hurt enemies in the margin). An
-  object outside the widened view keeps the real camera and is culled as
-  before; one deep inside the picture is never touched. The same is done per
-  weapon (`_run_weapons_trajectory`). Boss rooms and shafts (single-screen
-  runs) have no margin, so they run the original logic.
+* **Hook order.** A hook runs *before* its instruction, so a site that changes what an instruction is about to
+  store or read must sit after the instruction that computes it. The enemy-loop sites are the `LDY`/`LDA`
+  after `STA $2F` ($9283, $92BA), not the store ($9281, $92B8): a site on the store lost its pokes of `$2E`/`$2F`
+  and every object in the margin was deleted the frame it spawned (and its spawn-table entry consumed). All
+  sites were audited for this ordering; `tools/ws_census_check.py` (below) guards the class.
+* **Culling and hit boxes (both modes).** Every on-screen decision of the object phases is made in the camera's
+  8-bit frame (`$2E`/`$2F` = object minus camera before each enemy handler; the mover's `[8, $F8)` test; the 8-bit
+  hit tests that wrap at 256). An object inside the widened view but near or beyond the native picture is
+  handled in its own frame. (1) The mover's two on-screen test blocks run with the camera placed on the object
+  (hook sites at their start and past their `BNE`), and only those: the rest of the handler sees the real camera,
+  so what a handler spawns "at the screen edge" (the pipi generator's birds, the anko lamp's children) is placed at
+  the real edge. (2) Beyond the native picture, where its 8-bit values wrap and `$2F` deletes it, `$2D`/`$2E`/`$2F`
+  and the weapons' collision X (`$06E0`) are replaced by an object-centred frame (saturated to +-127: farther than
+  any hit box); inside the picture they are left alone, because handlers use them as screen positions, and only
+  the weapons' collision X are rewritten for margin weapons (a weapon out of reach gets a no-hit value). No
+  deletion, no wrapped hit test (no phantom hit boxes, shots hurt enemies in the margin). An object outside the
+  widened view keeps the real camera and is culled as before; one deep inside the picture (48-207) is never
+  touched. The weapon loop (`_run_weapons_trajectory`) places the camera on each weapon for the whole handler.
+  Boss rooms and shafts (single-screen runs) have no margin, so they run the original logic.
 * **Rooms joined by doors.** A run's table entry (`$B400` of the stage bank, the
   one `_load_stage_scrolling` reads) has a `$20` flag when its exit is a door into the
   next run: those screens sit side by side in the map. The wide view shows the whole
@@ -83,6 +89,14 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   original window would have created it. It then runs from the state it was created in. A
   preview that leaves the wide window is deleted the way the original deletes it
   (`_set_object_is_oob`), and the spawn table retreats past it as in the original.
+* **Zone markers.** Some spawn-table entries are scripted triggers, not creatures: the "remove" objects
+  (`LDA #T; STA $00; JMP $9652`) delete every object of type T when they come alive; the pipi, mole, kukku, claw and
+  m_445 *generators* (single-instance objects that spawn creatures at the screen edge until a marker ends their zone)
+  rely on them. The wide window creates a generator and its end marker in the same frame, and the marker removed the
+  generator at once (Wily 1: no pipi, no birds; Wily 2: no moles). Two rules restore the original order of events:
+  a marker waits frozen until the original window would have created it (in both spawn modes), and when it
+  removes objects it spares those the original window would create *after* it (a later table entry going right, an
+  earlier one going left; hook sites `zone-remove`/`zone-remove-end` at `$9652`/`$9666`).
 * **Slots.** The 16 enemy/item slots can run out. The wide spawn window is limited by the
   stage's spawn tables (`$B600`/`$B700` enemies, `$BA00`/`$BA40` items, read from the stage
   bank): the entries the original window consumes come first (the original consumes an entry
@@ -94,6 +108,22 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
 * **Standing on platforms.** `_check_stand_object` compares 8-bit camera-relative X; for a
   platform beyond the picture the camera is placed on Mega Man (or out of reach for one
   128 or more pixels away) for that one subtraction.
+* **Scene, from the game's own state.** Whether the picture is a stage is decided by hook sites at the scene entries
+  (the jump tables of banks $0D and $09: stage select, pause menu, castle, title, game over, ending, weapon get,
+  credits turn it off; a stage's start and any `_sprites` call turn it on), never guessed from how well the map
+  matches the nametables. The pause menu, the weapon get and the stage select are a centered native picture;
+  water frames that skip `_sprites` stay wide.
+* **Simulation width.** Spawning, culling and the object frames use the widest window seen since the stage start or
+  respawn and never shrink inside a room, so resizing a Fit window cannot despawn what a wider view created or
+  consume entries that then never respawn; widening again creates the newly reachable entries. (Because the
+  simulation depends on the window the mod is local play only; saves record the width.)
+* **Save states** record the mod's frame latch, the preview state of every slot, the object frame in flight and the
+  simulation width (`mm2.widescreen.frame`, `mm2.widescreen.game`), so a loaded state continues exactly as the
+  uninterrupted run (tools/ws_state_test.py). States from earlier builds load with that state re-derived.
+* **Item-1/2/3 platforms** (weapon slots 2-4, the loop at $8D86) use the same standing fix as enemy platforms. A
+  platform whose centre is beyond the picture can only be stood on within its stand width of Mega Man, which needs
+  him at the screen edge, where the door/limit check (`CPY #$EC`) fires first, so this is not reachable in play; the
+  hook is there so the case is never wrong.
 * **Screens that stay native.** Anything that is not a stage's map
   (title, stage select, menus, password, get-weapon, cutscenes, the Wily castle
   map, ending), vertical screen transitions, and boss arenas the game draws
@@ -113,5 +143,21 @@ or bank `$0E`.
 `tools/ws_route.py` runs the QA routes (`tests/routes`, plus the long
 `ws_walk_*.route` set) with a mode, writes hashes, a per-frame JSON log and
 presented pictures; `tools/ws_sheet.py` makes contact sheets.
+
+Regression checks (all headless):
+
+```
+python tools/ws_route.py OUT off      ROUTES... --census --frames N   # stock census (works with the mod off)
+python tools/ws_route.py OUT 32:9     ROUTES... --census --frames N   # widened spawns
+python tools/ws_route.py OUT 32:9,classic ROUTES... --census --frames N   # 4:3 spawns
+python tools/ws_census_check.py OUT/off OUT/32-9 [--min-stock 40]         # per-type alive frames, stock vs mod
+python tools/hook_sites.py --check                                         # game.toml sites vs the ROM
+python tools/ws_state_test.py ROUTE FRAME TOTAL DIR --widescreen 32:9      # save-state continuation
+```
+
+The census check catches a hook that culls or never creates a type (a type alive for N frames in the stock run must
+be alive for at least 0.4 N with the mod on). Routes that poke a respawn at a fixed frame (`stage_bubble`) can
+diverge under 4:3 spawns because the player's death lands a few frames later and the poke then hits the death
+sequence; the `ws_fly_*` routes wait on the game's own state and are the reliable set for that mode.
 
 See the bead beads-2dw.30.2 and the commit messages for the measured results.

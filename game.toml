@@ -111,6 +111,18 @@ length = 8
 crc32 = 0x0AA10079
 
 [[mod_function_hook]]
+id = "mm2.widescreen.zone-remove"   # zone marker: "remove every object of type $00" (protect objects the original window creates later)
+addr = 0x9652
+length = 8
+crc32 = 0xF277F1CE
+
+[[mod_function_hook]]
+id = "mm2.widescreen.zone-remove-end"   # zone marker: the removal loop is done (restore the protected types)
+addr = 0x9666
+length = 8
+crc32 = 0xF448EA64
+
+[[mod_function_hook]]
 id = "mm2.widescreen.stand-a"   # _check_stand_object: a platform (slot $10+X) is about to be compared with Mega Man
 addr = 0x8D23
 length = 8
@@ -199,6 +211,30 @@ id = "mm2.widescreen.scene-credit"   # bank $09 jump table: credits
 addr = 0x8609
 length = 8
 crc32 = 0x79D09367
+
+[[mod_function_hook]]
+id = "mm2.widescreen.mover-l"   # _run_check_object_vertical_bool_oob_move: the moving-left on-screen test begins (SEC, LDA x,X, SBC $1F)
+addr = 0xEF43
+length = 8
+crc32 = 0x3128A120
+
+[[mod_function_hook]]
+id = "mm2.widescreen.mover-l-end"   # _run_check_object_vertical_bool_oob_move: past the left test BNE (restore the camera)
+addr = 0xEF52
+length = 8
+crc32 = 0xEEC94EA7
+
+[[mod_function_hook]]
+id = "mm2.widescreen.mover-r"   # _run_check_object_vertical_bool_oob_move: the moving-right on-screen test begins
+addr = 0xEF75
+length = 8
+crc32 = 0x3128A120
+
+[[mod_function_hook]]
+id = "mm2.widescreen.mover-r-end"   # _run_check_object_vertical_bool_oob_move: past the right test BNE (restore the camera)
+addr = 0xEF84
+length = 8
+crc32 = 0x2B9C4FF3
 
 [[mod_function_hook]]
 id = "mm2.widescreen.slot-full"   # _check_object: no free enemy slot (an entry is lost)

@@ -267,6 +267,7 @@ static FILE *s_census;
 static char s_census_path[512];
 static uint64_t s_census_frames, s_census_alive[256], s_census_spawned[256];
 static uint8_t s_census_prev[32];
+static int s_census_ev[400][3], s_census_ev_n;
 
 static void census_write(void) {
     if (!s_census_path[0]) return;
@@ -280,7 +281,10 @@ static void census_write(void) {
                 (unsigned long long)s_census_spawned[t]);
         first = 0;
     }
-    fputs("}}\n", f);
+    fputs("},\"spawns\":[", f);
+    for (int i = 0; i < s_census_ev_n; i++)
+        fprintf(f, "%s[%d,%d,%d]", i ? "," : "", s_census_ev[i][0], s_census_ev[i][1], s_census_ev[i][2]);
+    fputs("]}\n", f);
     fclose(f);
 }
 
@@ -291,7 +295,10 @@ static void census_frame(void) {
         int alive = (RAM(RAM_aobject_flag + k) & 0x80) != 0, t = RAM(RAM_aobject_pointer + k) & 0xFF;
         if (!alive) { s_census_prev[k] = 0; continue; }
         s_census_alive[t]++;
-        if (!s_census_prev[k]) s_census_spawned[t]++;
+        if (!s_census_prev[k]) {
+            s_census_spawned[t]++;
+            if (s_census_ev_n < 400) { s_census_ev[s_census_ev_n][0] = (int)s_census_frames; s_census_ev[s_census_ev_n][1] = t; s_census_ev[s_census_ev_n][2] = (RAM(RAM_aobject_screen + k) << 8 | RAM(RAM_aobject_xcoord + k)) - camera16(); s_census_ev_n++; }
+        }
         s_census_prev[k] = 1;
     }
 }

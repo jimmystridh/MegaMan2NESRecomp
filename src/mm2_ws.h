@@ -81,6 +81,8 @@ bool mm2_world_tile_screen(int stage, int screen, int x, int wy, uint8_t *tile, 
 void mm2_world_component(int stage, int scroll_index, int cur_start, int cur_end, int *left, int *right);
 /* A byte of the stage's bank at the CPU address it has when switched in ($8000-$BFFF). */
 uint8_t mm2_world_bank_byte(int stage, uint16_t addr);
+/* A byte of any PRG bank (0-15) at its switched-in address. */
+uint8_t mm2_world_prg_byte(int bank, uint16_t addr);
 bool mm2_world_vertical_target(int stage, int scroll_index, int dir, int cam_screen, int cur_start, int cur_end,
                                int *start, int *end, int *screen);
 /* The map's extent for the horizontal run [start, end] (screens): world X

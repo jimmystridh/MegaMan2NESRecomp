@@ -121,6 +121,13 @@ uint8_t mm2_world_bank_byte(int stage, uint16_t addr) {
     return s_prg[(size_t)(stage & 7) * BANK_SIZE + (addr - 0x8000)];
 }
 
+/* A byte of PRG bank `bank` (0-15) at its switched-in CPU address ($8000-$BFFF). */
+uint8_t mm2_world_prg_byte(int bank, uint16_t addr) {
+    if (!s_prg || bank < 0 || bank > 15 || addr < 0x8000 || addr >= 0xC000) return 0xFF;
+    size_t o = (size_t)bank * BANK_SIZE + (addr - 0x8000);
+    return o < s_prg_size ? s_prg[o] : 0xFF;
+}
+
 bool mm2_world_vertical_target(int stage, int scroll_index, int dir, int cam_screen, int cur_start, int cur_end,
                                int *start, int *end, int *screen) {
     if (!s_prg || scroll_index < 0 || scroll_index > 0x3FE) return false;

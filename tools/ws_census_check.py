@@ -10,9 +10,9 @@ Exit status 1 on any violation.
 import argparse, json, sys
 from pathlib import Path
 
-# Types a run's own outcomes create (explosions $06, the drops $76-$7F: capsules, E-tank, 1UP) are not spawn-table
+# Types a run's own outcomes create (explosions $06, boss objects $56-$75, the drops $76-$7F: capsules, E-tank, 1UP) are not spawn-table
 # entries and follow the kills, which differ between runs; they are not compared.
-OUTCOME = {0x06} | set(range(0x76, 0x80))
+OUTCOME = {0x06} | set(range(0x56, 0x80))      # $56-$75: boss attacks and effects follow the fight's RNG and timing
 
 
 def main():
