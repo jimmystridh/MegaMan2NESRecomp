@@ -270,8 +270,7 @@ static void toggles_apply(void) {
             mm2_ws_set_mod_enabled(s_toggle[i].on);
 #endif
         } else if (!s_toggle[i].on || g_mm4.prg) mm2_bp_set_feature(s_toggle[i].what, s_toggle[i].on);
-        fprintf(stderr, "[Mods] frame %ld: %s %s
-", (long)s_frame, s_toggle[i].what == 0 ? "slide" : s_toggle[i].what == 1 ? "charge" : "widescreen", s_toggle[i].on ? "on" : "off");
+        fprintf(stderr, "[Mods] frame %ld: %s %s\n", (long)s_frame, s_toggle[i].what == 0 ? "slide" : s_toggle[i].what == 1 ? "charge" : "widescreen", s_toggle[i].on ? "on" : "off");
     }
 }
 

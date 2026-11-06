@@ -39,6 +39,7 @@ set(MM2_HOST_EXTRAS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_world.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_sprites.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_game.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_preview.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/widescreen_plugin.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_core.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_donor.c"

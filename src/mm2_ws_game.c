@@ -276,7 +276,7 @@ static int enemy_begin_hook(uint16_t addr) {
         /* first sight of this object: with the original spawn timing it waits,
          * drawn and frozen, until the original window would have created it */
         s_dtag[slot] = (uint16_t)tag;
-        s_dstate[slot] = (g_mm2_spawns == MM2_SPAWN_CLASSIC || is_zone_marker(RAM(RAM_aobject_pointer + slot))) && !native ? D_DORMANT : D_ACTIVE;
+        s_dstate[slot] = (is_zone_marker(RAM(RAM_aobject_pointer + slot))) && !native ? D_DORMANT : D_ACTIVE;
         if (s_dstate[slot] == D_DORMANT) s_stat[ST_DORMANT]++;
     }
     if (s_dstate[slot] == D_DORMANT) {
@@ -499,16 +499,34 @@ static const char *SITES[] = {
     "mm2.widescreen.enemy-dispatch-a", "mm2.widescreen.enemy-dispatch-b", "mm2.widescreen.enemy-dispatch-c",
     "mm2.widescreen.stand-a", "mm2.widescreen.stand-b", "mm2.widescreen.stand-c", "mm2.widescreen.stand-d",
     "mm2.widescreen.slot-full", "mm2.widescreen.mover-l", "mm2.widescreen.mover-l-end", "mm2.widescreen.mover-r", "mm2.widescreen.mover-r-end",
-    "mm2.widescreen.init-checkpoint", "mm2.widescreen.zone-remove", "mm2.widescreen.zone-remove-end",
+    "mm2.widescreen.zone-remove", "mm2.widescreen.zone-remove-end",
     "mm2.widescreen.find-objects", "mm2.widescreen.enemy-a",  "mm2.widescreen.enemy-b",  "mm2.widescreen.enemy-next-a",
     "mm2.widescreen.enemy-next-b", "mm2.widescreen.weapon-a", "mm2.widescreen.weapon-b", "mm2.widescreen.weapon-next",
 };
 
-/* The simulation width: the widest window since the stage start or respawn (see mm2_ws.h). */
+/* Which game-logic hook sites are on.  Widened spawns change the game's logic through them.  "4:3 spawns" runs the
+ * stock simulation: none of them, so the guest's RAM, CPU and hardware state are the stock game's (the objects
+ * beyond the original window are drawn host side, mm2_ws_preview.c).  The scene and sprite observers are on in both. */
+static int s_sites_on = -1;
+static void sync_sites(void) {
+    int on = s_enabled && g_mm2_spawns == MM2_SPAWN_WIDENED;
+    if (on == s_sites_on) return;
+    s_sites_on = on;
+    s_e.active = s_w.active = s_s.active = 0;
+    s_zr_n = 0;
+    memset(s_dstate, 0, sizeof s_dstate);
+    for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++) nes_mod_set_function_hook_enabled(SITES[i], on);
+}
+
+/* The simulation width: the widest window since the stage start or respawn (see mm2_ws.h).  With 4:3 spawns the
+ * simulation does not depend on it; it is only the window the previews and the view are drawn for. */
 void mm2_game_frame_begin(int window_width) {
-    if (!s_enabled) { g_mm2_view_width = 256; s_sim_reset = 0; return; }
-    if (s_sim_reset || window_width > g_mm2_view_width) g_mm2_view_width = window_width;
+    if (!s_enabled) { g_mm2_view_width = 256; s_sim_reset = 0; mm2_preview_clear(); return; }
+    sync_sites();
+    if (g_mm2_spawns == MM2_SPAWN_CLASSIC) g_mm2_view_width = window_width;
+    else if (s_sim_reset || window_width > g_mm2_view_width) g_mm2_view_width = window_width;
     s_sim_reset = 0;
+    mm2_preview_update();
 }
 
 /* ---- save record: what the hooks keep between frames, so a loaded state continues exactly ---- */
@@ -523,8 +541,9 @@ typedef struct {
     int32_t  e_vcam;
     uint8_t  e_cx[16];
     uint8_t  w_cam_lo, w_cam_hi, s_cam_lo, s_cam_hi;
+    uint8_t  zr_type[32], zr_n, pad3[3];
 } GameRecord;
-enum { GAME_RECORD_VERSION = 2 };
+enum { GAME_RECORD_VERSION = 3 };
 
 static int game_save(uint8_t *data, int cap) {
     if (cap < (int)sizeof(GameRecord)) return -1;
@@ -540,16 +559,17 @@ static int game_save(uint8_t *data, int cap) {
     memcpy(g.e_cx, s_e.cx, sizeof g.e_cx);
     g.w_active = (uint8_t)s_w.active; g.w_cam_lo = s_w.cam_lo; g.w_cam_hi = s_w.cam_hi;
     g.s_active = (uint8_t)s_s.active; g.s_cam_lo = s_s.cam_lo; g.s_cam_hi = s_s.cam_hi;
+    memcpy(g.zr_type, s_zr_type, sizeof g.zr_type); g.zr_n = s_zr_n;
     memcpy(data, &g, sizeof g);
     return (int)sizeof g;
 }
 static int game_validate(const uint8_t *data, int len) {
     uint32_t version;
-    if (!len) return 1;                      /* a state from before this record: re-derive */
-    if (len != (int)sizeof(GameRecord)) return 0;
+    if (len != (int)sizeof(GameRecord)) return 0;      /* a state from an earlier layout: re-derive */
     memcpy(&version, data, sizeof version);
     return version == GAME_RECORD_VERSION;
 }
+static int game_accept(const uint8_t *data, int len) { (void)data; (void)len; return 1; }
 static int game_load(const uint8_t *data, int len) {
     memset(s_dstate, 0, sizeof s_dstate);
     memset(s_dtag, 0, sizeof s_dtag);
@@ -558,8 +578,9 @@ static int game_load(const uint8_t *data, int len) {
     memset(&s_s, 0, sizeof s_s);
     s_sim_reset = 1;
     mm2_scene_set(0);
-    if (!len) return 1;
-    if (!game_validate(data, len)) return 0;
+    memset(s_zr_type, 0, sizeof s_zr_type);
+    s_zr_n = 0;
+    if (!len || !game_validate(data, len)) return 1;
     GameRecord g;
     memcpy(&g, data, sizeof g);
     g_mm2_view_width = g.sim_width < 256 ? 256 : g.sim_width;
@@ -571,6 +592,7 @@ static int game_load(const uint8_t *data, int len) {
     memcpy(s_e.cx, g.e_cx, sizeof s_e.cx);
     s_w.active = g.w_active; s_w.cam_lo = g.w_cam_lo; s_w.cam_hi = g.w_cam_hi;
     s_s.active = g.s_active; s_s.cam_lo = g.s_cam_lo; s_s.cam_hi = g.s_cam_hi;
+    memcpy(s_zr_type, g.zr_type, sizeof s_zr_type); s_zr_n = g.zr_n;
     return 1;
 }
 
@@ -578,7 +600,12 @@ void mm2_game_configure(int enabled) {
     s_enabled = enabled;
     s_e.active = s_w.active = s_s.active = 0;
     memset(s_dstate, 0, sizeof s_dstate);
-    for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++) nes_mod_set_function_hook_enabled(SITES[i], enabled);
+    s_sites_on = -2;                          /* force the next sync to set every site */
+    for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++) nes_mod_set_function_hook_enabled(SITES[i], 0);
+    s_sites_on = -1;
+    sync_sites();
+    nes_mod_set_function_hook_enabled("mm2.widescreen.init-checkpoint", enabled);
+    if (!enabled) mm2_preview_clear();
 }
 
 int mm2_game_json(char *buf, int cap) {
@@ -602,9 +629,9 @@ int mm2_game_json(char *buf, int cap) {
                      (unsigned long long)s_stat[ST_STAND_FRAMES], (unsigned long long)s_stat[ST_DAMAGE_NEAR],
                      (unsigned long long)s_stat[ST_DAMAGE_FAR]);
     n += snprintf(buf + n, (size_t)(cap - n), "\"fo\":[%d,%d,%d,%d,%d,%d,%d],", s_dbg[0], s_dbg[1], s_dbg[2], s_dbg[3], s_dbg[4], s_dbg[5], s_dbg[6]);
-    return n + snprintf(buf + n, (size_t)(cap - n), "\"hits_native\":%llu,\"hits_margin\":%llu,\"weapon_margin_frames\":%llu,\"kills_native\":%llu,\"kills_margin\":%llu,\"spawn_wide\":%llu,\"spawn_classic\":%llu,\"enemy_frames\":%llu,\"weapon_frames\":%llu,\"zone_protect\":%llu",
+    return n + snprintf(buf + n, (size_t)(cap - n), "\"hits_native\":%llu,\"hits_margin\":%llu,\"weapon_margin_frames\":%llu,\"kills_native\":%llu,\"kills_margin\":%llu,\"spawn_wide\":%llu,\"spawn_classic\":%llu,\"enemy_frames\":%llu,\"weapon_frames\":%llu,\"zone_protect\":%llu,\"pv_scopes\":%llu,\"pv_entries\":%llu,\"pv_failures\":%llu,\"pv_parts\":%d",
                     (unsigned long long)s_stat[ST_HIT_NATIVE], (unsigned long long)s_stat[ST_HIT_MARGIN], (unsigned long long)s_stat[ST_WEAPON_MARGIN], (unsigned long long)s_stat[ST_KILL_NATIVE], (unsigned long long)s_stat[ST_KILL_MARGIN], (unsigned long long)s_stat[ST_SPAWN_WIDE], (unsigned long long)s_stat[ST_SPAWN_CLASSIC],
-                    (unsigned long long)s_stat[ST_FRAMES_ENEMY], (unsigned long long)s_stat[ST_FRAMES_WEAPON], (unsigned long long)s_stat[ST_ZONE_PROTECT]);
+                    (unsigned long long)s_stat[ST_FRAMES_ENEMY], (unsigned long long)s_stat[ST_FRAMES_WEAPON], (unsigned long long)s_stat[ST_ZONE_PROTECT], (unsigned long long)mm2_preview_stat(0), (unsigned long long)mm2_preview_stat(1), (unsigned long long)mm2_preview_stat(2), g_mm2_previews.count);
 }
 
 void mm2_game_register(void) {
@@ -632,6 +659,6 @@ void mm2_game_register(void) {
         !nes_mod_register_function_entry_plugin("mm2.widescreen.weapon-b", 0xDCF7, weapon_begin_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.weapon-next", 0xDCE9, weapon_next_hook) ||
         !nes_mod_register_savestate_hook("mm2.widescreen.game", game_save, game_load) ||
-        !nes_mod_register_savestate_validator("mm2.widescreen.game", game_validate))
+        !nes_mod_register_savestate_validator("mm2.widescreen.game", game_accept))
         fprintf(stderr, "[Widescreen] Failed to register the game hooks\n");
 }

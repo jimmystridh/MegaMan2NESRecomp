@@ -139,6 +139,23 @@ void mm2_sprites_reset(void);
 uint64_t mm2_sprites_stat(int which);
 void mm2_sprites_pose(int *emit, int *total, int *mism);   /* Mega Man parts written / listed, OAM slots differing from their part */
 
+/* ---- 4:3-spawns previews (mm2_ws_preview.c) ----
+ * With "4:3 spawns" the game's simulation is untouched (the hooks that change it are off).  The objects the
+ * original window has not created yet are drawn from the stage's spawn tables, host side: the game's own
+ * `_generate_*` and `_draw_enemies_with_animation` run in an isolated call (cyc_mod_isolate_begin: a machine
+ * whose cycles clock nothing, restored afterwards), so a preview costs the guest nothing and is the game's own
+ * first frame of that object.  It disappears in the frame the real object is created. */
+enum { MM2_MAX_PREVIEW_PARTS = 192 };
+typedef struct {
+    int      cam;                       /* camera world X the parts' `rel` is relative to */
+    int      count;
+    Mm2Part  parts[MM2_MAX_PREVIEW_PARTS];
+} Mm2Previews;
+extern Mm2Previews g_mm2_previews;
+void mm2_preview_update(void);           /* frame begin: rebuild the list (empty unless classic spawns in a stage) */
+void mm2_preview_clear(void);
+uint64_t mm2_preview_stat(int which);    /* 0 isolated scopes, 1 entries drawn, 2 failures */
+
 /* ---- the game's logic under the mod (mm2_ws_game.c) ---- */
 void mm2_game_configure(int enabled);
 void mm2_game_reset(void);
