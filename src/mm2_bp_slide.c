@@ -483,6 +483,12 @@ int mm2_slide_contact(void) {
 
 int mm2_slide_active(void) { return S.active; }
 
+int mm2_slide_cancel_for_switch(void) {
+    if (S.active && !stand_free()) return 0;
+    if (S.active) end_slide(ST_END_OTHER, 1);
+    return 1;
+}
+
 /* ---- host glue ---- */
 
 void mm2_slide_configure(int enabled) {

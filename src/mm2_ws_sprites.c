@@ -170,7 +170,7 @@ static int part_hook(uint16_t addr) {
     p->y = RAM(RAM_OAM + slot_off);
     p->attr = RAM(RAM_OAM + 2 + slot_off);
     p->key = (uint8_t)(slot_off >> 2);
-    p->flags = 0;
+    p->flags = mm2_proto_death_particle(RAM(RAM_zsprites_pointer) & 0x1F) ? MM2_PART_CHARACTER_DEATH : 0;
     p->slot = 0xFF;
     s_b.objslot[s_b.count] = RAM(RAM_zsprites_pointer) & 0x1F;
     s_b.cur = s_b.count++;
@@ -312,7 +312,7 @@ static void add_extra_part(int rel, int y, int tile, int attr, int slot, int fla
     p->tile = (uint8_t)tile;
     p->attr = (uint8_t)attr;
     p->key = 0;
-    p->flags = (uint8_t)flags;
+    p->flags = (uint8_t)(flags | (mm2_proto_death_particle(slot) ? MM2_PART_CHARACTER_DEATH : 0));
     p->slot = 0xFF;
     s_b.objslot[s_b.count] = (uint8_t)slot;
     s_b.count++;

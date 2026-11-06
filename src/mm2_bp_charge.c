@@ -396,6 +396,15 @@ void mm2_charge_reset(void) {
     s_last_counter = 0;
 }
 
+void mm2_charge_cancel(void) {
+    for (int i = 2; i <= 4; i++) if (C.shot[i].kind)
+        POKE((uint16_t)(A_obj_flag + i), 0);
+    palette_normal();
+    memset(&C, 0, sizeof C);
+    s_last_counter = 0;
+    mm2_audio_reset();
+}
+
 void mm2_charge_frame_end(void) {}     /* the tiles are the allocator's (mm2_tp_frame_end) */
 
 int mm2_charge_state_get(uint8_t *buf, int cap) {

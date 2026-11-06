@@ -38,13 +38,16 @@ static int s_ncolors, s_ntiles, s_loaded, s_on;
 static struct { uint8_t shield, slide, charge, damage, recoil, shots; } s_config = {1,1,1,2,2,2};
 typedef struct {
     uint8_t magic[4], enabled, shield, slide, charge, damage, recoil, shots, pad;
+    uint8_t selected, teleport, invincible, reserved;
     uint64_t blocked, damage_hits, shot_limit;
 } ProtoState;
 static ProtoState S;
 static unsigned s_last_hit[6], s_last_recoil[2]; /* diagnostics, never simulation input */
 int mm2_scene_get(void);
 
-int mm2_proto_enabled(void) { return s_on; }
+int mm2_proto_available(void) { return s_on; }
+int mm2_proto_enabled(void) { return s_on && S.selected; }
+int mm2_proto_composing(void) { return s_on && (S.selected || S.teleport); }
 
 static uint32_t pixel(const unsigned char *rgba, int x, int y) {
     const unsigned char *p = rgba + (y * 466 + x) * 4;
@@ -95,7 +98,10 @@ int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap) 
                     int any = 0;
                     for (int y = 0; y < 8 && y + ty < r->h; y++)
                         for (int x = 0; x < 8 && x + tx < r->w; x++) {
-                            uint32_t c = pixel(rgba, r->x + tx + x, r->y + ty + y);
+                            /* Keep the standing legs planted; the supplied idle
+                             * frames still animate the head, arms and scarf. */
+                            const Rect *sample = p <= IDLE3 && ty + y >= 20 ? &RECTS[IDLE0] : r;
+                            uint32_t c = pixel(rgba, sample->x + tx + x, sample->y + ty + y);
                             if (c == bg0 || c == bg1) continue;
                             int ci = colour_index(c);
                             if (ci < 0) { ok = 0; continue; }
@@ -128,7 +134,7 @@ int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap) 
 uint32_t mm2_proto_color(int palette, int index) {
     if (palette > 1 || index < 1 || index > 3) return 0;
     uint32_t c = s_colors[palette * 3 + index - 1];
-    if (RAM(Z_weapon) != 0) {
+    if (RAM(Z_weapon) != 0 || (S.teleport && !S.selected)) {
         unsigned r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
         if (r == g && g == b && r > 32 && r < 240) return cyc_render_color(18);
         if (r > 64 && r > g + b) return cyc_render_color(19);
@@ -138,13 +144,71 @@ uint32_t mm2_proto_color(int palette, int index) {
     return c;
 }
 
+int mm2_proto_death_particle(int slot) {
+    return mm2_proto_enabled() && RAM(Z_status) == 0 && slot >= 2 && slot <= 15 &&
+        RAM((uint16_t)(A_obj_ptr + slot)) == 0x25;
+}
+uint32_t mm2_proto_death_color(int palette, int index) {
+    uint32_t native = cyc_render_color(16 + palette * 4 + index);
+    if (index < 2) return native;
+    for (int i = 0; i < s_ncolors; i++) {
+        uint32_t c = s_colors[i];
+        unsigned cr = (c >> 16) & 255, cg = (c >> 8) & 255, cb = c & 255;
+        if (cr > 64 && cr > cg + cb)
+            return index == 2 ? 0xFF000000u | (((c & 0xFEFEFEu) >> 1) + 0x7F7F7Fu) : c;
+    }
+    return native;
+}
+
+static void teleport_sound(uint8_t track) {
+    /* The game's normal sound queue; samples/scripts remain in the local ROM. */
+    int n = RAM(0x66);
+    if (n < 16) { POKE((uint16_t)(0x580 + n), track); POKE(0x66, (uint8_t)(n + 1)); }
+}
+
+int mm2_proto_dispatch(void) {
+    if (!s_on) return 0;
+    if (!S.teleport && (RAM(Z_joy_new) & BTN_SELECT) && mm2_scene_get() == 1 &&
+        RAM(Z_status) >= 3 && RAM(Z_status) <= 10 && !RAM(Z_scroll_dir) &&
+        !RAM(Z_time_stopper) && !RAM(Z_out_of_screen) && RAM(A_obj_hp) &&
+        mm2_slide_cancel_for_switch()) {
+        mm2_charge_cancel();
+        S.teleport = 1;
+        S.invincible = RAM(Z_invincible);
+        POKE(Z_hit_type, 0); POKE(Z_timer, 0);
+        teleport_sound(0x3A);
+        mm2_ws_refresh();
+    }
+    if (!S.teleport) return 0;
+    POKE(Z_invincible, 2);
+    return 1; /* a brief native-player pause while the beam travels */
+}
+
+static void frame_end(void *ctx) {
+    (void)ctx;
+    if (!s_on || !S.teleport) return;
+    if (S.teleport == 16) { S.selected ^= 1; teleport_sound(0x30); }
+    if (++S.teleport > 32) {
+        S.teleport = 0;
+        POKE(Z_invincible, S.invincible);
+        if (!S.selected) mm2_tp_release_range(MM2_TK_CHARACTER, MM2_TP_KEYS - MM2_TK_CHARACTER);
+        mm2_ws_refresh();
+    }
+}
+
+static int beam_offset(void) {
+    if (!S.teleport) return 0;
+    return -(S.teleport <= 16 ? S.teleport - 1 : 32 - S.teleport) * 16;
+}
+
 static int shield_up(void) {
-    return s_on && s_config.shield && RAM(Z_status) == 6 && !RAM(Z_hit_type) && !RAM(Z_timer) &&
+    return mm2_proto_enabled() && !S.teleport && s_config.shield && RAM(Z_status) == 6 && !RAM(Z_hit_type) && !RAM(Z_timer) &&
         !mm2_slide_active() && !RAM(Z_out_of_screen);
 }
 
 static int body_pose(void) {
     int st = RAM(Z_status), firing = RAM(Z_hit_type) != 0;
+    if (S.teleport) return TELEPORT;
     if (st == 0 || st == 1) return TELEPORT;
     if (st == 2) return HURT;
     if (g_bp.slide && mm2_slide_active()) return SLIDE;
@@ -159,14 +223,14 @@ static int body_pose(void) {
 }
 
 int mm2_proto_draw(void) {
-    if (!s_on || !s_loaded || mm2_scene_get() != 1) return 0;
+    if (!mm2_proto_composing() || !s_loaded || mm2_scene_get() != 1) return 0;
     int obj = RAM(Z_sprite_slot), pose_id, shot = mm2_charge_kind(obj);
     if (obj == 0) pose_id = body_pose();
     else if (shot) pose_id = shot == 2 ? FULL_SHOT : HALF_SHOT;
     else return 0;
     const Pose *pose = &s_poses[pose_id];
     int x = bp_rel_x((int)RAM((uint16_t)(A_obj_screen + obj)) << 8 | RAM((uint16_t)(A_obj_x + obj)));
-    int y = RAM((uint16_t)(A_obj_y + obj));
+    int y = RAM((uint16_t)(A_obj_y + obj)) + (obj == 0 ? beam_offset() : 0);
     int right = (RAM((uint16_t)(A_obj_flag + obj)) & OBJ_FACING_RIGHT) != 0;
     int next = RAM(0x06), priority = next >> 2;
     CycModRegs regs;
@@ -202,9 +266,9 @@ int mm2_proto_draw(void) {
 }
 
 int mm2_proto_extra(int obj, int rel) {
-    if (!s_on || (obj != 0 && !mm2_charge_kind(obj))) return 0;
+    if (!mm2_proto_composing() || (obj != 0 && !mm2_charge_kind(obj))) return 0;
     const Pose *pose = &s_poses[obj == 0 ? body_pose() : mm2_charge_kind(obj) == 2 ? FULL_SHOT : HALF_SHOT];
-    int y = RAM((uint16_t)(A_obj_y + obj));
+    int y = RAM((uint16_t)(A_obj_y + obj)) + (obj == 0 ? beam_offset() : 0);
     int right = (RAM((uint16_t)(A_obj_flag + obj)) & OBJ_FACING_RIGHT) != 0;
     for (int i = 0; i < pose->n; i++) {
         const Piece *p = &pose->pieces[i];
@@ -218,6 +282,7 @@ int mm2_proto_extra(int obj, int rel) {
 }
 
 static int damage_hook(uint16_t addr) {
+    if (!mm2_proto_enabled()) return 0;
     (void)addr;
     CycModRegs r;
     cyc_mod_regs(&r);
@@ -237,6 +302,7 @@ static int damage_hook(uint16_t addr) {
 }
 
 static int recoil_hook(uint16_t addr) {
+    if (!mm2_proto_enabled()) return 0;
     (void)addr;
     int speed = (RAM(A_xspd) * 256 + RAM(A_xspd_frac)) * s_config.recoil;
     s_last_recoil[0] = RAM(A_xspd) * 256 + RAM(A_xspd_frac); s_last_recoil[1] = speed;
@@ -245,7 +311,7 @@ static int recoil_hook(uint16_t addr) {
 }
 
 int mm2_proto_shot_available(void) {
-    if (!s_on) return 1;
+    if (!mm2_proto_enabled()) return 1;
     int live = 0;
     for (int s = 2; s <= 4; s++) live += (RAM((uint16_t)(A_obj_flag + s)) & OBJ_EXISTS) != 0;
     return live < s_config.shots;
@@ -261,13 +327,14 @@ static int shot_hook(uint16_t addr) {
 static int muzzle_hook(uint16_t addr) {
     (void)addr;
     CycModRegs r; cyc_mod_regs(&r);
-    if (RAM(Z_weapon) == 0 && r.x >= 2 && r.x <= 4)
+    if (mm2_proto_enabled() && RAM(Z_weapon) == 0 && r.x >= 2 && r.x <= 4)
         POKE((uint16_t)(A_obj_y + r.x), (uint8_t)(RAM((uint16_t)(A_obj_y + r.x)) + 3));
     return 0;
 }
 
 static int shield_hook(uint16_t addr) {
     (void)addr;
+    if (s_on && S.teleport) { POKE(0x01, 0); return 1; }
     if (!shield_up()) return 0;
     CycModRegs r; cyc_mod_regs(&r);
     int slot = r.x;
@@ -302,6 +369,8 @@ static const Site SITES[] = {
 };
 
 void mm2_proto_set(int enabled, int shield, int slide, int charge, int damage, int recoil, int shots) {
+    if (enabled && !s_on) S.selected = 1;
+    if (!enabled && s_on && S.teleport) { S.teleport = 0; POKE(Z_invincible, S.invincible); }
     if (!enabled && s_on) mm2_tp_release_range(MM2_TK_CHARACTER, MM2_TP_KEYS - MM2_TK_CHARACTER);
     s_on = enabled && s_loaded;
     nes_mod_set_local_only("Proto Man", s_on);
@@ -317,14 +386,16 @@ void mm2_proto_set(int enabled, int shield, int slide, int charge, int damage, i
 
 static int record_get(uint8_t *buf, int cap) {
     if (cap < (int)sizeof S) return -1;
-    memcpy(S.magic, "PM03", 4); S.enabled = (uint8_t)s_on;
+    memcpy(S.magic, "PM04", 4); S.enabled = (uint8_t)s_on;
     memcpy(&S.shield, &s_config, sizeof s_config);
     memcpy(buf, &S, sizeof S); return (int)sizeof S;
 }
 static int record_valid(const uint8_t *buf, int len) {
     if (!buf || len == 0) return !s_on;
-    if (len != sizeof S || memcmp(buf, "PM03", 4)) return 0;
-    return buf[4] == s_on && !memcmp(buf + 5, &s_config, sizeof s_config);
+    if (len != sizeof S || memcmp(buf, "PM04", 4)) return 0;
+    ProtoState next; memcpy(&next, buf, sizeof next);
+    return buf[4] == s_on && !memcmp(buf + 5, &s_config, sizeof s_config) &&
+        next.selected <= 1 && next.teleport <= 32;
 }
 static int record_set(const uint8_t *buf, int len) {
     if (!record_valid(buf, len)) return 0;
@@ -333,15 +404,17 @@ static int record_set(const uint8_t *buf, int len) {
 }
 static void power_on(void *ctx) {
     (void)ctx; memset(&S, 0, sizeof S);
+    S.selected = s_on != 0;
     memset(s_last_hit, 0, sizeof s_last_hit); memset(s_last_recoil, 0, sizeof s_last_recoil);
 }
+static void state_loaded(void *ctx) { (void)ctx; mm2_ws_refresh(); }
 int mm2_proto_json(char *out, int cap) {
-    return snprintf(out, (size_t)cap, "\"proto\":{\"on\":%d,\"pose\":%d,\"shield\":%d,\"blocks\":%llu,\"hits\":%llu,\"shot_limit\":%llu,\"last_hit\":[%u,%u,%u,%u,%u,%u],\"recoil\":[%u,%u],\"weapon\":%u,\"energy\":%u,\"lives\":%u,\"etanks\":%u}",
+    return snprintf(out, (size_t)cap, "\"proto\":{\"on\":%d,\"pose\":%d,\"shield\":%d,\"blocks\":%llu,\"hits\":%llu,\"shot_limit\":%llu,\"last_hit\":[%u,%u,%u,%u,%u,%u],\"recoil\":[%u,%u],\"weapon\":%u,\"energy\":%u,\"lives\":%u,\"etanks\":%u,\"selected\":%u,\"teleport\":%u}",
         s_on, s_on ? body_pose() : -1, shield_up(), (unsigned long long)S.blocked,
         (unsigned long long)S.damage_hits, (unsigned long long)S.shot_limit,
         s_last_hit[0], s_last_hit[1], s_last_hit[2], s_last_hit[3], s_last_hit[4], s_last_hit[5],
         s_last_recoil[0], s_last_recoil[1], RAM(Z_weapon), RAM(Z_weapon) ? RAM((uint16_t)(0x9B + RAM(Z_weapon))) : 0,
-        RAM(0xA8), RAM(0xA7));
+        RAM(0xA8), RAM(0xA7), S.selected, S.teleport);
 }
 static const char *s_sheet;
 static bool option(void *ctx, const char *name, const char *value) {
@@ -362,7 +435,7 @@ static const CycHostOption OPTIONS[] = {
     {"--protoman", true, "on|off: MM9-style Proto Man (set --mm4-rom and --proto-sheet first)"},
 };
 const CycHostExtras *mm2_proto_extras(void) {
-    static const CycHostExtras extras = { .power_on = power_on, .option = option,
+    static const CycHostExtras extras = { .power_on = power_on, .frame_end = frame_end, .state_loaded = state_loaded, .option = option,
         .options = OPTIONS, .option_count = sizeof OPTIONS / sizeof OPTIONS[0] };
     return &extras;
 }

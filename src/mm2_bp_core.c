@@ -210,7 +210,7 @@ static void mm_close(void) {
 }
 
 int mm2_bp_tiles_pending(void) {
-    return (g_bp.slide || g_bp.charge || mm2_proto_enabled()) && mm2_tp_pending();
+    return (g_bp.slide || g_bp.charge || mm2_proto_composing()) && mm2_tp_pending();
 }
 
 static void toggles_apply(void);
@@ -224,7 +224,7 @@ static void x_frame_end(void *ctx) {
     toggles_apply();
     if (g_bp.slide) mm2_slide_frame_end();
     if (g_bp.charge) mm2_charge_frame_end();
-    if (g_bp.slide || g_bp.charge || mm2_proto_enabled()) mm2_tp_frame_end(); /* the final page */
+    if (g_bp.slide || g_bp.charge || mm2_proto_composing()) mm2_tp_frame_end(); /* the final page */
     s_pass_done = 0;
     mm2_audio_frame_end();
     s_mm_last = s_mm_native;
@@ -402,14 +402,15 @@ typedef struct { const char *id; uint16_t addr; int (*cb)(uint16_t); int use; } 
 static int h_dispatch(uint16_t a) {
     (void)a;
     s_hits[0]++;
-    if (g_bp.charge) mm2_charge_dispatch();        /* reads the pad before the slide steers it */
-    return g_bp.slide ? mm2_slide_dispatch() : 0;
+    if (mm2_proto_dispatch()) return 1;
+    if (s_requested[1] || (s_character[1] && mm2_proto_enabled())) mm2_charge_dispatch();
+    return (s_requested[0] || (s_character[0] && mm2_proto_enabled())) ? mm2_slide_dispatch() : 0;
 }
 static int h_after_run(uint16_t a) {
     (void)a;
     s_hits[1]++;
-    if (g_bp.slide) mm2_slide_after_run();
-    if (g_bp.charge) mm2_charge_after_run();
+    if (s_requested[0] || (s_character[0] && mm2_proto_enabled())) mm2_slide_after_run();
+    if (s_requested[1] || (s_character[1] && mm2_proto_enabled())) mm2_charge_after_run();
     return 0;
 }
 static int h_object_begin(uint16_t a) {
@@ -417,7 +418,7 @@ static int h_object_begin(uint16_t a) {
     s_hits[2]++;
     mm_close();
     if (RAM(Z_sprite_slot) == 0) s_mm_start = RAM(0x06);
-    if (mm2_proto_enabled() && mm2_proto_draw()) return 1;
+    if (mm2_proto_composing() && mm2_proto_draw()) return 1;
     if (g_bp.slide && mm2_slide_object_begin()) return 1;
     if (g_bp.charge && mm2_charge_object_begin()) return 1;
     return 0;
@@ -438,7 +439,7 @@ static int h_hit_rec_boss(uint16_t a) { count_hit(a); return g_bp.charge ? mm2_c
 static int h_hit_restore(uint16_t a) { count_hit(a); return g_bp.charge ? mm2_charge_hit_restore() : 0; }
 
 static const Site SITES[] = {
-    { "mm2.bp.dispatch",     0x84F9, h_dispatch,     USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.dispatch",     0x84F9, h_dispatch,     USE_SLIDE | USE_CHARGE | USE_CHARACTER },
     { "mm2.bp.after-run",    0x8187, h_after_run,    USE_SLIDE | USE_CHARGE },
     { "mm2.bp.after-run-b",  0x823C, h_after_run,    USE_SLIDE | USE_CHARGE },
     { "mm2.bp.after-run-c",  0xC822, h_after_run,    USE_SLIDE | USE_CHARGE },
@@ -455,7 +456,7 @@ static const Site SITES[] = {
 
 void mm2_bp_refresh_hooks(void) {
     int on = (g_bp.slide ? USE_SLIDE : 0) | (g_bp.charge ? USE_CHARGE : 0) |
-        (mm2_proto_enabled() ? USE_CHARACTER : 0);
+        (mm2_proto_available() ? USE_CHARACTER : 0);
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
         nes_mod_set_function_hook_enabled(SITES[i].id, (SITES[i].use & on) != 0);
 }

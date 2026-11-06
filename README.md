@@ -38,6 +38,16 @@ implementation reuses the MM4 backports rather than claiming frame-exact MM9
 timing. The shield deflects supported small bullets; bodies, large attacks
 and terrain hazards remain dangerous. This character is currently local-only.
 
+Press Select during play to teleport between Mega Man and Proto Man, preserving
+health, weapons and progression. Switching pauses player movement briefly and
+cancels a pending charge. A slide under a low ceiling must clear before switching.
+Proto Man's own slide/charge and damage settings follow the selected character;
+separately enabled backports remain available to Mega Man.
+
+Sprite-sheet ripping and edits: **Mister Man**, via
+[The Spriters Resource](https://www.spriters-resource.com/wii/mm9/asset/68438/).
+Original character graphics: Capcom. The external sheet is not included.
+
 Developer overrides, after supplying the base game ROM:
 
 ```text

@@ -3,6 +3,11 @@
 #include <stdint.h>
 
 int mm2_proto_enabled(void);
+int mm2_proto_available(void);
+int mm2_proto_composing(void);
+int mm2_proto_dispatch(void);
+int mm2_proto_death_particle(int slot);
+uint32_t mm2_proto_death_color(int palette, int index);
 int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap);
 void mm2_proto_set(int enabled, int shield, int slide, int charge, int damage, int recoil, int shots);
 void mm2_proto_register(void);
@@ -18,3 +23,5 @@ int mm2_sprites_character_extra(int rel, int y, int tile, int attr, int obj);
 void mm2_ws_refresh(void);
 int mm2_charge_kind(int slot);
 int mm2_charge_counter(void);
+void mm2_charge_cancel(void);
+int mm2_slide_cancel_for_switch(void);

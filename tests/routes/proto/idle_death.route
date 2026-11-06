@@ -1,0 +1,25 @@
+# Stationary animation and real lethal enemy contact; no death/success flags written.
+INCLUDE ../boot_to_select.route
+850 HOLD 002A 01
++10 START
++1 HOLD 002A 00
++5 -
++20 UNHOLD 002A
+1580 -
+1680 SAVESTATE idle
+1700 POKE 06C0 01
++0 POKE 0410 35
++0 POKE 0430 81
++0 POKE 0450 00
++0 POKE 0470 84
++0 POKE 04B0 A4
++0 POKE 0610 04
++0 POKE 0630 00
++0 POKE 0650 00
++0 POKE 0670 00
++0 POKE 0690 00
++0 POKE 06B0 00
++0 POKE 06D0 14
++0 POKE 06F0 04
+1730 SAVESTATE death_bubbles
+2430 -
