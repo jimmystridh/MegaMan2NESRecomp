@@ -57,33 +57,6 @@ bool mm2_bp_chr_upload(uint16_t ppu_addr, const uint8_t *tile16) {
     return true;
 }
 
-/* ---- borrowed tiles ---- */
-
-static const uint8_t *chr_tile(int idx) {
-    size_t n = 0;
-    const uint8_t *c = cyc_chr_ram(&n);
-    return c && (size_t)(idx * 16 + 16) <= n ? c + idx * 16 : NULL;
-}
-
-void mm2_bp_tiles_take(const uint8_t *slots, const uint8_t (*pix)[16], int n, uint8_t (*backup)[16], uint8_t *valid) {
-    for (int i = 0; i < n; i++) {
-        const uint8_t *cur = chr_tile(slots[i]);
-        if (!cur) continue;
-        if (memcmp(cur, pix[i], 16)) memcpy(backup[i], cur, 16);     /* what the game has there now */
-        mm2_bp_chr_upload((uint16_t)(slots[i] * 16), pix[i]);
-    }
-    *valid = 1;
-}
-
-void mm2_bp_tiles_return(const uint8_t *slots, const uint8_t (*pix)[16], int n, uint8_t (*backup)[16], uint8_t valid) {
-    if (!valid) return;
-    for (int i = 0; i < n; i++) {
-        const uint8_t *cur = chr_tile(slots[i]);
-        /* only if it is still ours: the game may have loaded something else there (menu, stage change) */
-        if (cur && !memcmp(cur, pix[i], 16)) mm2_bp_chr_upload((uint16_t)(slots[i] * 16), backup[i]);
-    }
-}
-
 /* ---- terrain probes ---- */
 
 int mm2_bp_probe_class(int x16, int y) {
@@ -135,30 +108,34 @@ void mm2_bp_reset_features(void) {
 
 /* ---- the mods' savestate record ---- */
 
+/* BP02: header (magic, slide on, charge on), then three length-prefixed blobs: slide, charge, tile allocator.
+ * BP01 (builds before the tile allocator): the slide and charge blobs only, with their fixed-slot tile backups; read
+ * by mm2_*_state_set_v1, which hand the borrowed tiles back to CHR RAM. */
+static int put_blob(uint8_t *buf, int cap, int n, int len) {
+    (void)cap;
+    buf[n] = (uint8_t)len;
+    buf[n + 1] = (uint8_t)(len >> 8);
+    return n + 2 + len;
+}
+
 static int record_get(uint8_t *buf, int cap) {
-    int n = 0;
+    int n = 8, k;
     if (cap < 8) return -1;
-    memcpy(buf, "BP01", 4);
+    memcpy(buf, "BP02", 4);
     buf[4] = (uint8_t)g_bp.slide;
     buf[5] = (uint8_t)g_bp.charge;
     buf[6] = buf[7] = 0;
-    n = 8;
-    int a = mm2_slide_state_get(buf + n + 2, cap - n - 2);
-    if (a < 0) return -1;
-    buf[n] = (uint8_t)a;
-    buf[n + 1] = (uint8_t)(a >> 8);
-    n += 2 + a;
-    if (cap - n < 2) return -1;
-    int b = mm2_charge_state_get(buf + n + 2, cap - n - 2);
-    if (b < 0) return -1;
-    buf[n] = (uint8_t)b;
-    buf[n + 1] = (uint8_t)(b >> 8);
-    return n + 2 + b;
+    if (cap - n < 2 || (k = mm2_slide_state_get(buf + n + 2, cap - n - 2)) < 0) return -1;
+    n = put_blob(buf, cap, n, k);
+    if (cap - n < 2 || (k = mm2_charge_state_get(buf + n + 2, cap - n - 2)) < 0) return -1;
+    n = put_blob(buf, cap, n, k);
+    if (cap - n < 2 || (k = mm2_tp_state_get(buf + n + 2, cap - n - 2)) < 0 || k > 65535) return -1;
+    return put_blob(buf, cap, n, k);
 }
 
 static int record_valid(const uint8_t *buf, int len) {
     if (!buf || len == 0) return 1;                  /* a state from before the mods: nothing to restore */
-    if (len < 12 || memcmp(buf, "BP01", 4)) return 0;
+    if (len < 12 || (memcmp(buf, "BP02", 4) && memcmp(buf, "BP01", 4))) return 0;
     /* a state saved with a feature on needs it on now: its hooks drive guest state */
     if (buf[4] != (uint8_t)g_bp.slide || buf[5] != (uint8_t)g_bp.charge) return 0;
     return 1;
@@ -166,15 +143,23 @@ static int record_valid(const uint8_t *buf, int len) {
 
 static int record_set(const uint8_t *buf, int len) {
     if (!record_valid(buf, len)) return 0;
+    mm2_tp_reset();
     if (len == 0) { mm2_slide_reset(); mm2_charge_reset(); return 1; }
+    int v1 = !memcmp(buf, "BP01", 4);
     int n = 8;
     int a = buf[n] | buf[n + 1] << 8;
     if (n + 2 + a + 2 > len) return 0;
-    if (!mm2_slide_state_set(buf + n + 2, a)) return 0;
+    if (!(v1 ? mm2_slide_state_set_v1(buf + n + 2, a) : mm2_slide_state_set(buf + n + 2, a))) return 0;
     n += 2 + a;
     int b = buf[n] | buf[n + 1] << 8;
     if (n + 2 + b > len) return 0;
-    return mm2_charge_state_set(buf + n + 2, b);
+    if (!(v1 ? mm2_charge_state_set_v1(buf + n + 2, b) : mm2_charge_state_set(buf + n + 2, b))) return 0;
+    if (v1) return 1;
+    n += 2 + b;
+    if (n + 2 > len) return 0;
+    int c = buf[n] | buf[n + 1] << 8;
+    if (n + 2 + c > len) return 0;
+    return mm2_tp_state_set(buf + n + 2, c);
 }
 
 /* ---- host callbacks ---- */
@@ -183,6 +168,7 @@ static void x_power_on(void *ctx) {
     (void)ctx;
     mm2_bp_ram = cyc_cpu_ram();
     s_frame = 0;
+    mm2_tp_reset();
     mm2_slide_reset();
     mm2_charge_reset();
     mm2_audio_reset();
@@ -210,7 +196,7 @@ static void mm_close(void) {
 }
 
 int mm2_bp_tiles_pending(void) {
-    return (g_bp.slide && mm2_slide_tiles_pending()) || (g_bp.charge && mm2_charge_tiles_pending());
+    return (g_bp.slide || g_bp.charge) && mm2_tp_pending();
 }
 
 static void toggles_apply(void);
@@ -223,6 +209,7 @@ static void x_frame_end(void *ctx) {
     toggles_apply();
     if (g_bp.slide) mm2_slide_frame_end();
     if (g_bp.charge) mm2_charge_frame_end();
+    if (g_bp.slide || g_bp.charge) mm2_tp_frame_end();       /* the page is final: tile ids for everything the mods drew */
     s_pass_done = 0;
     mm2_audio_frame_end();
     s_mm_last = s_mm_native;
@@ -334,6 +321,8 @@ static void log_state(void) {
     n += mm2_slide_json(buf + n, (int)sizeof buf - n);
     buf[n++] = ',';
     n += mm2_charge_json(buf + n, (int)sizeof buf - n);
+    buf[n++] = ',';
+    n += mm2_tp_json(buf + n, (int)sizeof buf - n);
     n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"hits\":[%llu,%llu,%llu,%llu,%llu],\"hitsites\":[%llu,%llu,%llu,%llu,%llu,%llu]", (unsigned long long)s_hits[0],
                   (unsigned long long)s_hits[1], (unsigned long long)s_hits[2], (unsigned long long)s_hits[3], (unsigned long long)s_hits[4], (unsigned long long)s_hit_sites[0], (unsigned long long)s_hit_sites[1],
                   (unsigned long long)s_hit_sites[2], (unsigned long long)s_hit_sites[3], (unsigned long long)s_hit_sites[4], (unsigned long long)s_hit_sites[5]);

@@ -13,6 +13,7 @@
 #include <string.h>
 
 const CycHostExtras *mm2_bp_extras(void);
+const CycHostExtras *mm2_slowdown_extras(void);
 void mm2_bp_register(void);
 #ifdef MM2_HAS_WIDESCREEN
 const CycHostExtras *mm2_ws_extras(void);
@@ -24,7 +25,8 @@ static const CycHostExtras *s_part[] = {
 #ifdef MM2_HAS_WIDESCREEN
     NULL,   /* filled by init(): mm2_ws_extras() */
 #endif
-    NULL,
+    NULL,   /* mm2_bp_extras() */
+    NULL,   /* mm2_slowdown_extras() */
 };
 static int s_parts;
 static CycHostExtras s_merged;
@@ -69,6 +71,7 @@ static void init(void) {
     s_part[n++] = mm2_ws_extras();
 #endif
     s_part[n++] = mm2_bp_extras();
+    s_part[n++] = mm2_slowdown_extras();
     s_parts = n;
     for (int i = 0; i < s_parts; i++) {
         const CycHostExtras *x = s_part[i];

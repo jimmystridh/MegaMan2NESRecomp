@@ -34,26 +34,17 @@ enum {
     D_OFFR_B        = 0x0C, D_OFFR_A        = 0x9904,   /* ... facing right */
     D_TILE_B        = 0x00, D_TILE_A        = 0x8000,   /* tile t is at 8000 + 16 t in bank 0 */
 };
-enum { SLIDE_PARTS = 11, DUST_FRAMES = 26, SLIDE_FRAMES_MM4 = 26, HURT_FRAMES = 27, HURT_TILES = 15, POOL = SLIDE_PARTS + 3 + HURT_TILES };
+enum { SLIDE_PARTS = MM2_TK_SLIDE_N, DUST_FRAMES = 26, SLIDE_FRAMES_MM4 = 26, HURT_FRAMES = 27, HURT_TILES = MM2_TK_HURT_N };
 /* the dust's three tiles and when each shows (8, 9, 9 frames) */
 static const uint8_t DUST_TILE[3] = { 0x6C, 0x78, 0x79 };
 
-/* ---- MM2 tile slots the slide borrows while it is on screen ----
- * Mega Man's ladder-climb poses (frameset 09/0A/15/16: tiles 3A 3B 3C 4A 4B 4C
- * 4D 59 5A 5B 5C) are drawn only by Mega Man himself and never while he
- * slides; the teleport beam's tiles (2F 30 31 ...) likewise.  The slide's 11
- * tiles and the dust's 3 take them, and the frame-end tile manager gives them
- * back as soon as no slide pose is in the OAM. */
-static const uint8_t SLOT_SLIDE[SLIDE_PARTS] = { 0x3A, 0x3B, 0x3C, 0x4A, 0x4B, 0x4C, 0x4D, 0x59, 0x5A, 0x5B, 0x5C };
-static const uint8_t SLOT_DUST[3] = { 0x2F, 0x30, 0x31 };
-/* The hurt-in-slide poses (Mega Man 4 sprites $0D body and $0E sparks, 15 tiles) take Mega Man's other
- * pose-only tiles (never drawn while a slide pose is: Mega Man is the only user and the slide draws him). */
-static const uint8_t SLOT_HURT[HURT_TILES] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x10 };
+/* The slide's 11 tiles, the dust's 3 and the hurt poses' 15 get CHR tile ids per frame from the shared allocator
+ * (mm2_bp_tiles.c, keys MM2_TK_SLIDE / MM2_TK_DUST / MM2_TK_HURT): ids no sprite of the page uses, never a fixed slot. */
 
 typedef struct { int8_t dy, dx; } Off;
 typedef struct { int n; uint8_t slot[11]; uint8_t attr[11]; Off left[11], right[11]; } Pose;
 typedef struct {
-    Pose    hurt[2];               /* MM4 sprites $0D (body) and $0E (sparks); slots index SLOT_HURT */
+    Pose    hurt[2];               /* MM4 sprites $0D (body) and $0E (sparks); slots are hurt-tile keys */
     uint8_t hurt_pix[HURT_TILES][16];
     uint8_t tile[SLIDE_PARTS];     /* MM4 tile numbers, in part order */
     uint8_t attr[SLIDE_PARTS];
@@ -103,13 +94,8 @@ typedef struct {
     uint8_t active, timer, dir;       /* dir: 1 right, 0 left */
     uint8_t stamp_dispatch;           /* dispatch ran this frame (pre done, post pending) */
     uint8_t x_before, scr_before;
-    uint8_t pose_drawn;               /* the slide pose is in this frame's OAM */
-    uint8_t tiles_in;                 /* slide tiles are in CHR RAM */
     uint8_t dust_on, dust_age, dust_flip, dust_scr, dust_x, dust_y;
     uint8_t hurt, hurt_age;           /* frames of Mega Man 4's crouched hurt left / elapsed */
-    uint8_t backup[POOL][16];
-    uint8_t bk_valid;
-    uint8_t last_need;                /* the last frame's OAM page needed the slide tiles (kept through a frame with no sprite pass) */
 } Slide;
 static Slide S;
 static int s_on;
@@ -192,22 +178,11 @@ static int load_data(void) {
     return 1;
 }
 
-/* ---- the tile manager (frame end) ---- */
-static uint8_t s_slots[POOL];
-static uint8_t s_allpix[POOL][16];
+/* ---- tiles: the pixels of every key are given to the allocator when the feature is configured ---- */
 static void tiles_prepare(void) {
-    for (int i = 0; i < SLIDE_PARTS; i++) { s_slots[i] = SLOT_SLIDE[i]; memcpy(s_allpix[i], s_data.pix[i], 16); }
-    for (int i = 0; i < 3; i++) { s_slots[SLIDE_PARTS + i] = SLOT_DUST[i]; memcpy(s_allpix[SLIDE_PARTS + i], s_data.dust_pix[i], 16); }
-    for (int i = 0; i < HURT_TILES; i++) { s_slots[SLIDE_PARTS + 3 + i] = SLOT_HURT[i]; memcpy(s_allpix[SLIDE_PARTS + 3 + i], s_data.hurt_pix[i], 16); }
-}
-static void tiles_give(void) {
-    mm2_bp_tiles_take(s_slots, (const uint8_t (*)[16])s_allpix, POOL, S.backup, &S.bk_valid);
-    S.tiles_in = 1;
-}
-static void tiles_return(void) {
-    if (!S.tiles_in) return;
-    mm2_bp_tiles_return(s_slots, (const uint8_t (*)[16])s_allpix, POOL, S.backup, S.bk_valid);
-    S.tiles_in = 0;
+    for (int i = 0; i < SLIDE_PARTS; i++) mm2_tp_define(MM2_TK_SLIDE + i, s_data.pix[i]);
+    for (int i = 0; i < 3; i++) mm2_tp_define(MM2_TK_DUST + i, s_data.dust_pix[i]);
+    for (int i = 0; i < HURT_TILES; i++) mm2_tp_define(MM2_TK_HURT + i, s_data.hurt_pix[i]);
 }
 
 /* ---- slide control ---- */
@@ -307,7 +282,7 @@ static void start_slide(void) {
     else if (held & BTN_LEFT) dir = 0;
     else dir = (RAM(A_obj_flag) & OBJ_FACING_RIGHT) != 0;
     if (wall_ahead(dir)) { s_stat[ST_BLOCKED]++; return; }     /* no room: the A press is an ordinary jump */
-    memset(&S.active, 0, offsetof(Slide, backup) - offsetof(Slide, active));
+    memset(&S.active, 0, sizeof S - offsetof(Slide, active));
     S.active = 1;
     S.timer = (uint8_t)s_data.timer_frames;
     S.dir = (uint8_t)dir;
@@ -440,14 +415,16 @@ int mm2_slide_object_begin(void) {
         const Off *o = hp ? (right ? &hp->right[i] : &hp->left[i]) : (right ? &d->right[i] : &d->left[i]);
         int px = x + o->dx;
         int py = y + o->dy;
-        uint8_t tile = hp ? SLOT_HURT[hp->slot[i]] : SLOT_SLIDE[i];
+        int key = hp ? MM2_TK_HURT + hp->slot[i] : MM2_TK_SLIDE + i;
+        uint8_t tile = (uint8_t)mm2_tp_id(key);       /* a placeholder: the frame's end picks the real id */
         uint8_t attr = hp ? hp->attr[i] : d->attr[i];
         if (px < 0 || px > 255) {                     /* the game hides a part off the screen without using a slot */
-            BP_WIDE_PART(px, py, tile, attr ^ (right ? 0x40 : 0), -1, slot0);
+            int part = BP_WIDE_PART(px, py, tile, attr ^ (right ? 0x40 : 0), -1, slot0);
+            if (part >= 0) mm2_tp_note(key, -1, part);
             continue;
         }
         if (z06 > 0xFC) { r.p |= 1; cyc_mod_set_regs(&r); return 1; }   /* OAM full: carry set */
-        BP_WIDE_PART(px, py, tile, attr ^ (right ? 0x40 : 0), z06 >> 2, z06 >> 2);
+        mm2_tp_note(key, z06 >> 2, BP_WIDE_PART(px, py, tile, attr ^ (right ? 0x40 : 0), z06 >> 2, z06 >> 2));
         POKE((uint16_t)(A_oam + z06 + 0), (uint8_t)py);
         POKE((uint16_t)(A_oam + z06 + 1), tile);
         POKE((uint16_t)(A_oam + z06 + 2), (uint8_t)(attr ^ (right ? 0x40 : 0)));
@@ -455,7 +432,6 @@ int mm2_slide_object_begin(void) {
         z06 += 4;
     }
     POKE(0x06, (uint8_t)z06);
-    S.pose_drawn = 1;
     r.p &= (uint8_t)~1;                               /* CLC: drawn */
     cyc_mod_set_regs(&r);
     return 1;                                         /* handled: returns like the routine's RTS */
@@ -471,15 +447,18 @@ int mm2_slide_sprites_done(void) {
     int px = x + dx;
     int dattr = 0x01 ^ (S.dust_flip ? 0x40 : 0);
     BP_SET_OBJECT(BP_OBJECT_DUST);       /* the dust is drawn after the last object: not Mega Man's */
-    if (z06 != 0 && z06 <= 0xFC && (px < 0 || px > 255)) BP_WIDE_PART(px, S.dust_y + 4, SLOT_DUST[frame], dattr, -1, z06 >> 2);
+    int key = MM2_TK_DUST + frame, tile = mm2_tp_id(key);
+    if (z06 != 0 && z06 <= 0xFC && (px < 0 || px > 255)) {
+        int part = BP_WIDE_PART(px, S.dust_y + 4, tile, dattr, -1, z06 >> 2);
+        if (part >= 0) mm2_tp_note(key, -1, part);
+    }
     if (px >= 0 && px <= 255 && z06 != 0 && z06 <= 0xFC) {
-        BP_WIDE_PART(px, S.dust_y + 4, SLOT_DUST[frame], dattr, z06 >> 2, z06 >> 2);
+        mm2_tp_note(key, z06 >> 2, BP_WIDE_PART(px, S.dust_y + 4, tile, dattr, z06 >> 2, z06 >> 2));
         POKE(A_oam + z06 + 0, (uint8_t)(S.dust_y + 4));
-        POKE(A_oam + z06 + 1, SLOT_DUST[frame]);
+        POKE(A_oam + z06 + 1, (uint8_t)tile);
         POKE(A_oam + z06 + 2, (uint8_t)(0x01 ^ (S.dust_flip ? 0x40 : 0)));
         POKE(A_oam + z06 + 3, (uint8_t)px);
         POKE(0x06, (uint8_t)(z06 + 4));
-        S.pose_drawn = 1;
     }
     BP_SET_OBJECT(-1);
     return 0;
@@ -511,7 +490,7 @@ void mm2_slide_configure(int enabled) {
     }
     if (!enabled && s_on) {
         end_slide(ST_END_OTHER, 0);
-        tiles_return();
+        mm2_tp_release_range(MM2_TK_SLIDE, MM2_TK_SLIDE_N + MM2_TK_DUST_N + MM2_TK_HURT_N);
         overrides(0);
     }
     s_on = enabled;
@@ -524,35 +503,11 @@ void mm2_slide_reset(void) {
     overrides(0);
 }
 
-/* The pose was drawn this frame, or the game ran no sprite pass (a lag frame sends the last page again) and that page needed them. */
-static int need_now(void) {
-    if (S.pose_drawn) return 1;
-    return S.last_need && !mm2_bp_pass_done();
-}
-
 void mm2_slide_frame_end(void) {
-    /* The slide pose or its dust is in the OAM the next NMI sends: have their tiles in CHR RAM; otherwise give
-     * the borrowed slots back.  Done between frames so the PPU never draws a half-changed table. */
-    int need = need_now();
-    S.last_need = (uint8_t)need;
-    S.pose_drawn = 0;
+    /* the dust's age counts frames (the tiles are the allocator's: mm2_tp_frame_end) */
     if (S.dust_on) {
         if (++S.dust_age >= DUST_FRAMES + 1) S.dust_on = 0;
     }
-    if (need && !S.tiles_in) tiles_give();
-    else if (!need && S.tiles_in) tiles_return();
-}
-
-/* The next frame's tiles are about to be written into CHR RAM at this frame's end (mm2_slide_frame_end): the host
- * composes the widescreen picture first (src/mm2_host.c), which reads CHR as this frame used it. */
-int mm2_slide_tiles_pending(void) { return need_now() != (S.tiles_in != 0); }
-
-/* A CHR tile id the slide (pose, dust, hurt poses) may hold in CHR RAM: other borrowers must stay off it. */
-int mm2_slide_owns_tile(int id) {
-    for (int i = 0; i < SLIDE_PARTS; i++) if (SLOT_SLIDE[i] == id) return 1;
-    for (int i = 0; i < 3; i++) if (SLOT_DUST[i] == id) return 1;
-    for (int i = 0; i < HURT_TILES; i++) if (SLOT_HURT[i] == id) return 1;
-    return 0;
 }
 
 int mm2_slide_state_get(uint8_t *buf, int cap) {
@@ -568,8 +523,29 @@ int mm2_slide_state_set(const uint8_t *buf, int len) {
     return 1;
 }
 
+/* A BP01 record: the slide's fields as before the tile allocator (pose_drawn, tiles_in ... the 29 fixed-slot backups).
+ * Whatever it had borrowed in CHR RAM is adopted by the allocator (only slots still holding our pixels), then the slide continues. */
+int mm2_slide_state_set_v1(const uint8_t *buf, int len) {
+    enum { V1_FIELDS = 16, V1_POOL = 11 + 3 + 15, V1_SIZE = V1_FIELDS + V1_POOL * 16 + 2 };
+    static const uint8_t SLOT[V1_POOL] = { 0x3A, 0x3B, 0x3C, 0x4A, 0x4B, 0x4C, 0x4D, 0x59, 0x5A, 0x5B, 0x5C, 0x2F, 0x30, 0x31,
+                                           0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x10 };
+    if (len != V1_SIZE) return 0;
+    memset(&S, 0, sizeof S);
+    S.active = buf[0]; S.timer = buf[1]; S.dir = buf[2]; S.stamp_dispatch = buf[3]; S.x_before = buf[4]; S.scr_before = buf[5];
+    S.dust_on = buf[8]; S.dust_age = buf[9]; S.dust_flip = buf[10]; S.dust_scr = buf[11]; S.dust_x = buf[12]; S.dust_y = buf[13];
+    S.hurt = buf[14]; S.hurt_age = buf[15];
+    if (buf[7] && buf[V1_FIELDS + V1_POOL * 16] && s_data.ok) {          /* tiles_in, bk_valid */
+        for (int i = 0; i < V1_POOL; i++) {
+            int key = i < 11 ? MM2_TK_SLIDE + i : i < 14 ? MM2_TK_DUST + i - 11 : MM2_TK_HURT + i - 14;
+            mm2_tp_adopt_v1(key, SLOT[i], buf + V1_FIELDS + i * 16);
+        }
+    }
+    overrides(S.active);
+    return 1;
+}
+
 int mm2_slide_json(char *buf, int cap) {
     return snprintf(buf, (size_t)cap, "\"slide\":{\"on\":%d,\"active\":%d,\"timer\":%d,\"dir\":%d,\"tiles\":%d,\"dust\":%d,\"hurt\":%d,\"starts\":%llu,\"blocked\":%llu,\"hurts\":%llu}",
-                    s_on, S.active, S.timer, S.dir, S.tiles_in, S.dust_on, S.hurt, (unsigned long long)s_stat[ST_START],
+                    s_on, S.active, S.timer, S.dir, 0, S.dust_on, S.hurt, (unsigned long long)s_stat[ST_START],
                     (unsigned long long)s_stat[ST_BLOCKED], (unsigned long long)s_stat[ST_HURT]);
 }

@@ -1,0 +1,24 @@
+format_version = 1
+id = "mega-man-2-usa.enhancement.slowdown"
+version = "1.0.0"
+name = "Mega Man 2 Slowdown Reduction"
+author = "NESRecomp"
+description = "Gives Mega Man 2 extra CPU time every frame so crowded scenes (many enemies on screen, widened spawns) no longer lag. The picture, the 60 Hz pace and the sound are unchanged. Stock play keeps the console's original slowdown."
+license = "MIT"
+resolver = "declarative"
+save_compatibility = "stock"
+
+[[target]]
+game_id = "mega-man-2-usa"
+rom_crc32 = "0fcfc04d"
+
+[[feature]]
+id = "slowdown"
+name = "Reduce Slowdown"
+description = "Remove the slowdown (lag) of busy scenes by giving the game extra CPU time before each frame's NMI, with the sound chip paused meanwhile. Turn off for the original NES timing. Local play only."
+group = "Gameplay"
+default_enabled = false
+
+[[plugin]]
+feature = "slowdown"
+id = "mega-man-2-usa.slowdown"
