@@ -24,7 +24,20 @@ from his screen (`$0440`, `home/megaman_death.asm` in the
 [lsmmega/mm2](https://github.com/lsmmega/mm2) disassembly), so a route pokes
 the screen of the wanted checkpoint and drops him into a pit (`$04A0` ≥ `$E8`).
 
-## Proto Man (experimental)
+## Quick weapon switching
+
+The default-on **Quick weapon switching** mod uses controller L/R (LB/RB) to
+select the previous/next acquired weapon or item. It wraps around, skips locked
+equipment and keeps empty weapons selectable. Holding a shoulder does not repeat.
+Switching cancels the current charge and removes the previous weapon's projectiles
+and item platforms. Start still opens the original inventory.
+
+MM2's controller shortcut for the system menu is **both stick clicks together**;
+Escape still works. Remap these controls in the launcher. Existing customized
+bindings are preserved; old factory shoulder shortcuts migrate once. Keyboard
+weapon switching starts unbound. See [weapon controls](docs/WEAPONS.md).
+
+## Proto Man
 
 The opt-in **Play as Proto Man** package uses a selected external PNG for its
 graphics and the existing Mega Man 4 source ROM for shared slide, charge and

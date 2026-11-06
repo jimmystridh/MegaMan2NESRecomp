@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+void mm2_tp_native_poke(uint16_t offset, uint8_t value);
 
 #include "cyc_core.h"
 #include "cyc_mod.h"

@@ -260,6 +260,12 @@ int mm2_tp_state_get(uint8_t *buf, int cap) {
     memcpy(buf, &T, sizeof T);
     return (int)sizeof T;
 }
+void mm2_tp_native_poke(uint16_t offset, uint8_t value) {
+    if (offset >= 0x1000) return;
+    int tile = offset >> 4;
+    if (T.held[tile]) T.backup[tile][offset & 15] = value;
+    else cyc_mod_chr_poke(offset, value);
+}
 int mm2_tp_state_set(const uint8_t *buf, int len) {
     if (len != (int)sizeof T) return 0;
     Tp next;

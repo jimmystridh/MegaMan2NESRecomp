@@ -5,6 +5,7 @@
 int mm2_proto_enabled(void);
 int mm2_proto_available(void);
 int mm2_proto_composing(void);
+int mm2_proto_teleporting(void);
 int mm2_proto_dispatch(void);
 int mm2_proto_death_particle(int slot);
 uint32_t mm2_proto_effect_color(int palette, int index);

@@ -48,6 +48,7 @@ int mm2_scene_get(void);
 int mm2_proto_available(void) { return s_on; }
 int mm2_proto_enabled(void) { return s_on && S.selected; }
 int mm2_proto_composing(void) { return s_on && (S.selected || S.teleport); }
+int mm2_proto_teleporting(void) { return s_on && S.teleport; }
 
 static uint32_t pixel(const unsigned char *rgba, int x, int y) {
     const unsigned char *p = rgba + (y * 466 + x) * 4;

@@ -1,0 +1,109 @@
+/* Host L/R actions select acquired weapons through the game's mod adapter. */
+#include "mm2_weapons.h"
+#include "mm2_bp.h"
+#include "mm2_proto.h"
+#include "cyc_input.h"
+#include "cyc_host_extras.h"
+#include "logical_input.h"
+#include "mod_runtime.h"
+#include "mod_savestate.h"
+#include <stdio.h>
+#include <string.h>
+
+bool mm2_world_init(void);
+uint8_t mm2_world_prg_byte(int bank, unsigned short addr);
+static int s_on;
+typedef struct {
+    char magic[4];
+    uint8_t on, previous, pending, pad;
+    uint64_t changes;
+} WeaponState;
+static WeaponState W;
+int mm2_weapons_enabled(void) { return s_on; }
+void mm2_weapons_set(int enabled) {
+    s_on = enabled != 0;
+    W.pending = W.previous = 0;
+    nes_mod_set_local_only("Quick weapon switching", s_on);
+    mm2_bp_refresh_hooks();
+}
+static int acquired(int id) {
+    if (!id) return 1;
+    return id <= 8 ? (RAM(0x9A) & (1u << (id - 1))) != 0 :
+        (RAM(0x9B) & (1u << (id - 9))) != 0;
+}
+void mm2_weapons_dispatch(void) {
+    unsigned fresh = W.pending;
+    W.pending = 0;
+    if (!s_on || (fresh != CYC_GAME_L && fresh != CYC_GAME_R) ||
+        RAM(Z_status) < 3 || RAM(Z_status) > 10 || RAM(Z_scroll_dir) ||
+        RAM(Z_time_stopper) || RAM(Z_out_of_screen) || RAM(Z_boss_ai) == 0xFF ||
+        mm2_proto_teleporting() || !RAM(A_obj_hp) || !mm2_world_init()) return;
+    int current = RAM(Z_weapon);
+    if (current > 11) return;
+    int next = current, step = fresh == CYC_GAME_L ? -1 : 1;
+    do { next = (next + step + 12) % 12; } while (next != current && !acquired(next));
+    if (next == current) return;
+    mm2_charge_cancel();
+    for (int i = 2; i < 16; i++) POKE((uint16_t)(A_obj_flag + i), 0);
+    for (int i = 0; i < 6; i++) POKE((uint16_t)(0x5A0 + i), 0);
+    POKE(Z_weapon, (uint8_t)next);
+    POKE(0xAB, 0); POKE(0xAC, 0); /* autofire and fractional ammo consumption */
+    POKE(Z_hit_type, 0); POKE(Z_timer, 0);
+    /* The native menu reads these tables, then uploads eight 32-byte chunks
+     * to $0900. Read the same data from the player's ROM, never a bundled copy. */
+    int high = mm2_world_prg_byte(13, (uint16_t)(0x9664 + next));
+    for (int i = 0; i < 256; i++)
+        mm2_tp_native_poke((uint16_t)(0x900 + i), mm2_world_prg_byte(next < 9 ? 5 : 0, (uint16_t)(high * 256 + i)));
+    for (int i = 1; i < 4; i++)
+        POKE((uint16_t)(A_palette + 0x10 + i), mm2_world_prg_byte(15, (uint16_t)(0xD302 + next * 4 + i)));
+    int q = RAM(0x66);
+    if (q < 16) { POKE((uint16_t)(0x580 + q), 0x2F); POKE(0x66, (uint8_t)(q + 1)); }
+    W.changes++;
+}
+static void input(void *ctx, uint8_t buttons[2]) {
+    (void)ctx; (void)buttons;
+    unsigned held = nes_input_game_buttons(1) & (CYC_GAME_L | CYC_GAME_R);
+    W.pending = s_on && held != (CYC_GAME_L | CYC_GAME_R) ? (uint8_t)(held & ~W.previous) : 0;
+    W.previous = (uint8_t)held;
+}
+static void frame_end(void *ctx) { (void)ctx; W.pending = 0; }
+static void power_on(void *ctx) { (void)ctx; memset(&W, 0, sizeof W); }
+static int get(uint8_t *out, int cap) {
+    if (cap < sizeof W) return -1;
+    memcpy(W.magic, "WC01", 4); W.on = (uint8_t)s_on;
+    memcpy(out, &W, sizeof W); return sizeof W;
+}
+static int valid(const uint8_t *in, int len) {
+    if (!len) return !s_on;
+    if (!in || len != sizeof W || memcmp(in, "WC01", 4)) return 0;
+    return in[4] == s_on && in[5] <= 3 && in[6] <= 3;
+}
+static int set(const uint8_t *in, int len) {
+    if (!valid(in, len)) return 0;
+    if (len) memcpy(&W, in, sizeof W); else memset(&W, 0, sizeof W);
+    return 1;
+}
+void mm2_weapons_register(void) {
+    nes_mod_register_savestate_hook("mm2.weapons", get, set);
+    nes_mod_register_savestate_validator("mm2.weapons", valid);
+}
+int mm2_weapons_json(char *out, int cap) {
+    return snprintf(out, (size_t)cap, "\"weapons\":{\"on\":%d,\"id\":%u,\"held\":%u,\"changes\":%llu}",
+        s_on, RAM(Z_weapon), W.previous, (unsigned long long)W.changes);
+}
+static bool option(void *ctx, const char *name, const char *value) {
+    (void)ctx;
+    if (strcmp(name, "--weapon-cycle")) return false;
+    mm2_weapons_set(strcmp(value, "off") && strcmp(value, "0")); return true;
+}
+const CycHostExtras *mm2_weapons_extras(void) {
+    static const CycInputProfile profile = {
+        .id = "megaman-weapons-1", .game_label = {"Previous weapon (L)", "Next weapon (R)"},
+        .game_pad = {"leftshoulder", "rightshoulder"},
+        .shortcut_pad = {"none", "leftstick+rightstick", NULL, NULL, NULL, NULL, NULL},
+    };
+    static const CycHostOption options[] = {{"--weapon-cycle", true, "on|off: L/R cycles acquired weapons"}};
+    static const CycHostExtras extras = {.power_on = power_on, .input = input, .frame_end = frame_end,
+        .option = option, .options = options, .option_count = 1, .input_profile = &profile};
+    return &extras;
+}

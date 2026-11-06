@@ -9,6 +9,7 @@
  */
 #include "cyc_host_extras.h"
 #include "mm2_proto.h"
+#include "mm2_weapons.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +30,7 @@ static const CycHostExtras *s_part[] = {
     NULL,   /* mm2_bp_extras() */
     NULL,   /* mm2_slowdown_extras() */
     NULL,   /* mm2_proto_extras() */
+    NULL,   /* mm2_weapons_extras() */
 };
 static int s_parts;
 static CycHostExtras s_merged;
@@ -75,9 +77,11 @@ static void init(void) {
     s_part[n++] = mm2_bp_extras();
     s_part[n++] = mm2_slowdown_extras();
     s_part[n++] = mm2_proto_extras();
+    s_part[n++] = mm2_weapons_extras();
     s_parts = n;
     for (int i = 0; i < s_parts; i++) {
         const CycHostExtras *x = s_part[i];
+        if (x->input_profile && !s_merged.input_profile) s_merged.input_profile = x->input_profile;
         /* Display fields (present, view modes, menu rows, settings) belong to
          * exactly one fragment, the first that sets them. */
         if (x->present && !s_merged.present) { s_merged.present = x->present; s_merged.ctx = x->ctx; }

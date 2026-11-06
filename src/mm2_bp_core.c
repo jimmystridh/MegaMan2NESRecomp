@@ -9,6 +9,7 @@
  */
 #include "mm2_bp.h"
 #include "mm2_proto.h"
+#include "mm2_weapons.h"
 
 #include "cyc_host_extras.h"
 #include "mod_runtime.h"
@@ -344,6 +345,8 @@ static void log_state(void) {
     n += mm2_tp_json(buf + n, (int)sizeof buf - n);
     buf[n++] = ',';
     n += mm2_proto_json(buf + n, (int)sizeof buf - n);
+    buf[n++] = ',';
+    n += mm2_weapons_json(buf + n, (int)sizeof buf - n);
     n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"hits\":[%llu,%llu,%llu,%llu,%llu],\"hitsites\":[%llu,%llu,%llu,%llu,%llu,%llu]", (unsigned long long)s_hits[0],
                   (unsigned long long)s_hits[1], (unsigned long long)s_hits[2], (unsigned long long)s_hits[3], (unsigned long long)s_hits[4], (unsigned long long)s_hit_sites[0], (unsigned long long)s_hit_sites[1],
                   (unsigned long long)s_hit_sites[2], (unsigned long long)s_hit_sites[3], (unsigned long long)s_hit_sites[4], (unsigned long long)s_hit_sites[5]);
@@ -396,13 +399,14 @@ const CycHostExtras *mm2_bp_extras(void) { return &EXTRAS; }
 /* ---- hook sites ----
  * One plugin id per site (game.toml [[mod_function_hook]]); a site is enabled while a feature that
  * uses it is on.  Callbacks return nonzero when they handled the routine (see cyc_hooks.h). */
-enum { USE_SLIDE = 1, USE_CHARGE = 2, USE_CHARACTER = 4 };
+enum { USE_SLIDE = 1, USE_CHARGE = 2, USE_CHARACTER = 4, USE_WEAPONS = 8 };
 typedef struct { const char *id; uint16_t addr; int (*cb)(uint16_t); int use; } Site;
 
 static int h_dispatch(uint16_t a) {
     (void)a;
     s_hits[0]++;
     if (mm2_proto_dispatch()) return 1;
+    mm2_weapons_dispatch();
     if (s_requested[1] || (s_character[1] && mm2_proto_enabled())) mm2_charge_dispatch();
     return (s_requested[0] || (s_character[0] && mm2_proto_enabled())) ? mm2_slide_dispatch() : 0;
 }
@@ -439,7 +443,7 @@ static int h_hit_rec_boss(uint16_t a) { count_hit(a); return g_bp.charge ? mm2_c
 static int h_hit_restore(uint16_t a) { count_hit(a); return g_bp.charge ? mm2_charge_hit_restore() : 0; }
 
 static const Site SITES[] = {
-    { "mm2.bp.dispatch",     0x84F9, h_dispatch,     USE_SLIDE | USE_CHARGE | USE_CHARACTER },
+    { "mm2.bp.dispatch",     0x84F9, h_dispatch,     USE_SLIDE | USE_CHARGE | USE_CHARACTER | USE_WEAPONS },
     { "mm2.bp.after-run",    0x8187, h_after_run,    USE_SLIDE | USE_CHARGE },
     { "mm2.bp.after-run-b",  0x823C, h_after_run,    USE_SLIDE | USE_CHARGE },
     { "mm2.bp.after-run-c",  0xC822, h_after_run,    USE_SLIDE | USE_CHARGE },
@@ -456,7 +460,7 @@ static const Site SITES[] = {
 
 void mm2_bp_refresh_hooks(void) {
     int on = (g_bp.slide ? USE_SLIDE : 0) | (g_bp.charge ? USE_CHARGE : 0) |
-        (mm2_proto_available() ? USE_CHARACTER : 0);
+        (mm2_proto_available() ? USE_CHARACTER : 0) | (mm2_weapons_enabled() ? USE_WEAPONS : 0);
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
         nes_mod_set_function_hook_enabled(SITES[i].id, (SITES[i].use & on) != 0);
 }

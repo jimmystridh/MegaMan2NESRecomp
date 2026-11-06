@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(MegaMan2Recomp C CXX)
+set(NESRECOMP_GAME_VERSION "0.2.0" CACHE STRING "Game release version")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
@@ -55,6 +56,8 @@ set(MM2_HOST_EXTRAS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_audio.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_tiles.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_proto.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_weapons.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/weapons_plugin.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/protoman_plugin.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/mods/backports_plugin.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_slowdown.c"
