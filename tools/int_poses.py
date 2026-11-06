@@ -36,6 +36,8 @@ def run(a, combo, route):
     name = Path(route).stem
     out = Path(a.outroot) / combo / name
     out.mkdir(parents=True, exist_ok=True)
+    if (out / 'done').exists():
+        return combo, name, 0          # finished in an earlier invocation
     with LOCK:
         qa_route.STATES.clear()
         last, lines = qa_route.expand(route)
@@ -49,7 +51,9 @@ def run(a, combo, route):
     if COMBOS[combo]:
         cmd += COMBOS[combo] + ['--widescreen-log', str(out / 'ws.jsonl')]
     with open(out / 'run.log', 'w') as f:
-        rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=a.env).returncode
+        rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=a.env, creationflags=0x4000).returncode   # BELOW_NORMAL
+    if rc == 0:
+        (out / 'done').write_text('ok')
     return combo, name, rc
 
 def load(p):
