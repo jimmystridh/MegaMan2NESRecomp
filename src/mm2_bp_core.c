@@ -194,6 +194,7 @@ static void x_frame_end(void *ctx) {
     s_frame++;
     if (g_bp.slide) mm2_slide_frame_end();
     if (g_bp.charge) mm2_charge_frame_end();
+    mm2_audio_frame_end();
     if (s_log) log_state();
     if (s_scan_path && (long)s_frame == s_scan_frame) mm2_bp_scan_stage(s_scan_path);
     if (s_chr_dump_path && (long)s_frame == s_chr_dump_frame) {
@@ -323,8 +324,7 @@ static int h_dispatch(uint16_t a) {
     (void)a;
     s_hits[0]++;
     if (g_bp.charge) mm2_charge_dispatch();        /* reads the pad before the slide steers it */
-    if (g_bp.slide) mm2_slide_dispatch();
-    return 0;
+    return g_bp.slide ? mm2_slide_dispatch() : 0;
 }
 static int h_after_run(uint16_t a) {
     (void)a;

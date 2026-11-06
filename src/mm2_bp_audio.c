@@ -325,8 +325,9 @@ static double mix_sample(double cycles) {
 
 /* ---- API ---- */
 
+static int s_incoming[16], s_nincoming;
 void mm2_audio_reset(void) {
-    s_npending = 0; s_active = 0; s_quiet_ticks = 0; s_samples_into_tick = 0;
+    s_npending = 0; s_nincoming = 0; s_active = 0; s_quiet_ticks = 0; s_samples_into_tick = 0;
     if (!g_mm4.prg) { s_ready = 0; return; }
     memset(&D, 0, sizeof D);
     D.r7 = 0x1F;
@@ -335,11 +336,17 @@ void mm2_audio_reset(void) {
     D.writes = 0;
 }
 
+/* A request made during game frame N reaches the driver in the NMI that ends frame N (Mega Man 4's own sound
+ * queue is drained there), so it is held until the frame-end call and plays from the next tick on. */
 void mm2_audio_play(int sfx) {
     if (!s_ready || !g_bp_audio_enabled) return;
-    if (s_npending < 16) s_pending[s_npending++] = sfx;
-    s_active = 1;
-    s_quiet_ticks = 0;
+    if (s_nincoming < 16) s_incoming[s_nincoming++] = sfx;
+}
+void mm2_audio_frame_end(void) {
+    for (int i = 0; i < s_nincoming; i++)
+        if (s_npending < 16) s_pending[s_npending++] = s_incoming[i];
+    if (s_nincoming) { s_active = 1; s_quiet_ticks = 0; }
+    s_nincoming = 0;
 }
 void mm2_audio_stop(int sfx) { (void)sfx; }
 
@@ -392,6 +399,7 @@ void mm2_audio_selftest_render(int sfx, int16_t *out, size_t n) {
     memset(out, 0, n * 2);
     mm2_audio_reset();
     mm2_audio_play(sfx);
+    mm2_audio_frame_end();
     mm2_audio_mix(out, n);
 }
 #endif

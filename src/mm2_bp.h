@@ -161,5 +161,6 @@ int  mm2_charge_json(char *buf, int cap);
 /* ---- audio overlay (mm2_bp_audio.c): MM4's sound effects, synthesised ---- */
 void mm2_audio_reset(void);
 void mm2_audio_play(int sfx);
+void mm2_audio_frame_end(void);       /* requests made this frame reach the driver now (MM4's NMI-drained queue) */
 void mm2_audio_stop(int sfx);
 void mm2_audio_mix(int16_t *samples, size_t count);

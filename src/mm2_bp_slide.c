@@ -22,6 +22,7 @@
 #include "mm2_bp.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 
@@ -33,7 +34,7 @@ enum {
     D_OFFR_B        = 0x0C, D_OFFR_A        = 0x9904,   /* ... facing right */
     D_TILE_B        = 0x00, D_TILE_A        = 0x8000,   /* tile t is at 8000 + 16 t in bank 0 */
 };
-enum { SLIDE_PARTS = 11, DUST_FRAMES = 26, SLIDE_FRAMES_MM4 = 26 };
+enum { SLIDE_PARTS = 11, DUST_FRAMES = 26, SLIDE_FRAMES_MM4 = 26, HURT_FRAMES = 27, HURT_TILES = 15, POOL = SLIDE_PARTS + 3 + HURT_TILES };
 /* the dust's three tiles and when each shows (8, 9, 9 frames) */
 static const uint8_t DUST_TILE[3] = { 0x6C, 0x78, 0x79 };
 
@@ -45,9 +46,15 @@ static const uint8_t DUST_TILE[3] = { 0x6C, 0x78, 0x79 };
  * back as soon as no slide pose is in the OAM. */
 static const uint8_t SLOT_SLIDE[SLIDE_PARTS] = { 0x3A, 0x3B, 0x3C, 0x4A, 0x4B, 0x4C, 0x4D, 0x59, 0x5A, 0x5B, 0x5C };
 static const uint8_t SLOT_DUST[3] = { 0x2F, 0x30, 0x31 };
+/* The hurt-in-slide poses (Mega Man 4 sprites $0D body and $0E sparks, 15 tiles) take Mega Man's other
+ * pose-only tiles (never drawn while a slide pose is: Mega Man is the only user and the slide draws him). */
+static const uint8_t SLOT_HURT[HURT_TILES] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x10 };
 
 typedef struct { int8_t dy, dx; } Off;
+typedef struct { int n; uint8_t slot[11]; uint8_t attr[11]; Off left[11], right[11]; } Pose;
 typedef struct {
+    Pose    hurt[2];               /* MM4 sprites $0D (body) and $0E (sparks); slots index SLOT_HURT */
+    uint8_t hurt_pix[HURT_TILES][16];
     uint8_t tile[SLIDE_PARTS];     /* MM4 tile numbers, in part order */
     uint8_t attr[SLIDE_PARTS];
     Off     left[SLIDE_PARTS], right[SLIDE_PARTS];
@@ -99,13 +106,14 @@ typedef struct {
     uint8_t pose_drawn;               /* the slide pose is in this frame's OAM */
     uint8_t tiles_in;                 /* slide tiles are in CHR RAM */
     uint8_t dust_on, dust_age, dust_flip, dust_scr, dust_x, dust_y;
-    uint8_t backup[SLIDE_PARTS + 3][16];
+    uint8_t hurt, hurt_age;           /* frames of Mega Man 4's crouched hurt left / elapsed */
+    uint8_t backup[POOL][16];
     uint8_t bk_valid;
 } Slide;
 static Slide S;
 static int s_on;
-static uint64_t s_stat[8];
-enum { ST_START, ST_END_TIMER, ST_END_WALL, ST_END_FALL, ST_END_JUMP, ST_END_OTHER, ST_BLOCKED, ST_REVERSE };
+static uint64_t s_stat[16];
+enum { ST_START, ST_END_TIMER, ST_END_WALL, ST_END_FALL, ST_END_JUMP, ST_END_OTHER, ST_BLOCKED, ST_REVERSE, ST_HURT };
 
 /* ---- isolated terrain probes: the game's own _appearing_block_collision ---- */
 typedef struct { int x16; int y; } Pt;
@@ -119,6 +127,8 @@ static int obj_y(void) { return RAM(A_obj_y); }
 
 /* ---- donor extraction (mm2_slide_configure) ---- */
 static void tiles_prepare(void);
+/* a byte of the donor by CPU address while MM4 draws: bank $0C at $8000, $0D at $A000 */
+static uint8_t mmb(unsigned a) { return mm4_byte(a < 0xA000 ? 0x0C : 0x0D, a); }
 static int load_data(void) {
     if (!g_mm4.prg) return 0;
     SlideData *d = &s_data;
@@ -136,6 +146,42 @@ static int load_data(void) {
     }
     for (int i = 0; i < 3; i++)
         for (int k = 0; k < 16; k++) d->dust_pix[i][k] = mm4_byte(D_TILE_B, D_TILE_A + 16 * DUST_TILE[i] + k);
+    /* hurt in a slide: anim $11 = sprites $0D, $0E alternating (0D:$BE00/$BF00 -> record, B800/BA00 -> defs) */
+    {
+        unsigned ar = mm4_byte(0x0D, 0xBE00 + 0x11) | (unsigned)mm4_byte(0x0D, 0xBF00 + 0x11) << 8;
+        uint8_t uniq[HURT_TILES];
+        int nu = 0;
+        if (mmb(ar + 1) != 2 || mmb(ar + 2) != 0x0D || mmb(ar + 3) != 0x0E) return 0;
+        for (int s = 0; s < 2; s++) {
+            unsigned sid = s == 0 ? 0x0D : 0x0E;
+            unsigned dd = mm4_byte(0x0D, 0xB800 + sid) | (unsigned)mm4_byte(0x0D, 0xBA00 + sid) << 8;
+            Pose *ps = &d->hurt[s];
+            ps->n = mmb(dd) + 1;
+            unsigned oi = mmb(dd + 1);
+            if (ps->n > 11) return 0;
+            for (int side = 0; side < 2; side++) {
+                unsigned o = mm4_byte(0x0D, 0xBC00 + oi + (unsigned)side) | (unsigned)mm4_byte(0x0D, 0xBD00 + oi + (unsigned)side) << 8;
+                for (int i = 0; i < ps->n; i++) {
+                    Off *of = side ? &ps->right[i] : &ps->left[i];
+                    of->dy = (int8_t)mmb(o + 2 * (unsigned)i);
+                    of->dx = (int8_t)mmb(o + 2 * (unsigned)i + 1);
+                }
+            }
+            for (int i = 0; i < ps->n; i++) {
+                uint8_t tile = mmb(dd + 2 + 2 * (unsigned)i);
+                ps->attr[i] = mmb(dd + 3 + 2 * (unsigned)i);
+                int k = 0;
+                while (k < nu && uniq[k] != tile) k++;
+                if (k == nu) {
+                    if (nu >= HURT_TILES) return 0;
+                    uniq[nu++] = tile;
+                }
+                ps->slot[i] = (uint8_t)k;
+            }
+        }
+        for (int k = 0; k < nu; k++)
+            for (int b = 0; b < 16; b++) d->hurt_pix[k][b] = mm4_byte(D_TILE_B, D_TILE_A + 16 * uniq[k] + b);
+    }
     /* the timer: LDA #$1A at 3C:8184 (operand at 8185) */
     d->timer_frames = mm4_byte(D_SLIDE_TIMER_B, D_SLIDE_TIMER_A);
     /* sanity: the first part is the face tile 2F, palette 1, and the timer is 26 */
@@ -146,19 +192,20 @@ static int load_data(void) {
 }
 
 /* ---- the tile manager (frame end) ---- */
-static uint8_t s_slots[SLIDE_PARTS + 3];
-static uint8_t s_allpix[SLIDE_PARTS + 3][16];
+static uint8_t s_slots[POOL];
+static uint8_t s_allpix[POOL][16];
 static void tiles_prepare(void) {
     for (int i = 0; i < SLIDE_PARTS; i++) { s_slots[i] = SLOT_SLIDE[i]; memcpy(s_allpix[i], s_data.pix[i], 16); }
     for (int i = 0; i < 3; i++) { s_slots[SLIDE_PARTS + i] = SLOT_DUST[i]; memcpy(s_allpix[SLIDE_PARTS + i], s_data.dust_pix[i], 16); }
+    for (int i = 0; i < HURT_TILES; i++) { s_slots[SLIDE_PARTS + 3 + i] = SLOT_HURT[i]; memcpy(s_allpix[SLIDE_PARTS + 3 + i], s_data.hurt_pix[i], 16); }
 }
 static void tiles_give(void) {
-    mm2_bp_tiles_take(s_slots, (const uint8_t (*)[16])s_allpix, SLIDE_PARTS + 3, S.backup, &S.bk_valid);
+    mm2_bp_tiles_take(s_slots, (const uint8_t (*)[16])s_allpix, POOL, S.backup, &S.bk_valid);
     S.tiles_in = 1;
 }
 static void tiles_return(void) {
     if (!S.tiles_in) return;
-    mm2_bp_tiles_return(s_slots, (const uint8_t (*)[16])s_allpix, SLIDE_PARTS + 3, S.backup, S.bk_valid);
+    mm2_bp_tiles_return(s_slots, (const uint8_t (*)[16])s_allpix, POOL, S.backup, S.bk_valid);
     S.tiles_in = 0;
 }
 
@@ -183,6 +230,31 @@ static void end_slide(int reason, int to_standing) {
     }
 }
 
+/* Mega Man 4 also refuses to stand up under a solid object (a platform or lift) that overlaps the standing box.
+ * Mega Man 2's standable objects are the enemy-slot list ($160 half-width, $170 surface Y, objects $10-$1F) and
+ * the item platforms ($5A0/$5A3 for objects 2-4); a standable object blocks when it is within the slider's width
+ * and its body overlaps the standing head room (y-12 .. y+1).  The body is taken as surface Y .. surface Y +
+ * 2 * (centre - surface), centre = the object's Y. */
+static int solid_object_above(void) {
+    int mx = (int)RAM(A_obj_x) + (int)RAM(A_obj_screen) * 256, my = obj_y();
+    for (int pass = 0; pass < 2; pass++) {
+        int n = pass == 0 ? 16 : 3;
+        for (int i = 0; i < n; i++) {
+            int half = RAM((uint16_t)((pass == 0 ? 0x160 : 0x5A0) + i));
+            if (!half) continue;
+            int slot = pass == 0 ? 0x10 + i : 2 + i;
+            if (!(RAM((uint16_t)(A_obj_flag + slot)) & OBJ_EXISTS)) continue;
+            int surf = RAM((uint16_t)((pass == 0 ? 0x170 : 0x5A3) + i)), cy = RAM((uint16_t)(A_obj_y + slot));
+            int ox = RAM((uint16_t)(A_obj_x + slot)) + RAM((uint16_t)(A_obj_screen + slot)) * 256;
+            if (abs(ox - mx) >= half + 14) continue;
+            int bottom = surf + 2 * (cy - surf);
+            if (bottom < surf) bottom = surf + 8;
+            if (surf <= my + 1 && bottom >= my - 12) return 1;
+        }
+    }
+    return 0;
+}
+
 /* stand-up: is the standing box above the slider free?  (Mega Man 4: probe y-14 at x-14/0/+14 in slide
  * coordinates; here the standing head line, y-12, at the same x spread.)  True when free. */
 static int stand_free(void) {
@@ -194,7 +266,7 @@ static int stand_free(void) {
         if (c != 0 && c != 4 && c != 2) ok = 0;    /* solid or spike above: blocked */
     }
     cyc_mod_isolate_end();
-    return ok;
+    return ok && !solid_object_above();
 }
 
 /* The same probe Mega Man 4 gates the jump-out on: the head clear of everything (type exactly 0). */
@@ -254,20 +326,45 @@ static void start_slide(void) {
     }
 }
 
-/* before the game's handler this frame */
-static void slide_pre(void) {
+/* Hit while sliding (Mega Man 4: 3C:85DD): no knockback, the slide hit box and a hurt animation for 27 frames
+ * (anim $11), then back to the slide state with its timer at 0, which stands up at once.  Mega Man 2's hit routine
+ * has applied the damage, invincibility and the hit spark; the knockback it set is cancelled and the handler is
+ * skipped for the hurt frames. */
+static int hurt_hold(void) {
+    POKE(Z_status, 5);
+    POKE(Z_hit_type, 0);
+    POKE(Z_scroll_dir, 0);
+    POKE(A_xspd, 0);
+    POKE(A_xspd_frac, 0);
+    POKE(A_yspd, 0xFF);
+    POKE(A_yspd_frac, 0xC0);
+    S.hurt_age++;
+    if (--S.hurt == 0) S.timer = 0;
+    S.stamp_dispatch = 0;
+    return 1;
+}
+
+/* before the game's handler this frame; nonzero = skip the handler */
+static int slide_pre(void) {
     if (!S.active) {
         if (can_start()) start_slide();
-        if (!S.active) return;
+        if (!S.active) return 0;
+    } else if (S.hurt) {
+        return hurt_hold();
+    } else if (RAM(Z_status) == 2) {                       /* hit during the last frame */
+        S.hurt = HURT_FRAMES;
+        S.hurt_age = 0;
+        s_stat[ST_HURT]++;
+        return hurt_hold();
     } else {
         /* a slide in progress: the game must still think Mega Man runs */
-        if (RAM(Z_status) != 5) { end_slide(ST_END_OTHER, 0); return; }
+        if (RAM(Z_status) != 5) { end_slide(ST_END_OTHER, 0); return 0; }
     }
     uint8_t held = RAM(Z_joy_held), fresh = RAM(Z_joy_new);
     uint8_t dirbit = S.dir ? BTN_RIGHT : BTN_LEFT, opp = S.dir ? BTN_LEFT : BTN_RIGHT;
     /* A: with Down held it is nothing; without, it jumps out when the head is clear */
     if (fresh & BTN_A) {
-        if (!(held & BTN_DOWN) && jump_free()) { end_slide(ST_END_JUMP, 0); return; }
+        if (!(held & BTN_DOWN) && jump_free()) { end_slide(ST_END_JUMP, 0); return 0; }
         fresh &= (uint8_t)~BTN_A;
     }
     /* reverse: the opposite direction turns the slide around and ends its timer */
@@ -277,8 +374,8 @@ static void slide_pre(void) {
         s_stat[ST_REVERSE]++;
         dirbit = S.dir ? BTN_RIGHT : BTN_LEFT;
     }
-    /* the game's turn/run code sees the slide direction held; no shooting while sliding */
-    /* no climbing while sliding: Up/Down must not reach the game's ladder code (Down at a ladder top climbs down) */
+    /* the game's turn/run code sees the slide direction held; no shooting while sliding; no climbing: Up/Down must
+     * not reach the game's ladder code (Down at a ladder top climbs down) */
     held = (uint8_t)((held & ~(BTN_LEFT | BTN_RIGHT | BTN_B | BTN_UP | BTN_DOWN)) | dirbit);
     fresh &= (uint8_t)~(BTN_B | BTN_LEFT | BTN_RIGHT | BTN_UP | BTN_DOWN);
     fresh |= dirbit;
@@ -289,12 +386,17 @@ static void slide_pre(void) {
     S.x_before = RAM(A_obj_x);
     S.scr_before = RAM(A_obj_screen);
     S.stamp_dispatch = 1;
+    return 0;
 }
 
 /* after the game's handler this frame: wall, countdown, stand-up */
 static void slide_post(void) {
-    if (!S.active || !S.stamp_dispatch) return;
+    if (!S.active || !S.stamp_dispatch || S.hurt) return;
     S.stamp_dispatch = 0;
+    if (RAM(Z_scroll_dir) && RAM(Z_status) == 5) {   /* a door or screen change: the game scrolls Mega Man itself */
+        end_slide(ST_END_OTHER, 1);
+        return;
+    }
     uint8_t st = RAM(Z_status);
     if (st != 5) {                       /* no ground (it fell), a hit, a ladder... */
         end_slide(st == 6 ? ST_END_FALL : ST_END_OTHER, 0);
@@ -311,8 +413,7 @@ static void slide_post(void) {
 
 int mm2_slide_dispatch(void) {   /* _run_megaman: status dispatch */
     slide_post();                /* a loop whose after-run site did not run (boss intros, Wily 5) */
-    slide_pre();
-    return 0;
+    return slide_pre();
 }
 
 int mm2_slide_after_run(void) {  /* main loop: after _run_megaman */
@@ -320,7 +421,7 @@ int mm2_slide_after_run(void) {  /* main loop: after _run_megaman */
     return 0;
 }
 
-/* _object_common entered for the object in $2B: Mega Man's slide pose replaces his running frame */
+/* _object_common entered for the object in $2B: Mega Man 4's slide (or hurt) pose replaces his running frame */
 int mm2_slide_object_begin(void) {
     if (!S.active || RAM(Z_sprite_slot) != 0) return 0;
     int z06 = RAM(0x06);
@@ -328,24 +429,27 @@ int mm2_slide_object_begin(void) {
     int right = (RAM(A_obj_flag) & OBJ_FACING_RIGHT) != 0;
     int x = (int)RAM(A_obj_x) - (int)RAM(Z_scroll_x);
     int y = RAM(A_obj_y) + 2;                         /* Mega Man 4: slide Y = standing Y + 2 */
-    int cam_hi = (int)RAM(A_obj_screen) - (int)RAM(Z_screen_id);
-    (void)cam_hi;
     CycModRegs r;
-    for (int i = 0; i < SLIDE_PARTS; i++) {
-        const Off *o = right ? &d->right[i] : &d->left[i];
+    cyc_mod_regs(&r);
+    /* hurt: anim $11 alternates body ($0D) and sparks ($0E), 3 frames each */
+    const Pose *hp = S.hurt ? &d->hurt[((S.hurt_age ? S.hurt_age - 1 : 0) / 3) & 1] : NULL;
+    int n = hp ? hp->n : SLIDE_PARTS;
+    for (int i = 0; i < n; i++) {
+        const Off *o = hp ? (right ? &hp->right[i] : &hp->left[i]) : (right ? &d->right[i] : &d->left[i]);
         int px = x + o->dx;
         if (px < 0 || px > 255) continue;             /* the game hides a part off the screen without using a slot */
-        if (z06 > 0xFC) { cyc_mod_regs(&r); r.p |= 1; cyc_mod_set_regs(&r); return 1; }   /* OAM full: carry set */
+        if (z06 > 0xFC) { r.p |= 1; cyc_mod_set_regs(&r); return 1; }   /* OAM full: carry set */
         int py = y + o->dy;
-        POKE(A_oam + z06 + 0, (uint8_t)py);
-        POKE(A_oam + z06 + 1, SLOT_SLIDE[i]);
-        POKE(A_oam + z06 + 2, (uint8_t)(d->attr[i] ^ (right ? 0x40 : 0)));
-        POKE(A_oam + z06 + 3, (uint8_t)px);
+        uint8_t tile = hp ? SLOT_HURT[hp->slot[i]] : SLOT_SLIDE[i];
+        uint8_t attr = hp ? hp->attr[i] : d->attr[i];
+        POKE((uint16_t)(A_oam + z06 + 0), (uint8_t)py);
+        POKE((uint16_t)(A_oam + z06 + 1), tile);
+        POKE((uint16_t)(A_oam + z06 + 2), (uint8_t)(attr ^ (right ? 0x40 : 0)));
+        POKE((uint16_t)(A_oam + z06 + 3), (uint8_t)px);
         z06 += 4;
     }
     POKE(0x06, (uint8_t)z06);
     S.pose_drawn = 1;
-    cyc_mod_regs(&r);
     r.p &= (uint8_t)~1;                               /* CLC: drawn */
     cyc_mod_set_regs(&r);
     return 1;                                         /* handled: returns like the routine's RTS */
@@ -435,7 +539,7 @@ int mm2_slide_state_set(const uint8_t *buf, int len) {
 }
 
 int mm2_slide_json(char *buf, int cap) {
-    return snprintf(buf, (size_t)cap, "\"slide\":{\"on\":%d,\"active\":%d,\"timer\":%d,\"dir\":%d,\"tiles\":%d,\"dust\":%d,\"starts\":%llu,\"blocked\":%llu}",
-                    s_on, S.active, S.timer, S.dir, S.tiles_in, S.dust_on, (unsigned long long)s_stat[ST_START],
-                    (unsigned long long)s_stat[ST_BLOCKED]);
+    return snprintf(buf, (size_t)cap, "\"slide\":{\"on\":%d,\"active\":%d,\"timer\":%d,\"dir\":%d,\"tiles\":%d,\"dust\":%d,\"hurt\":%d,\"starts\":%llu,\"blocked\":%llu,\"hurts\":%llu}",
+                    s_on, S.active, S.timer, S.dir, S.tiles_in, S.dust_on, S.hurt, (unsigned long long)s_stat[ST_START],
+                    (unsigned long long)s_stat[ST_BLOCKED], (unsigned long long)s_stat[ST_HURT]);
 }

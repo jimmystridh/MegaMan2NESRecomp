@@ -48,6 +48,8 @@ def main():
     fields = a.fields.split(',')
     print('f   ' + ' '.join(f'{f:>11}' for f in fields))
     for line in log.read_text().splitlines():
+        if not line.startswith('{'):
+            continue
         j = json.loads(line)
         if not (a.first <= j['frame'] <= a.last):
             continue

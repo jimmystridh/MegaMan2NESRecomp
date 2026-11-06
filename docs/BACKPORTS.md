@@ -62,11 +62,12 @@ Mega Man 4 reference: state 0 `3C:8130`, slide init `3C:8156`, slide frame
 | Terrain probes | feet y+10 at x-14/0/+14, sides x+-15 at y+0/+9, head y+0 | feet at x+-14, sides x+-15 at y+2/+6/+11 (MM2's three side probes), set by ROM read overrides that exist only while a slide runs |
 | Wall | ends the slide (after the stand-up test) | same |
 | Ledge | ends the slide, falls; 1-tile gaps are crossed (feet probe +-14) | same |
-| Low ceiling | stand-up blocked if the head probe (y-14, x-14/0/+14) is solid: the slide continues and can reverse | same with MM2's standing head line (y-12), probes by the game's own `_appearing_block_collision` in an isolated call; solid objects above are not checked (gap) |
+| Low ceiling | stand-up blocked if the head probe (y-14, x-14/0/+14) is solid: the slide continues and can reverse | same with MM2's standing head line (y-12), probes by the game's own `_appearing_block_collision` in an isolated call, plus MM2's standable objects (enemy-slot platforms `$160/$170`, Item-1/2/3 platforms `$5A0/$5A3`) overlapping the standing head room |
 | A while sliding | with Down: nothing; without Down: jump-out if the head is clear (probe type exactly 0, so not underwater / under a ladder) | same; the jump is MM2's own jump |
 | Opposite direction | turns, one step, then the stand-up test (ends it in open space) | same |
 | B | no buster during a slide | same; a charge in progress keeps counting and fires when the slide ends |
-| Hit while sliding | stays crouched, no knockback | MM2's own hurt (knockback) ends the slide (documented deviation) |
+| Hit while sliding | slide hit box, no knockback, hurt anim `$11` (sprites `$0D` body / `$0E` sparks, 3 frames each) for 27 frames, then the slide's timer is 0 and it stands up | same: MM2's hit routine applies damage, 111 frames of invincibility and the spark; the knockback it sets is cancelled and MM2's handler is skipped for the 27 hurt frames, drawing MM4's two poses (read from the ROM) |
+| Door / screen change while sliding | no special case | the slide ends (the game scrolls Mega Man itself) |
 | Hurt box | slide anim: 8 px shorter, centre 2 lower | same, by adjusting the compare at `_object_hit` |
 | Dust | object type 1, 3 tiles for 8/9/9 frames, 26-frame life, fixed in the world, flipped with the pre-slide facing | same |
 | Sound | none | none |
@@ -98,7 +99,7 @@ Reference: prelude `3C:804A`, fire routine `3C:8CCC`, flash tables `3C:926D`.
 | Spawn | X+16 right / X-15 left, Y-1 | same |
 | One full shot at a time | blocks every new shot while it flies | same (B press is masked; it still starts a charge) |
 | Charged during a slide | released during a slide, fires after | same |
-| Pause | frozen; in-flight shots vanish on resume | frozen (MM2's own pause); shots stay (gap) |
+| Pause / menu | counter frozen (and 36 frames more after the fade-in); all shots deleted when the pause closes | MM2's `_home_open_menu` refuses to open while any weapon object exists (slots 2-15), so a charged shot can never be in flight at a pause (same rule as a lemon); counter, flash and a held B freeze across the menu and resume on close (no post-close freeze: MM2's menu has no fade-in to wait for) |
 
 ### Damage mapping
 
@@ -115,20 +116,41 @@ Atomic Fire. A full shot is kept (the `LSR` is undone) when the target's HP
 is below the final damage, i.e. exactly when the hit kills it; bosses are
 treated the same.
 
+## Sound audit (charge)
+
+Mega Man 4: request in game frame N reaches the driver in the NMI after N (frame 0: channel reset only), first
+tone one NMI later. Here a request made during frame N is held until the frame-end call (`mm2_audio_frame_end`)
+and the driver is ticked on the 60 Hz sample grid from then, so the first tone is one tick after the request,
+as on the console. Verified against the reference register streams (0 mismatches over 76/14/14/17 ticks for
+`$22/$21/$27/$3D`): charge start `$22` at counter `$32` (press + 49 frames, 72 tone frames), `$27` at every wrap
+of the `$5C`-`$63` loop (every 8 frames, replacing `$22` at its 50th frame exactly as priority 7 = 7 does),
+`$21` on a half release, `$3D` (triangle + noise) on a full release. MM2's own lemon and hit sounds are untouched.
+Not reproduced: MM4's driver silences music channels under a sound; the overlay mixes over MM2's music instead.
+
 ## Known gaps
 
-* Solid objects (Item-1/2/3 platforms, lifts) are not tested by the slide's
-  stand-up check.
-* Being hit during a slide uses MM2's hurt instead of MM4's crouched hurt.
-* A full shot's pass-through against a flashing boss follows MM2's boss flow
-  (the boss's own immunity frames), not MM4's order of checks.
-* The audio overlay mixes with the game's own music/effects; MM4's driver
-  silences music channels under a sound, this one does not.
+* A hit during a slide keeps MM2's 111 frames of invincibility (MM4: 60).
+* A full shot's pass-through against a flashing boss follows MM2's boss flow (the boss's own immunity frames),
+  not MM4's order of checks.
+* The audio overlay mixes with the game's own music/effects; MM4's driver silences music channels under a sound.
 * Online play: the mods require local play (`nes_mod_set_local_only`).
-* Widescreen: the slide pose, dust and charged shots are written straight to
-  OAM; the widescreen mod treats them as foreign sprites. See "Merge notes".
+* Stock Mega Man 2 stages: no floor-to-ceiling gap under 24 px was found in the horizontal scrolling runs, so the
+  "stay low" rule is exercised only by constructed cases (a fake solid object above the slider, with the camera
+  following, `qa/bp/sheets/solid_sheet.png`; tile probes in a map region read as horizontal).
 
 ## Merge notes (feat/widescreen)
+
+* **Sprites.** The slide/hurt pose, its dust and the charged shots are written straight into OAM at the
+  `_object_common` entry (`$CE69`, handled return) and `_draw_sprites_done` (`$CCE5`), so the widescreen
+  mod's `object-begin`/`part`/`part-emit` hooks never see their parts. They must be treated as *native*
+  sprites, not foreign ones: for the object in `$2B` (slot 0 = Mega Man, slots 2-4 = buster/charged shots)
+  the part positions are `x = obj_x - camera_x + dx` exactly as `_object_common` computes them (facing right:
+  mirrored dx and attr ^ $40), so the widescreen sprite list can read the entries this mod writes from OAM
+  after `_object_common` returns, anchored to that object's world X (not to the 4:3 column), the same way it
+  does for the game's own parts. Concretely: register the widescreen post-draw hook at the *return* of the
+  draw (after this mod's handled return, or at `_skip_draw`) and attribute the OAM entries written since the
+  site's entry ($06 before/after) to the object in `$2B`; the dust (written at `$CCE5`) belongs to world X =
+  its own fixed X.
 
 * `cyc_host_extras()` is defined once, in `src/mm2_host.c`, which merges each
   mod's `CycHostExtras` fragment. Widescreen's `mm2_ws.c` must expose its table
