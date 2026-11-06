@@ -427,7 +427,8 @@ int mm2_slide_object_begin(void) {
     int z06 = RAM(0x06);
     const SlideData *d = &s_data;
     int right = (RAM(A_obj_flag) & OBJ_FACING_RIGHT) != 0;
-    int x = (int)RAM(A_obj_x) - (int)RAM(Z_scroll_x);
+    /* camera-relative X from the 16-bit positions (the low bytes alone wrap when the camera's X byte is above the object's) */
+    int x = ((int)RAM(A_obj_screen) << 8 | RAM(A_obj_x)) - ((int)RAM(Z_screen_id) << 8 | RAM(Z_scroll_x));
     int y = RAM(A_obj_y) + 2;                         /* Mega Man 4: slide Y = standing Y + 2 */
     CycModRegs r;
     cyc_mod_regs(&r);
