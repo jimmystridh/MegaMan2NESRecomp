@@ -81,13 +81,16 @@ static inline void    POKE(uint16_t a, uint8_t v) { cyc_mod_poke(a, v); }
 /* The widescreen mod (when built in) draws sprites from its own list; parts this mod writes to OAM are reported to it
  * with their true camera-relative X (mm2_ws.h mm2_sprites_add_native) so they render in the margins. */
 #ifdef MM2_HAS_WIDESCREEN
-void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key);
+int  mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key);
 void mm2_sprites_set_object(int slot);
+void mm2_sprites_set_part_tile(int part, int tile);
 #define BP_WIDE_PART(rel, y, tile, attr, slot, key) mm2_sprites_add_native(rel, y, tile, attr, slot, key)
 #define BP_SET_OBJECT(slot) mm2_sprites_set_object(slot)
+#define BP_SET_PART_TILE(part, tile) mm2_sprites_set_part_tile(part, tile)
 #else
-#define BP_WIDE_PART(rel, y, tile, attr, slot, key) ((void)0)
+#define BP_WIDE_PART(rel, y, tile, attr, slot, key) (-1)
 #define BP_SET_OBJECT(slot) ((void)0)
+#define BP_SET_PART_TILE(part, tile) ((void)0)
 #endif
 #define BP_OBJECT_DUST 0x1F      /* parts drawn after the last object (the slide's dust) belong to no object */
 /* X of a world position (screen * 256 + x) relative to the camera (screen id * 256 + scroll x) */

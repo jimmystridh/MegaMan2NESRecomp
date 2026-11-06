@@ -182,11 +182,11 @@ static int hud_bar_hook(uint16_t addr) {
 
 static int s_add_obj = -1;
 void mm2_sprites_set_object(int slot) { s_add_obj = slot; }
-void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key) {
-    if (!s_enabled || cyc_mod_isolated()) return;     /* never from an isolated call (the 4:3-spawn previews) */
+int mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key) {
+    if (!s_enabled || cyc_mod_isolated()) return -1;     /* never from an isolated call (the 4:3-spawn previews) */
     if (s_b.count >= MM2_MAX_PARTS) {
         s_stat[ST_OVERFLOW]++;
-        return;
+        return -1;
     }
     Mm2Part *p = &s_b.parts[s_b.count];
     p->rel = (int16_t)rel;
@@ -199,6 +199,12 @@ void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, in
     if (oam_slot >= 0 && oam_slot < 64) s_b.owner[oam_slot] = s_b.count;
     s_b.count++;
     s_stat[ST_PARTS]++;
+    return s_b.count - 1;
+}
+
+void mm2_sprites_set_part_tile(int part, int tile) {
+    if (!s_enabled || part < 0 || part >= s_b.count) return;
+    s_b.parts[part].tile = (uint8_t)tile;
 }
 
 static int cmp_key(const void *a, const void *b) {
@@ -267,7 +273,11 @@ static int oam_dma_hook(uint16_t addr) {
         int pi = s_b.owner[s];
         if (pi < 0) continue;
         const uint8_t *o = f->oam + s * 4;
-        const Mm2Part *p = &s_b.parts[pi];
+        Mm2Part *p = &s_b.parts[pi];
+        /* the attribute can still change after the part hook (the behind-background bit of some stages): the page
+         * the PPU gets is the truth for what the part looks like; the copy already in f->parts is updated too */
+        p->attr = o[2];
+        if (pi < n) f->parts[pi].attr = o[2];        /* f->parts[0..s_b.count) is s_b.parts in order */
         if (o[0] != p->y || o[1] != p->tile || o[2] != p->attr || (p->rel >= 0 && p->rel <= 255 && o[3] != (uint8_t)p->rel)) s_mism++;
     }
     qsort(f->parts, (size_t)n, sizeof f->parts[0], cmp_key);

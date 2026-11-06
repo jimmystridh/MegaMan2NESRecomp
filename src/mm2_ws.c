@@ -343,7 +343,7 @@ static void dump_parts(void) {
     fprintf(f, "F%ld valid=%d count=%d:", n++, g_mm2_frame.valid, g_mm2_frame.count);
     for (int i = 0; i < g_mm2_frame.count; i++) { const Mm2Part *p = &g_mm2_frame.parts[i]; fprintf(f, " [%d,%02X,%02X,%02X,k%d,f%d]", p->rel, p->y, p->tile, p->attr, p->key, p->flags); }
     fprintf(f, "\n inv=%02X st=%02X OAM:", mm2_ram[0x4B], mm2_ram[0x2C]);
-    for (int s = 0; s < 64; s++) { const uint8_t *o = mm2_ram + 0x200 + s * 4; if (o[0] < 0xEF) fprintf(f, " %d:%02X/%02X/%02X/%02X", s, o[0], o[1], o[2], o[3]); }
+    for (int s = 0; s < 64; s++) { const uint8_t *o = g_mm2_frame.oam + s * 4; if (o[0] < 0xEF) fprintf(f, " %d:%02X/%02X/%02X/%02X", s, o[0], o[1], o[2], o[3]); }
     fprintf(f, "\n");
 }
 

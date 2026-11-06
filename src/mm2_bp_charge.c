@@ -18,6 +18,7 @@
 #include "mm2_bp.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---- donor locations (payload offsets) ---- */
@@ -27,11 +28,13 @@ enum {
 };
 static const uint8_t MM4_NORMAL[3] = { 0x0F, 0x2C, 0x11 };
 
-/* Tile slots borrowed for the shot's 6 tiles.  They are chosen every frame the shot is drawn: Mega Man's pose tiles
- * (0x00-0x5F; every pose shares some with the others, e.g. the plain jump uses the teleport beam's 2F-52) are the
- * only users of that range, so the shot takes the ids of it that no sprite in this frame's OAM uses (and the slide's
- * own borrowed ids).  The ids are fixed while they stay free, and are never chosen from outside the range. */
-enum { POOL_LO = 0x00, POOL_HI = 0x5F };
+/* Tile slots borrowed for the shot's 6 tiles.  A fixed set cannot be right: Mega Man's poses share tiles (the plain
+ * jump uses the teleport beam's 2F-52) and some stages' enemies use low ids too.  They are chosen at the END of every
+ * frame the shot is drawn, when the OAM page is final: the ids no sprite on it uses (and none of the slide's own).
+ * The shot's OAM entries and its wide parts are written with placeholders while drawing and retiled then.  The ids
+ * are kept while they stay free. */
+enum { POOL_LO = 0x00, POOL_HI = 0xFF, MAX_ENT = 48 };
+typedef struct { int16_t part; int8_t slot; uint8_t idx; } ShotEnt;    /* wide part index (-1), OAM slot (-1), pool index */
 
 enum { KIND_NONE = 0, KIND_HALF = 1, KIND_FULL = 2 };
 typedef struct { uint8_t kind, age, dir, anim, frame, tick; } Shot;
@@ -42,10 +45,11 @@ typedef struct {
     uint8_t pending;           /* released during a slide: the counter value to fire when it ends (0 none) */
     uint8_t shot_drawn;        /* a charged shot is in this frame's OAM */
     uint8_t tiles_in, bk_valid;
-    uint8_t cur_valid;         /* cur[] was chosen for this frame */
-    uint8_t cur[6];            /* tile ids the shot is drawn with this frame */
+    uint8_t nents;
+    uint8_t cur[6];            /* tile ids the shot is drawn with this frame (chosen at its end) */
     uint8_t pool[6];           /* tile ids holding the shot's tiles in CHR RAM (valid while tiles_in) */
     uint64_t mine;             /* OAM slots written by shots this frame */
+    ShotEnt ents[MAX_ENT];     /* every entry / part the shots wrote this frame */
     uint8_t  last_need;        /* the last frame's OAM page needed our tiles (kept through a frame with no sprite pass) */
     uint8_t keep_slot, keep_flag, keep_valid;
     uint16_t keep_hp;
@@ -280,9 +284,9 @@ static int sprite_for(const Shot *sh) {          /* index into s_spr (sid - 0x31
     return ar->spr[sh->frame] - SID_FIRST;
 }
 
-/* Choose this frame's 6 tile ids (first shot drawn in a frame).  Used = every tile of the OAM page the game has
- * written that is not a shot of ours from the last frame (stale or fresh: conservative). */
-static void pick_pool(void) {
+/* This frame's 6 tile ids: the first free ones, the current pool kept while it is free.  The OAM page must be final.
+ * Used = every tile of the page that is not one of our shots' entries. */
+static void choose_pool(uint8_t out[6]) {
     uint8_t used[256] = { 0 };
     for (int s = 0; s < 64; s++) {
         if (C.mine >> s & 1) continue;
@@ -291,22 +295,19 @@ static void pick_pool(void) {
     }
     int keep = C.tiles_in;
     for (int i = 0; keep && i < 6; i++) if (used[C.pool[i]]) keep = 0;
-    if (keep) memcpy(C.cur, C.pool, 6);
-    else {
-        int n = 0;
-        for (int id = POOL_HI; id >= POOL_LO && n < 6; id--) {
-            if (used[id] || mm2_slide_owns_tile(id)) continue;
-            C.cur[n++] = (uint8_t)id;
-        }
-        for (; n < 6; n++) C.cur[n] = C.cur[0];       /* unreachable: the range holds 96 ids */
+    if (keep) { memcpy(out, C.pool, 6); return; }
+    int n = 0;
+    for (int id = POOL_HI; id >= POOL_LO && n < 6; id--) {
+        if (used[id] || mm2_slide_owns_tile(id)) continue;
+        out[n++] = (uint8_t)id;
     }
-    C.cur_valid = 1;
-    C.mine = 0;
+    for (; n < 6; n++) out[n] = out[0];             /* unreachable: a page holds at most 64 tiles */
 }
 
-static int slot_of_tile(uint8_t tile) {
-    for (int i = 0; i < 6; i++) if (TILE_OF_SLOT[i] == tile) return C.cur[i];
-    return C.cur[0];
+/* while drawing: the pool index (the real id is chosen at the frame's end) */
+static int pool_index(uint8_t tile) {
+    for (int i = 0; i < 6; i++) if (TILE_OF_SLOT[i] == tile) return i;
+    return 0;
 }
 
 /* _object_common for a charged shot's slot: Mega Man 4's sprite replaces the lemon's */
@@ -321,20 +322,26 @@ int mm2_charge_object_begin(void) {
     int slot0 = z06 >> 2;
     CycModRegs r;
     cyc_mod_regs(&r);
-    if (!C.cur_valid) pick_pool();
+    if (!C.shot_drawn) { C.nents = 0; C.mine = 0; }       /* the first shot of this page */
     for (int i = 0; i < sd->n; i++) {
         int px = cx + sd->dx[right][i], py = y + sd->dy[right][i];
-        uint8_t wtile = (uint8_t)slot_of_tile(sd->tile[i]), wattr = (uint8_t)(sd->attr[i] ^ (right ? 0x40 : 0));
+        int pi = pool_index(sd->tile[i]);
+        uint8_t wtile = C.pool[pi], wattr = (uint8_t)(sd->attr[i] ^ (right ? 0x40 : 0));
         if (px < 0 || px > 255) {
-            if (py <= 0xEE && py >= 0) BP_WIDE_PART(px, py, wtile, wattr, -1, slot0);
+            if (py <= 0xEE && py >= 0) {
+                int part = BP_WIDE_PART(px, py, wtile, wattr, -1, slot0);
+                if (part >= 0 && C.nents < MAX_ENT) { C.ents[C.nents].part = (int16_t)part; C.ents[C.nents].slot = -1; C.ents[C.nents++].idx = (uint8_t)pi; }
+            }
             continue;
         }
         if (z06 > 0xFC) { r.p |= 1; cyc_mod_set_regs(&r); return 1; }
+        int part = -1;
         if (py > 0xEE || py < 0) py = 0xF8;
-        else BP_WIDE_PART(px, py, wtile, wattr, z06 >> 2, z06 >> 2);
+        else part = BP_WIDE_PART(px, py, wtile, wattr, z06 >> 2, z06 >> 2);
         C.mine |= 1ull << (z06 >> 2);
+        if (C.nents < MAX_ENT) { C.ents[C.nents].part = (int16_t)part; C.ents[C.nents].slot = (int8_t)(z06 >> 2); C.ents[C.nents++].idx = (uint8_t)pi; }
         POKE((uint16_t)(A_oam + z06), (uint8_t)py);
-        POKE((uint16_t)(A_oam + z06 + 1), (uint8_t)slot_of_tile(sd->tile[i]));
+        POKE((uint16_t)(A_oam + z06 + 1), wtile);
         POKE((uint16_t)(A_oam + z06 + 2), (uint8_t)(sd->attr[i] ^ (right ? 0x40 : 0)));
         POKE((uint16_t)(A_oam + z06 + 3), (uint8_t)px);
         z06 += 4;
@@ -431,15 +438,25 @@ void mm2_charge_frame_end(void) {
     int drawn = C.shot_drawn;
     C.last_need = (uint8_t)need;
     C.shot_drawn = 0;
-    C.cur_valid = 0;
-    if (need && !drawn) return;                      /* lag frame: tiles stay as they are */
+    if (need && !drawn) return;                      /* lag frame: the page, its tiles and the pool stay */
     if (need) {
-        /* the ids chosen must not be drawn by anything but our shots */
+        choose_pool(C.cur);
+        for (int e = 0; e < C.nents; e++) {              /* retile what was drawn with placeholders */
+            uint8_t id = C.cur[C.ents[e].idx];
+            if (C.ents[e].slot >= 0) POKE((uint16_t)(A_oam + C.ents[e].slot * 4 + 1), id);
+            BP_SET_PART_TILE(C.ents[e].part, id);
+        }
+        /* self-check: nothing but our shots draws the ids chosen (the clash counter stays 0) */
         for (int s = 0; s < 64; s++) {
             if (C.mine >> s & 1) continue;
             if (RAM((uint16_t)(A_oam + s * 4)) >= 0xEF) continue;
             uint8_t t = RAM((uint16_t)(A_oam + s * 4 + 1));
-            for (int i = 0; i < 6; i++) if (C.cur[i] == t) { s_stat[ST_CLASH]++; break; }
+            for (int i = 0; i < 6; i++) if (C.cur[i] == t) {
+                s_stat[ST_CLASH]++;
+                if (getenv("MM2BP_CLASH_LOG"))
+                    fprintf(stderr, "[clash] slot %d tile %02X pool %02X%02X%02X%02X%02X%02X\n", s, t, C.cur[0], C.cur[1], C.cur[2], C.cur[3], C.cur[4], C.cur[5]);
+                break;
+            }
         }
         if (C.tiles_in && memcmp(C.cur, C.pool, 6) == 0) return;
         if (C.tiles_in) { mm2_bp_tiles_return(C.pool, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid); C.tiles_in = 0; }
@@ -454,7 +471,9 @@ void mm2_charge_frame_end(void) {
 int mm2_charge_tiles_pending(void) {
     if (!need_now()) return C.tiles_in != 0;
     if (!C.shot_drawn) return 0;                    /* lag frame: same page, same tiles */
-    return !C.tiles_in || memcmp(C.cur, C.pool, 6) != 0;
+    uint8_t cur[6];
+    choose_pool(cur);
+    return !C.tiles_in || memcmp(cur, C.pool, 6) != 0;
 }
 
 int mm2_charge_state_get(uint8_t *buf, int cap) {

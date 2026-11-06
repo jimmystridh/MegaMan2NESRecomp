@@ -100,7 +100,8 @@ int mm2_view_left(int cam, int width, int run_left, int run_right, int *native_x
  * each part here, with its true X relative to the camera (world X - camera X, unclamped) and the OAM slot it took
  * (-1 when the part is outside the native 256 columns and was not written), so the wide compositor draws it like a
  * part the game's own _object_common produced.  `key` orders it among the others (the OAM slot). */
-void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key);
+int  mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key);   /* returns the part index, -1 none */
+void mm2_sprites_set_part_tile(int part, int tile);   /* retile a part added this frame (its CHR slot is chosen at the end of the frame) */
 /* The object slot the parts added with mm2_sprites_add_native are attributed to (-1: the object being drawn, $2B). */
 void mm2_sprites_set_object(int slot);
 enum { MM2_MAX_PARTS = 256 };

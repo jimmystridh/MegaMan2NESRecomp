@@ -159,10 +159,13 @@ MM4's driver silences the music channels under a sound; the overlay does the sam
   written into CHR slots `32 40 41 42 51 52`, believed to be the teleport beam's own. They are also Mega Man's plain
   jump (the arms-up pose, tiles `2F-31 32 40-42 50-52`), so a jump while a shot flew drew a scrambled pose with a
   detached foot (invisible in the 4:3 view only because a shot leaves it in ~15 frames; widescreen keeps it alive).
-  The ids are now chosen every frame the shot is drawn, from Mega Man's pose range `00-5F` minus the ids any sprite
-  of that OAM page uses and minus the slide's own (`mm2_slide_owns_tile`); they stay fixed while free
-  (`pool`, `cur` in the charge record). `clash` in `--mm2bp-log` counts frames where a non-shot sprite used one
-  (0 in all suites).
+  The ids are now chosen at the end of every frame the shot is drawn, when the OAM page is final: the first ids
+  (from `FF` down) that no sprite of that page uses and that are not the slide's own (`mm2_slide_owns_tile`); a
+  fixed range is not safe either, since some stages' enemies use low ids (Bubble Man's stage: `58`, 4 frames after
+  the first fixed-range pool clashed). The shot is drawn with placeholders and its OAM entries and wide parts are
+  retiled then (`mm2_sprites_set_part_tile`); the ids stay while free (`pool`, `cur` in the charge record).
+  `clash` in `--mm2bp-log` counts frames where a non-shot sprite used a chosen id (0 in all suites;
+  `MM2BP_CLASH_LOG=1` prints them).
 * **Lag frames.** A frame in which the game ran no sprite pass (the NMI came first) sends the previous OAM page
   again; the slide and charge tiles used to be given back at that frame's end, so the page drew with the game's own
   tiles (a one-frame garbled shot, seen as a blob at frame ~1838 of `charge_heat`). A feature whose last page needed
