@@ -25,11 +25,11 @@ typedef struct { int x, y, w, h; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32}, {85,270,24,32}, {110,270,24,32}, {135,270,24,32},
     {160,270,32,32}, {51,336,32,32},
-    {226,270,24,32}, {251,278,32,24}, {284,270,32,32}, {317,270,32,32},
+    {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32},
     {350,270,32,32}, {383,278,32,24}, {416,270,32,32},
-    {1,311,32,24}, {34,311,32,24}, {67,303,24,32},
+    {284,270,32,32}, {284,270,32,32}, {67,303,24,32},
     {354,311,29,24}, {383,311,29,24}, {412,311,25,24}, {437,311,25,24},
-    {84,344,32,24}, {2,270,6,32}, {134,381,16,16}, {94,379,20,20},
+    {1,311,32,24}, {2,270,6,32}, {134,381,16,16}, {94,379,20,20},
 };
 static Pose s_poses[POSES];
 static uint32_t s_colors[6];
@@ -317,13 +317,13 @@ void mm2_proto_set(int enabled, int shield, int slide, int charge, int damage, i
 
 static int record_get(uint8_t *buf, int cap) {
     if (cap < (int)sizeof S) return -1;
-    memcpy(S.magic, "PM02", 4); S.enabled = (uint8_t)s_on;
+    memcpy(S.magic, "PM03", 4); S.enabled = (uint8_t)s_on;
     memcpy(&S.shield, &s_config, sizeof s_config);
     memcpy(buf, &S, sizeof S); return (int)sizeof S;
 }
 static int record_valid(const uint8_t *buf, int len) {
     if (!buf || len == 0) return !s_on;
-    if (len != sizeof S || memcmp(buf, "PM02", 4)) return 0;
+    if (len != sizeof S || memcmp(buf, "PM03", 4)) return 0;
     return buf[4] == s_on && !memcmp(buf + 5, &s_config, sizeof s_config);
 }
 static int record_set(const uint8_t *buf, int len) {
