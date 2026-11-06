@@ -9,7 +9,9 @@
 void mm2_audio_selftest_dump(FILE *f, int sfx, int frames);
 void mm2_audio_selftest_render(int sfx, int16_t *out, size_t n);
 int g_bp_log;
+void cyc_mod_set_apu_audio_mute(unsigned char m) { (void)m; }
 int g_bp_audio_enabled = 1;
+int g_bp_audio_mute = 1;
 int main(int argc, char **argv) {
     char why[200];
     if (argc < 5 || !mm4_donor_load(argv[1], why, sizeof why)) { fprintf(stderr, "usage / %s\n", argc >= 2 ? why : ""); return 2; }

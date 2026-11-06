@@ -273,15 +273,21 @@ static void frame_clocks(int half) {           /* called 4 times per 60 Hz tick:
     }
 }
 
-/* ----- the player: a queue of effects; ticks are 1/60 s of samples ----- */
+/* ----- the player -----
+ * One driver tick per emulated frame, made at the frame-end callback (before the host mixes that frame's audio):
+ * the tick's APU writes set the synthesiser's state, which the mix then renders for the frame, and the channels the
+ * driver says its effect owns ($CF: bit 1 pulse 2, bit 2 triangle, bit 3 noise, bit 0 pulse 1) are muted in the
+ * host APU for the NEXT frame's emulation (cyc_mod_set_apu_audio_mute), exactly as a console running both sound
+ * drivers' priority rules plays: the effect owns the channel, the music on it is silent for the effect's duration,
+ * and the music's own register writes (still made by Mega Man 2's driver every frame) are heard again the frame the
+ * effect releases the channel. */
 
 enum { RATE = 48000 };
 static double s_cpu_per_sample = 1789773.0 / RATE;     /* NTSC; the effects are NTSC */
-static int    s_samples_into_tick;                     /* samples rendered since the last tick */
-static int    s_tick_len = RATE / 60;                  /* 800 samples */
-static int    s_pending[16], s_npending;               /* requested effects waiting for their tick */
-static int    s_active;                                /* a tick has been made since a request: keep ticking */
+static int    s_pending[16], s_npending;               /* requests the next tick passes to the driver */
+static int    s_active;                                /* an effect is playing (or was requested): keep ticking */
 static int    s_quiet_ticks;
+static uint8_t s_owned;                                /* channels the driver's effect owns right now */
 static double s_hp, s_prev;
 
 static void synth_reset(void) {
@@ -325,9 +331,11 @@ static double mix_sample(double cycles) {
 
 /* ---- API ---- */
 
-static int s_incoming[16], s_nincoming;
+static int s_incoming[16], s_nincoming, s_staged[16], s_nstaged;
 void mm2_audio_reset(void) {
-    s_npending = 0; s_nincoming = 0; s_active = 0; s_quiet_ticks = 0; s_samples_into_tick = 0;
+    s_npending = s_nincoming = s_nstaged = 0;
+    s_active = 0; s_quiet_ticks = 0; s_owned = 0;
+    cyc_mod_set_apu_audio_mute(0);
     if (!g_mm4.prg) { s_ready = 0; return; }
     memset(&D, 0, sizeof D);
     D.r7 = 0x1F;
@@ -336,51 +344,66 @@ void mm2_audio_reset(void) {
     D.writes = 0;
 }
 
-/* A request made during game frame N reaches the driver in the NMI that ends frame N (Mega Man 4's own sound
- * queue is drained there), so it is held until the frame-end call and plays from the next tick on. */
+/* A request made during game frame N reaches Mega Man 4's driver in the NMI that ends frame N (its own sound queue
+ * is drained there: that tick, "frame 0", only resets the channel) and the first tone is heard one NMI later.  The
+ * request is held one frame-end call (staged) and made at the next, so the tone sounds in frame N+2. */
 void mm2_audio_play(int sfx) {
     if (!s_ready || !g_bp_audio_enabled) return;
     if (s_nincoming < 16) s_incoming[s_nincoming++] = sfx;
 }
-void mm2_audio_frame_end(void) {
-    for (int i = 0; i < s_nincoming; i++)
-        if (s_npending < 16) s_pending[s_npending++] = s_incoming[i];
-    if (s_nincoming) { s_active = 1; s_quiet_ticks = 0; }
-    s_nincoming = 0;
-}
 void mm2_audio_stop(int sfx) { (void)sfx; }
 
-/* One driver tick: queue the requests, tick, apply the APU writes it made. */
+/* One driver tick: pass the requests, tick, apply the APU writes it made. */
 static void driver_tick(void) {
     D.writes = 0;
     for (int i = 0; i < s_npending; i++) call(0x8003, (uint8_t)s_pending[i], 0);
     s_npending = 0;
     call(0x8000, 0, 0);
     for (int i = 0; i < D.writes; i++) apu_reg(D.log[i].addr, D.log[i].value);
-    /* sequencer: the driver writes $4017 = $40 or $C0; 4 quarter-frame clocks per 60 Hz tick would be 240 Hz: apply them here */
-    frame_clocks(0); frame_clocks(1); frame_clocks(0); frame_clocks(1);
-    if (!(P1.len || P2.len || T.len || N.len)) s_quiet_ticks++; else s_quiet_ticks = 0;
-    if (s_quiet_ticks > 120 && !s_npending) s_active = 0;
+    s_owned = (uint8_t)(D.ram[0xCF] & 0x0F);
+    if (!(P1.len || P2.len || T.len || N.len) && !s_owned) s_quiet_ticks++; else s_quiet_ticks = 0;
 }
 
-/* Mix the effects over the game's audio chunk (mono, 48 kHz).  The driver advances 1/60 s per tick of samples. */
+void mm2_audio_frame_end(void) {
+    if (!s_ready) return;
+    for (int i = 0; i < s_nstaged && s_npending < 16; i++) s_pending[s_npending++] = s_staged[i];
+    memcpy(s_staged, s_incoming, sizeof s_staged);
+    s_nstaged = s_nincoming;
+    s_nincoming = 0;
+    if (s_npending) { s_active = 1; s_quiet_ticks = 0; }
+    if (!s_active) return;
+    driver_tick();
+    if (s_quiet_ticks >= 2 && !s_npending && !s_nstaged) {      /* finished: hand every channel back */
+        s_active = 0;
+        s_owned = 0;
+    }
+    cyc_mod_set_apu_audio_mute(g_bp_audio_mute ? s_owned : 0);  /* applies to the next frame's emulation */
+}
+
+/* Mix the effects over the game's audio for this frame (mono, 48 kHz).  The sequencer's four quarter-frame clocks
+ * (halves on the 2nd and 4th) are spread over the frame's samples. */
 void mm2_audio_mix(int16_t *samples, size_t count) {
-    if (!s_ready || (!s_active && !s_npending)) return;
+    if (!s_ready || !s_active) return;
+    size_t next_clock = 0, clock = 0;
     for (size_t i = 0; i < count; i++) {
-        if (s_samples_into_tick == 0) driver_tick();
+        if (i == next_clock && clock < 4) {
+            frame_clocks((int)(clock & 1));
+            clock++;
+            next_clock = count * clock / 4;
+        }
         double level = mix_sample(s_cpu_per_sample);
         /* DC block (the console's output stage high-passes too) */
         double hp = 0.9975 * (s_hp + level - s_prev);
         s_prev = level; s_hp = hp;
         int v = samples[i] + (int)(hp * 30000.0);
         samples[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-        if (++s_samples_into_tick >= s_tick_len) s_samples_into_tick = 0;
     }
 }
 
 #ifdef MM2_BP_AUDIO_TEST
 /* tools/test_mm4_audio.c: print each driver tick's APU writes, to compare with a reference run of the driver */
 #include <stdio.h>
+#include <stdlib.h>
 void mm2_audio_selftest_dump(FILE *f, int sfx, int frames) {
     memset(&D, 0, sizeof D);
     D.r7 = 0x1F;
@@ -391,7 +414,7 @@ void mm2_audio_selftest_dump(FILE *f, int sfx, int frames) {
         call(0x8000, 0, 0);
         fprintf(f, "f%d:", fr);
         for (int i = 0; i < D.writes; i++) fprintf(f, " %04X=%02X", D.log[i].addr, D.log[i].value);
-        fprintf(f, "\n");
+        fprintf(f, " | cf=%02X ce=%02X\n", D.ram[0xCF], D.ram[0xCE]);
     }
 }
 /* render n samples of an effect to 16-bit mono PCM for listening/inspection */
@@ -399,7 +422,9 @@ void mm2_audio_selftest_render(int sfx, int16_t *out, size_t n) {
     memset(out, 0, n * 2);
     mm2_audio_reset();
     mm2_audio_play(sfx);
-    mm2_audio_frame_end();
-    mm2_audio_mix(out, n);
+    for (size_t at = 0; at < n; at += 800) {          /* one emulated frame at a time, as the host does */
+        mm2_audio_frame_end();
+        mm2_audio_mix(out + at, n - at < 800 ? n - at : 800);
+    }
 }
 #endif

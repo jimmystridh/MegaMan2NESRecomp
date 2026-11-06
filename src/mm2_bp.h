@@ -91,6 +91,7 @@ typedef struct {
 } Mm2BpConfig;
 extern Mm2BpConfig g_bp;
 extern int g_bp_log;
+extern int g_bp_audio_mute;          /* take the channels an effect owns (mute MM2's music on them) */
 extern int g_bp_audio_enabled;       /* play MM4's sound effects (the donor driver) */                  /* verbose per-frame log requested */
 
 void mm2_bp_set_feature(int which, int enabled);   /* 0 slide, 1 charge */

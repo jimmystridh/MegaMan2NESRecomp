@@ -66,7 +66,7 @@ Mega Man 4 reference: state 0 `3C:8130`, slide init `3C:8156`, slide frame
 | A while sliding | with Down: nothing; without Down: jump-out if the head is clear (probe type exactly 0, so not underwater / under a ladder) | same; the jump is MM2's own jump |
 | Opposite direction | turns, one step, then the stand-up test (ends it in open space) | same |
 | B | no buster during a slide | same; a charge in progress keeps counting and fires when the slide ends |
-| Hit while sliding | slide hit box, no knockback, hurt anim `$11` (sprites `$0D` body / `$0E` sparks, 3 frames each) for 27 frames, then the slide's timer is 0 and it stands up | same: MM2's hit routine applies damage, 111 frames of invincibility and the spark; the knockback it sets is cancelled and MM2's handler is skipped for the 27 hurt frames, drawing MM4's two poses (read from the ROM) |
+| Hit while sliding (validated with a real boss contact: `qa/bp/sheets/hurt_real_sheet.png`, script from `tools/bp_hurt_search.py`) | slide hit box, no knockback, hurt anim `$11` (sprites `$0D` body / `$0E` sparks, 3 frames each) for 27 frames, then the slide's timer is 0 and it stands up | same: MM2's hit routine applies damage, 111 frames of invincibility and the spark; the knockback it sets is cancelled and MM2's handler is skipped for the 27 hurt frames, drawing MM4's two poses (read from the ROM) |
 | Door / screen change while sliding | no special case | the slide ends (the game scrolls Mega Man itself) |
 | Hurt box | slide anim: 8 px shorter, centre 2 lower | same, by adjusting the compare at `_object_hit` |
 | Dust | object type 1, 3 tiles for 8/9/9 frames, 26-frame life, fixed in the world, flipped with the pre-slide facing | same |
@@ -92,6 +92,7 @@ Reference: prelude `3C:804A`, fire routine `3C:8CCC`, flash tables `3C:926D`.
 | Half shot | release at counter `$20`-`$5B` (32+ frames) | same |
 | Full shot | release at `$5C`+ (92+ frames); counter loops `$5C`-`$63` | same |
 | Flash | Mega Man's sprite palette 0 per the three 16-entry tables indexed `((c>>3)&$FC)|((c>>1)&3)`, from counter `$20`; "unchanged" colours stay Mega Man 2's | same (colours 1-3 at `$0367-$0369`) |
+| Sounds (channel ownership) | an effect owns its channel, the music on it is silent for the effect's duration | the effect's channels (`$CF`: pulse 2 for `$21/$22/$27`, triangle + noise for `$3D`) are muted in the host APU's audio stream, audio only (new engine call `cyc_mod_set_apu_audio_mute`), from the frame after the driver takes the channel until the frame after it releases it; MM2's own register writes continue, so the music is heard again the frame the effect ends. Outside effect windows the output is sample-identical to stock (A/B WAV, 145 frames max difference 0) |
 | Sounds | `$22` at counter `$32`, `$27` each loop wrap, `$21` half fire, `$3D` full fire | the donor's own sound driver runs on a 6502 core in `mm2_bp_audio.c` (verified bit-identical to a reference run for `$21 $22 $27 $3D`) and its APU writes are synthesised and mixed over the game's audio |
 | Lemon | unchanged | unchanged (MM2's own lemon and sound) |
 | Half shot object | MM4 lemon speed `$04.33`, 16x16 ball (sprite `$32`), lemon damage, hit box = a point | same speed and art, MM2 collision class 1 (a lemon's) |
@@ -125,14 +126,12 @@ as on the console. Verified against the reference register streams (0 mismatches
 `$22/$21/$27/$3D`): charge start `$22` at counter `$32` (press + 49 frames, 72 tone frames), `$27` at every wrap
 of the `$5C`-`$63` loop (every 8 frames, replacing `$22` at its 50th frame exactly as priority 7 = 7 does),
 `$21` on a half release, `$3D` (triangle + noise) on a full release. MM2's own lemon and hit sounds are untouched.
-Not reproduced: MM4's driver silences music channels under a sound; the overlay mixes over MM2's music instead.
+MM4's driver silences the music channels under a sound; the overlay does the same through the host APU's audio-only channel mute (WAV A/B around a full charge over Metal Man's stage music: 77 frames differ from stock, all inside the `$22` ... `$3D` window; 0 outside; with the mute disabled (`--mm2bp-audio nomute`) the owned channel's music is doubled over the effect).
 
 ## Known gaps
 
-* A hit during a slide keeps MM2's 111 frames of invincibility (MM4: 60).
-* A full shot's pass-through against a flashing boss follows MM2's boss flow (the boss's own immunity frames),
-  not MM4's order of checks.
-* The audio overlay mixes with the game's own music/effects; MM4's driver silences music channels under a sound.
+* MM2 rules kept on purpose (not slide/charge mechanics): the 111 frames of invincibility after any hit (MM4: 60)
+  and the boss's own immunity frames/flash (a full shot against a flashing boss follows MM2's boss flow).
 * Online play: the mods require local play (`nes_mod_set_local_only`).
 * Stock Mega Man 2 stages: no floor-to-ceiling gap under 24 px was found in the horizontal scrolling runs, so the
   "stay low" rule is exercised only by constructed cases (a fake solid object above the slider, with the camera

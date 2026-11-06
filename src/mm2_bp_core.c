@@ -26,6 +26,7 @@ const uint8_t *mm2_bp_ram;
 Mm2BpConfig g_bp;
 int g_bp_log;
 int g_bp_audio_enabled = 1;
+int g_bp_audio_mute = 1;
 
 static uint64_t s_frame;
 static uint64_t s_hits[8];
@@ -221,7 +222,7 @@ static const CycHostOption OPTIONS[] = {
     { "--slide", true, "on | off: the MM4 slide backport (overrides Mods; needs --mm4-rom)" },
     { "--charge", true, "on | off: the MM4 charged buster backport (overrides Mods; needs --mm4-rom)" },
     { "--mm2bp-scan", true, "FRAME:FILE: write the stage's terrain classes after that frame (probes)" },
-    { "--mm2bp-audio", true, "on | off: MM4's sound effects overlay (default on; off for A/B probes)" },
+    { "--mm2bp-audio", true, "on | off | nomute: MM4's sound effects overlay (default on; off, or on without taking the channel, for A/B probes)" },
     { "--mm4-rom", true, "FILE: the Mega Man 4 (USA) image the backports read" },
 };
 
@@ -246,8 +247,9 @@ static bool x_option(void *ctx, const char *name, const char *value) {
         return s_scan_frame > 0;
     }
     if (!strcmp(name, "--mm2bp-audio")) {
-        if (strcmp(value, "on") && strcmp(value, "off")) return false;
-        g_bp_audio_enabled = !strcmp(value, "on");
+        if (strcmp(value, "on") && strcmp(value, "off") && strcmp(value, "nomute")) return false;
+        g_bp_audio_enabled = strcmp(value, "off") != 0;
+        g_bp_audio_mute = strcmp(value, "nomute") != 0;
         return true;
     }
     if (!strcmp(name, "--mm4-rom")) {
