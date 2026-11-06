@@ -7,6 +7,259 @@ name = "Mega Man 2"
 output_prefix = "mega-man-2"
 console = "nes"
 
+# Widescreen mod hook sites (tools/hook_sites.py): inert unless the mod enables them.
+[[mod_function_hook]]
+id = "mm2.widescreen.sprites-init"   # _init_sprites: a new OAM page is built (reset the wide sprite list)
+addr = 0xCC6C
+length = 8
+crc32 = 0x00A8D624
+
+[[mod_function_hook]]
+id = "mm2.widescreen.sprites"   # _sprites: a gameplay frame draws its objects (scene gate)
+addr = 0xCC77
+length = 8
+crc32 = 0x66667B60
+
+[[mod_function_hook]]
+id = "mm2.widescreen.object-begin"   # _object_common: object slot X is drawn, X = slot
+addr = 0xCE69
+length = 8
+crc32 = 0x4C42837D
+
+[[mod_function_hook]]
+id = "mm2.widescreen.part"   # _object_common: A = the part offset, X = OAM index (tile, y, attribute stored)
+addr = 0xCECE
+length = 8
+crc32 = 0x66483EB4
+
+[[mod_function_hook]]
+id = "mm2.widescreen.part-emit"   # _object_common: the part is emitted into OAM slot X/4
+addr = 0xCEE2
+length = 8
+crc32 = 0xC14B0DC7
+
+[[mod_function_hook]]
+id = "mm2.widescreen.part-join"   # _object_common: after a part (emitted or hidden): restore what the part hook changed
+addr = 0xCEED
+length = 8
+crc32 = 0xE4AC62F0
+
+[[mod_function_hook]]
+id = "mm2.widescreen.hud-bar"   # _draw_bar_tile: seven HUD sprites from OAM index X
+addr = 0xCFA8
+length = 8
+crc32 = 0x44A5B312
+
+[[mod_function_hook]]
+id = "mm2.widescreen.oam-dma"   # nmi: STA OAM_DMA, the OAM page is final (latch the wide list)
+addr = 0xD019
+length = 8
+crc32 = 0xAB8D3D70
+
+[[mod_function_hook]]
+id = "mm2.widescreen.find-objects"   # _find_objects: spawn window computed in $08-$0B (widen it)
+addr = 0xD670
+length = 8
+crc32 = 0xEF06EB8E
+
+[[mod_function_hook]]
+id = "mm2.widescreen.init-checkpoint"   # _init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)
+addr = 0xC4CD
+length = 8
+crc32 = 0xC4B2C73C
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-a"   # _run_enemies_ai: after STA $2F, slot X is about to dispatch ($2E/$2F computed from the camera)
+addr = 0x9283
+length = 8
+crc32 = 0x52E3AAF7
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-b"   # _run_enemies_ai (time stopper loop): after STA $2F, slot X is about to dispatch
+addr = 0x92BA
+length = 8
+crc32 = 0xF3A61215
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-next-a"   # _run_enemies_ai: the handler returned, next slot
+addr = 0x9299
+length = 8
+crc32 = 0x87A55F7F
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-next-b"   # _run_enemies_ai (time stopper loop): the handler returned, next slot
+addr = 0x92E7
+length = 8
+crc32 = 0xAE7C96E7
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-dispatch-a"   # _run_enemies_ai: jmp ($0008) into the handler (a frozen preview gets an RTS)
+addr = 0x9296
+length = 8
+crc32 = 0x0AA10079
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-dispatch-b"   # _run_enemies_ai (time stopper loop): jmp ($0008)
+addr = 0x92D5
+length = 8
+crc32 = 0xABE1854D
+
+[[mod_function_hook]]
+id = "mm2.widescreen.enemy-dispatch-c"   # _run_enemies_ai (time stopper loop): jmp ($0008)
+addr = 0x92E4
+length = 8
+crc32 = 0x0AA10079
+
+[[mod_function_hook]]
+id = "mm2.widescreen.zone-remove"   # zone marker: "remove every object of type $00" (protect objects the original window creates later)
+addr = 0x9652
+length = 8
+crc32 = 0xF277F1CE
+
+[[mod_function_hook]]
+id = "mm2.widescreen.zone-remove-end"   # zone marker: the removal loop is done (restore the protected types)
+addr = 0x9666
+length = 8
+crc32 = 0xF448EA64
+
+[[mod_function_hook]]
+id = "mm2.widescreen.stand-a"   # _check_stand_object: a platform (slot $10+X) is about to be compared with Mega Man
+addr = 0x8D23
+length = 8
+crc32 = 0x359367A2
+
+[[mod_function_hook]]
+id = "mm2.widescreen.stand-b"   # _check_stand_object: the platform X is read; restore the camera
+addr = 0x8D2B
+length = 8
+crc32 = 0xC96591FE
+
+[[mod_function_hook]]
+id = "mm2.widescreen.stand-c"   # _check_stand_object: an Item-1/2/3 platform (weapon slot 2+X) is about to be compared with Mega Man
+addr = 0x8D8A
+length = 8
+crc32 = 0x7B8DC432
+
+[[mod_function_hook]]
+id = "mm2.widescreen.stand-d"   # _check_stand_object: the Item platform X is read; restore the camera
+addr = 0x8D92
+length = 8
+crc32 = 0xC96591FE
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-on"   # _continue_stage_regular: a stage starts (the scene is a stage until a scene below is entered)
+addr = 0x80AB
+length = 8
+crc32 = 0x49550912
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-stage-select"   # bank $0D jump table: stage select
+addr = 0x8000
+length = 8
+crc32 = 0xCEEDA545
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-menu"   # bank $0D jump table: pause menu
+addr = 0x8003
+length = 8
+crc32 = 0x6AC25C40
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-castle"   # bank $0D jump table: Wily castle
+addr = 0x8006
+length = 8
+crc32 = 0x05450A75
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-intro"   # bank $0D jump table: title/intro
+addr = 0x8009
+length = 8
+crc32 = 0x8D2E63E8
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-game-over"   # bank $0D jump table: game over
+addr = 0x800C
+length = 8
+crc32 = 0xF23D67F6
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-ending"   # bank $0D jump table: ending
+addr = 0x800F
+length = 8
+crc32 = 0xF44D51BC
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-get-weapon"   # bank $0D jump table: weapon get
+addr = 0x8012
+length = 8
+crc32 = 0xA1C5653B
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-staff-roll"   # bank $09 jump table: staff roll
+addr = 0x8603
+length = 8
+crc32 = 0xAE7E8D64
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-credit-init"   # bank $09 jump table: credits init
+addr = 0x8606
+length = 8
+crc32 = 0x9C4C2B1D
+
+[[mod_function_hook]]
+id = "mm2.widescreen.scene-credit"   # bank $09 jump table: credits
+addr = 0x8609
+length = 8
+crc32 = 0x79D09367
+
+[[mod_function_hook]]
+id = "mm2.widescreen.mover-l"   # _run_check_object_vertical_bool_oob_move: the moving-left on-screen test begins (SEC, LDA x,X, SBC $1F)
+addr = 0xEF43
+length = 8
+crc32 = 0x3128A120
+
+[[mod_function_hook]]
+id = "mm2.widescreen.mover-l-end"   # _run_check_object_vertical_bool_oob_move: past the left test BNE (restore the camera)
+addr = 0xEF52
+length = 8
+crc32 = 0xEEC94EA7
+
+[[mod_function_hook]]
+id = "mm2.widescreen.mover-r"   # _run_check_object_vertical_bool_oob_move: the moving-right on-screen test begins
+addr = 0xEF75
+length = 8
+crc32 = 0x3128A120
+
+[[mod_function_hook]]
+id = "mm2.widescreen.mover-r-end"   # _run_check_object_vertical_bool_oob_move: past the right test BNE (restore the camera)
+addr = 0xEF84
+length = 8
+crc32 = 0x2B9C4FF3
+
+[[mod_function_hook]]
+id = "mm2.widescreen.slot-full"   # _check_object: no free enemy slot (an entry is lost)
+addr = 0xDA4D
+length = 8
+crc32 = 0xE24EAC63
+
+[[mod_function_hook]]
+id = "mm2.widescreen.weapon-a"   # _run_weapons_trajectory: a plain weapon (slot X) is about to move
+addr = 0xDCDD
+length = 8
+crc32 = 0x1DE25333
+
+[[mod_function_hook]]
+id = "mm2.widescreen.weapon-b"   # _run_weapons_trajectory: a weapon with a trajectory handler (slot X) is about to dispatch
+addr = 0xDCF7
+length = 8
+crc32 = 0x1DE25333
+
+[[mod_function_hook]]
+id = "mm2.widescreen.weapon-next"   # _run_weapons_trajectory: the weapon returned, next slot
+addr = 0xDCE9
+length = 8
+crc32 = 0x48D2046A
+
 # BEGIN mm4 backports hook sites (tools/bp_hook_sites.py)
 [[mod_function_hook]]
 id = "mm2.bp.dispatch"   # _run_megaman: status dispatch (LDX zmegaman_status)

@@ -1,0 +1,153 @@
+/*
+ * mm2_ws.h - Mega Man 2 (USA) adaptive widescreen, shared parts.
+ *
+ * Opt-in mod on the cycle backend: hook sites (game.toml, runner/cyc/
+ * cyc_hooks.h) observe the game's own sprite and spawn routines, a compositor
+ * (runner/cyc/cyc_render.h) paints the wide picture at cyc_video's width, and
+ * the game's own logic is only changed through those hooks while the mod is
+ * on.  See docs/WIDESCREEN.md.  Addresses are those of the lsmmega/mm2
+ * disassembly (fixed bank $C000-$FFFF, bank $0E at $8000-$BFFF), which assemble
+ * to the retail bytes for those banks.
+ */
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "cyc_core.h"
+#include "cyc_mod.h"
+
+/* ---- RAM ---- */
+enum {
+    RAM_zstart_scrolling_mapset = 0x14,  /* first screen of the current horizontal run */
+    RAM_zend_scrolling_mapset   = 0x15,  /* last screen of the run */
+    RAM_zscreen_update_flag     = 0x1B,
+    RAM_znmi_wait               = 0x1D,
+    RAM_zscreen_xcoord          = 0x1F,  /* camera X within its screen */
+    RAM_zscreen_id              = 0x20,  /* camera screen: world X = id * 256 + xcoord */
+    RAM_zscreen_ycoord          = 0x22,
+    RAM_zcurrent_stage          = 0x2A,  /* 0-7 the robot masters, 8-13 Wily 1-6 */
+    RAM_zsprites_pointer        = 0x2B,
+    RAM_zscroll_direction       = 0x37,  /* nonzero while a screen transition runs (bit 0: vertical) */
+    RAM_ztoward                 = 0x42,  /* $40: the last movement was rightward */
+    RAM_zleft_enemies_index     = 0x48,
+    RAM_zright_enemies_index    = 0x49,
+    RAM_zleft_items_index       = 0x4C,
+    RAM_zright_items_index      = 0x4D,
+    RAM_zboss_ai_pointer        = 0xB1,
+    RAM_zcurrent_boss           = 0xB3,
+    RAM_zmecha_dragon_xcoord    = 0xB8,
+    RAM_zmecha_dragon_screen    = 0xB9,
+    RAM_aobject_pointer         = 0x0400,
+    RAM_aobject_flag            = 0x0420,
+    RAM_aobject_screen          = 0x0440,
+    RAM_aobject_xcoord          = 0x0460,
+    RAM_aobject_ycoord          = 0x04A0,
+    RAM_OAM                     = 0x0200,
+};
+
+/* The machine's CPU RAM (reads; writes go through cyc_mod_poke). */
+extern const uint8_t *mm2_ram;
+static inline uint8_t RAM(uint16_t a) { return mm2_ram[a & 0x7FF]; }
+static inline void    POKE(uint16_t a, uint8_t v) { cyc_mod_poke(a, v); }
+static inline int     camera16(void) { return RAM(RAM_zscreen_id) << 8 | RAM(RAM_zscreen_xcoord); }
+
+/* ---- configuration (mm2_ws.c) ---- */
+typedef enum { MM2_SPAWN_WIDENED = 0, MM2_SPAWN_CLASSIC } Mm2SpawnMode;
+extern int          g_mm2_enabled;
+extern int          g_mm2_hud_edges;
+extern Mm2SpawnMode g_mm2_spawns;
+
+/* ---- stage data and the visible window (mm2_ws_world.c) ---- */
+/* The cartridge's PRG, copied once (no game bytes are ever stored in the
+ * repository; the image the player supplies is read at start). */
+bool mm2_world_init(void);
+bool mm2_world_ready(void);
+/* The remembered native picture (see mm2_ws_world.c): sync from the window, read with the shadow. */
+void mm2_world_reset(void);
+uint64_t mm2_world_generation(void);
+void mm2_world_sync(int stage, int cam);
+bool mm2_world_shadow_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette);
+/* The 8x8 background tile and its palette (0-3) at world pixel (wx, wy) of
+ * the stage's map, as the game's own streaming draws it. wy 0-255. */
+bool mm2_world_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette);
+/* The same by screen and the column within it (0-255). */
+bool mm2_world_tile_screen(int stage, int screen, int x, int wy, uint8_t *tile, uint8_t *palette);
+/* A vertical transition from the run [cur_start, cur_end] at scroll_index in direction
+ * dir (1 up, 3 down), as _check_scroll chooses it: the run scrolled into (read from the
+ * stage's scroll table at $B400 of its bank) and its first screen.  False when the
+ * table has none. */
+/* The screens a run is joined to by door links (an entry's $20 flag means a door to the next
+ * run): [left, right] screens of the chain, with the world on both sides of a door real. */
+void mm2_world_component(int stage, int scroll_index, int cur_start, int cur_end, int *left, int *right);
+/* A byte of the stage's bank at the CPU address it has when switched in ($8000-$BFFF). */
+uint8_t mm2_world_bank_byte(int stage, uint16_t addr);
+/* A byte of any PRG bank (0-15) at its switched-in address. */
+uint8_t mm2_world_prg_byte(int bank, uint16_t addr);
+bool mm2_world_vertical_target(int stage, int scroll_index, int dir, int cam_screen, int cur_start, int cur_end,
+                               int *start, int *end, int *screen);
+/* The map's extent for the horizontal run [start, end] (screens): world X
+ * [start * 256, end * 256 + 256). */
+static inline int mm2_run_left(int start) { return start * 256; }
+static inline int mm2_run_right(int end) { return end * 256 + 256; }
+/* World X at canvas column 0 for a canvas of `width` and the camera `cam`
+ * inside the run [left, right): the native picture stays in the canvas, the
+ * run's edges anchor the view, a run narrower than the canvas is centered.
+ * Returns the canvas column of native column 0 through *native_x0. */
+int mm2_view_left(int cam, int width, int run_left, int run_right, int *native_x0);
+
+/* ---- the wide sprite list (mm2_ws_sprites.c) ---- */
+/* Another mod that writes OAM parts itself (the Mega Man 4 backports: slide/hurt pose, dust, charged shots) reports
+ * each part here, with its true X relative to the camera (world X - camera X, unclamped) and the OAM slot it took
+ * (-1 when the part is outside the native 256 columns and was not written), so the wide compositor draws it like a
+ * part the game's own _object_common produced.  `key` orders it among the others (the OAM slot). */
+void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key);
+enum { MM2_MAX_PARTS = 256 };
+typedef struct {
+    int16_t  rel;     /* canvas-relative X of the part: world X - camera X (the native picture's own columns) */
+    uint8_t  y, tile, attr;
+    uint8_t  key;     /* OAM slot it took or would take: the draw priority (lower on top) */
+    uint8_t  flags;   /* MM2_PART_* */
+} Mm2Part;
+enum {
+    MM2_PART_EMITTED = 1,  /* the game wrote it to OAM at its true position */
+    MM2_PART_HUD     = 2,  /* a health or energy bar sprite */
+    MM2_PART_FOREIGN = 4,  /* an OAM slot no object routine wrote (READY text and the like) */
+};
+typedef struct {
+    uint32_t version;
+    uint8_t  valid;            /* a DMA of a gameplay frame has been latched */
+    uint8_t  gameplay;         /* the frame was drawn by _sprites */
+    uint8_t  stage, scroll_direction;
+    int32_t  cam;              /* camera world X the picture was drawn with */
+    uint8_t  run_start, run_end;
+    uint8_t  next_start, next_end;   /* during a vertical transition: the run being scrolled into */
+    uint8_t  scroll_index, next_screen;  /* the screen scrolled into */
+    uint8_t  comp_left, comp_right;      /* the screens joined to the run by doors (the whole room chain) */
+    uint8_t  next_comp_left, next_comp_right, stage_on, z00_restore;  /* z00_restore/z00: the part hook has changed $00 and must restore it */
+    uint8_t  z00, pad5[3];
+     /* stage_on: the game was in a stage scene (see mm2_ws_sprites.c) */
+    uint8_t  oam[256];
+    uint16_t count;
+    uint16_t phantoms;         /* parts the game wrote at a wrapped position (removed from its OAM) */
+    Mm2Part  parts[MM2_MAX_PARTS];
+} Mm2Frame;
+extern Mm2Frame g_mm2_frame;   /* the latched frame the compositor draws */
+void mm2_sprites_configure(int enabled);
+void mm2_sprites_reset(void);
+uint64_t mm2_sprites_stat(int which);
+
+/* ---- the game's logic under the mod (mm2_ws_game.c) ---- */
+void mm2_game_configure(int enabled);
+void mm2_game_reset(void);
+void mm2_game_frame_end(void);
+/* The live view window in world X: [left, left + width) for the current frame. */
+void mm2_game_view(int *left, int *right);
+extern int g_mm2_view_width;   /* the SIMULATION width: spawning, culling and the object frames use it.  It is the
+                                  widest window seen since the stage start or respawn and never shrinks inside a room, so
+                                  resizing the window cannot despawn what a wider view already created. */
+void mm2_game_frame_begin(int window_width);
+/* Whether the game is in a stage (hook sites at the scene entries; saved with the game record). */
+int  mm2_scene_get(void);
+void mm2_scene_set(int on);
+uint64_t mm2_game_stat(int which);
+int  mm2_game_json(char *buf, int cap);

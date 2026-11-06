@@ -1,0 +1,163 @@
+# Adaptive widescreen (experimental)
+
+Enable **Adaptive Widescreen (Experimental)** in the launcher's **Mods** screen
+or the in-game menu's **Mods** section. It is off by default; with it off the
+program runs exactly as without it (identical per-frame machine hashes), and the
+ROM image is never changed.
+
+Options:
+
+| Option | Values |
+| --- | --- |
+| Aspect | **Fit window** (adaptive, 16:15 .. 32:9), 16:9 (426), 21:9 (560), 32:9 (854) |
+| Enemies and items | **Spawn across the wide view** (default) / **4:3 spawns** (original activation timing) |
+| Health bars | **Screen edge** (default) / beside the playfield |
+
+Developer overrides (win over the saved Mods selection; headless runs accept them too):
+
+```
+MegaMan2Recomp.exe --widescreen fit|16:9|21:9|32:9|off
+                   --widescreen-spawns widened|classic
+                   --widescreen-hud edges|center
+                   --widescreen-log FILE      one JSON line per frame (probes)
+MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --present-size 1920x1080 --widescreen fit
+```
+
+## What is widened
+
+* **Terrain.** The 256x240 picture the game draws stays authoritative in its own
+  window. Beyond it the compositor draws the stage's map the way the game
+  streams it (stage bank `stage & 7`: 32x32 blocks at `$8000`, one attribute
+  byte per block at `$8400`, the column-major map at `$8500`; verified equal to
+  the nametables on the native window every frame). The terrain the native
+  window has shown is remembered (a wall the Crash Bomber broke stays broken in
+  the margin) until the next checkpoint load.
+* **Sprites.** `_object_common` computes every part's X in 8 bits, so an
+  object beyond the picture wraps to the other side and a part crossing the
+  edge is dropped. Hook sites record every part of every object with its true
+  16-bit world position; the list is latched with the OAM page at the NMI's OAM
+  DMA, and the compositor draws from it. A part the game would write at a
+  wrapped position is hidden in its OAM (the hook forces the game's own
+  "hidden" path), so phantoms never spend the 64-slot budget.
+* **Camera / sections.** The game scrolls through *runs* of screens
+  (`$14`-`$15`: first and last screen of the horizontal run) separated by
+  doors, shafts and boss rooms. The wide view anchors to the run's edges, so
+  nothing beside a shaft, a boss room or the start of a stage is invented: a
+  run narrower than the canvas is centered with black around it. Section
+  changes (door scrolls) glide at 8 px/frame instead of snapping.
+* **Spawning (default).** `_find_objects` brings an enemy or item to life when
+  its (screen, X) enters `[camera, camera + 255]`, computed into `$08-$0B`. A
+  hook there widens the window to the visible part of the current run, so
+  enemies and items appear across the whole view and stay live. With **4:3
+  spawns** the window is left alone: things appear at the original timing, at
+  the native picture's edge.
+* **Hook order.** A hook runs *before* its instruction, so a site that changes what an instruction is about to
+  store or read must sit after the instruction that computes it. The enemy-loop sites are the `LDY`/`LDA`
+  after `STA $2F` ($9283, $92BA), not the store ($9281, $92B8): a site on the store lost its pokes of `$2E`/`$2F`
+  and every object in the margin was deleted the frame it spawned (and its spawn-table entry consumed). All
+  sites were audited for this ordering; `tools/ws_census_check.py` (below) guards the class.
+* **Culling and hit boxes (both modes).** Every on-screen decision of the object phases is made in the camera's
+  8-bit frame (`$2E`/`$2F` = object minus camera before each enemy handler; the mover's `[8, $F8)` test; the 8-bit
+  hit tests that wrap at 256). An object inside the widened view but near or beyond the native picture is
+  handled in its own frame. (1) The mover's two on-screen test blocks run with the camera placed on the object
+  (hook sites at their start and past their `BNE`), and only those: the rest of the handler sees the real camera,
+  so what a handler spawns "at the screen edge" (the pipi generator's birds, the anko lamp's children) is placed at
+  the real edge. (2) Beyond the native picture, where its 8-bit values wrap and `$2F` deletes it, `$2D`/`$2E`/`$2F`
+  and the weapons' collision X (`$06E0`) are replaced by an object-centred frame (saturated to +-127: farther than
+  any hit box); inside the picture they are left alone, because handlers use them as screen positions, and only
+  the weapons' collision X are rewritten for margin weapons (a weapon out of reach gets a no-hit value). No
+  deletion, no wrapped hit test (no phantom hit boxes, shots hurt enemies in the margin). An object outside the
+  widened view keeps the real camera and is culled as before; one deep inside the picture (48-207) is never
+  touched. The weapon loop (`_run_weapons_trajectory`) places the camera on each weapon for the whole handler.
+  Boss rooms and shafts (single-screen runs) have no margin, so they run the original logic.
+* **Rooms joined by doors.** A run's table entry (`$B400` of the stage bank, the
+  one `_load_stage_scrolling` reads) has a `$20` flag when its exit is a door into the
+  next run: those screens sit side by side in the map. The wide view shows the whole
+  chain (a boss corridor, the boss arena beyond its door, the corridor behind the arena),
+  because the terrain is real on both sides; spawning stays limited to the current run.
+  `python tools/ws_runs.py` lists every run, its chain and which have nothing beside them
+  (`docs/WIDESCREEN_RUNS.txt`): 76 of 128 runs, the vertical shafts and the Wily arenas that
+  no door joins, keep black margins because the map has no screen beside them.
+* **Vertical transitions.** The two nametables hold the screen being left and the screen
+  scrolled into; each line picks its screen from the scroll's vertical bit, and the margins
+  draw each screen's own neighbours (a wide run above a shaft keeps its terrain beside it
+  while it scrolls out; the shaft, a one-screen run, has nothing).
+* **Previews (4:3 spawns).** The spawn window is widened as in the default mode, but an
+  object that appears outside the native picture is *frozen*: it is drawn (animated in
+  place) and untouched by its handler (the dispatch `jmp ($0008)` is pointed at an RTS), so it
+  cannot move, hit or be hit, until it enters the native picture, which is exactly when the
+  original window would have created it. It then runs from the state it was created in. A
+  preview that leaves the wide window is deleted the way the original deletes it
+  (`_set_object_is_oob`), and the spawn table retreats past it as in the original.
+* **Zone markers.** Some spawn-table entries are scripted triggers, not creatures: the "remove" objects
+  (`LDA #T; STA $00; JMP $9652`) delete every object of type T when they come alive; the pipi, mole, kukku, claw and
+  m_445 *generators* (single-instance objects that spawn creatures at the screen edge until a marker ends their zone)
+  rely on them. The wide window creates a generator and its end marker in the same frame, and the marker removed the
+  generator at once (Wily 1: no pipi, no birds; Wily 2: no moles). Two rules restore the original order of events:
+  a marker waits frozen until the original window would have created it (in both spawn modes), and when it
+  removes objects it spares those the original window would create *after* it (a later table entry going right, an
+  earlier one going left; hook sites `zone-remove`/`zone-remove-end` at `$9652`/`$9666`).
+* **Slots.** The 16 enemy/item slots can run out. The wide spawn window is limited by the
+  stage's spawn tables (`$B600`/`$B700` enemies, `$BA00`/`$BA40` items, read from the stage
+  bank): the entries the original window consumes come first (the original consumes an entry
+  even when no slot is free, its own loss), then the extra ones nearest the camera, leaving 4
+  slots free; an extra entry that does not fit stays in the table until the camera reaches it.
+  `slot_full_events`, `frames_16_of_16`, `reserve_frames` in the log measure it per route (see
+  the bead for the numbers); the same count appears with the mod's limiter idle (Crash Man's
+  checkpoint start), i.e. it is the original's own loss.
+* **Standing on platforms.** `_check_stand_object` compares 8-bit camera-relative X; for a
+  platform beyond the picture the camera is placed on Mega Man (or out of reach for one
+  128 or more pixels away) for that one subtraction.
+* **Scene, from the game's own state.** Whether the picture is a stage is decided by hook sites at the scene entries
+  (the jump tables of banks $0D and $09: stage select, pause menu, castle, title, game over, ending, weapon get,
+  credits turn it off; a stage's start and any `_sprites` call turn it on), never guessed from how well the map
+  matches the nametables. The pause menu, the weapon get and the stage select are a centered native picture;
+  water frames that skip `_sprites` stay wide.
+* **Simulation width.** Spawning, culling and the object frames use the widest window seen since the stage start or
+  respawn and never shrink inside a room, so resizing a Fit window cannot despawn what a wider view created or
+  consume entries that then never respawn; widening again creates the newly reachable entries. (Because the
+  simulation depends on the window the mod is local play only; saves record the width.)
+* **Save states** record the mod's frame latch, the preview state of every slot, the object frame in flight and the
+  simulation width (`mm2.widescreen.frame`, `mm2.widescreen.game`), so a loaded state continues exactly as the
+  uninterrupted run (tools/ws_state_test.py). States from earlier builds load with that state re-derived.
+* **Item-1/2/3 platforms** (weapon slots 2-4, the loop at $8D86) use the same standing fix as enemy platforms. A
+  platform whose centre is beyond the picture can only be stood on within its stand width of Mega Man, which needs
+  him at the screen edge, where the door/limit check (`CPY #$EC`) fires first, so this is not reachable in play; the
+  hook is there so the case is never wrong.
+* **Screens that stay native.** Anything that is not a stage's map
+  (title, stage select, menus, password, get-weapon, cutscenes, the Wily castle
+  map, ending), vertical screen transitions, and boss arenas the game draws
+  itself (Mecha Dragon, Guts Tank, Wily machine: nametable != map decode or an
+  offset scroll) keep the centered native picture with black around it. The
+  decision is made per frame from the nametables, so it follows the game.
+
+## Hook sites (game.toml)
+
+`tools/hook_sites.py` lists them with the routine each is in and checks
+`game.toml` against the ROM (`--check`). Sites carry a content key (8 bytes'
+CRC32), so they fire only where that code is mapped. All are in the fixed bank
+or bank `$0E`.
+
+## Validation
+
+`tools/ws_route.py` runs the QA routes (`tests/routes`, plus the long
+`ws_walk_*.route` set) with a mode, writes hashes, a per-frame JSON log and
+presented pictures; `tools/ws_sheet.py` makes contact sheets.
+
+Regression checks (all headless):
+
+```
+python tools/ws_route.py OUT off      ROUTES... --census --frames N   # stock census (works with the mod off)
+python tools/ws_route.py OUT 32:9     ROUTES... --census --frames N   # widened spawns
+python tools/ws_route.py OUT 32:9,classic ROUTES... --census --frames N   # 4:3 spawns
+python tools/ws_census_check.py OUT/off OUT/32-9 [--min-stock 40]         # per-type alive frames, stock vs mod
+python tools/hook_sites.py --check                                         # game.toml sites vs the ROM
+python tools/ws_state_test.py ROUTE FRAME TOTAL DIR --widescreen 32:9      # save-state continuation
+```
+
+The census check catches a hook that culls or never creates a type (a type alive for N frames in the stock run must
+be alive for at least 0.4 N with the mod on). Routes that poke a respawn at a fixed frame (`stage_bubble`) can
+diverge under 4:3 spawns because the player's death lands a few frames later and the poke then hits the death
+sequence; the `ws_fly_*` routes wait on the game's own state and are the reliable set for that mode.
+
+See the bead beads-2dw.30.2 and the commit messages for the measured results.

@@ -38,6 +38,7 @@ typedef struct {
     uint8_t flashing;          /* the palette is ours */
     uint8_t pending;           /* released during a slide: the counter value to fire when it ends (0 none) */
     uint8_t shot_drawn;        /* a charged shot is in this frame's OAM */
+    uint8_t want_tiles;        /* the frame that just ended drew one: tiles to be in CHR for it */
     uint8_t tiles_in, bk_valid;
     uint8_t keep_slot, keep_flag, keep_valid;
     uint16_t keep_hp;
@@ -284,15 +285,21 @@ int mm2_charge_object_begin(void) {
     const Shot *sh = &C.shot[slot];
     int z06 = RAM(0x06), right = sh->dir;
     const SprDef *sd = &s_spr[sprite_for(sh)];
-    int x = (int)RAM((uint16_t)(A_obj_x + slot)) - (int)RAM(Z_scroll_x), y = RAM((uint16_t)(A_obj_y + slot));
-    int cx = ((int)RAM((uint16_t)(A_obj_screen + slot)) - (int)RAM(Z_screen_id)) * 256 + x;
+    int y = RAM((uint16_t)(A_obj_y + slot));
+    int cx = bp_rel_x((int)RAM((uint16_t)(A_obj_screen + slot)) << 8 | RAM((uint16_t)(A_obj_x + slot)));   /* camera-relative */
+    int slot0 = z06 >> 2;
     CycModRegs r;
     cyc_mod_regs(&r);
     for (int i = 0; i < sd->n; i++) {
         int px = cx + sd->dx[right][i], py = y + sd->dy[right][i];
-        if (px < 0 || px > 255) continue;
+        uint8_t wtile = (uint8_t)slot_of_tile(sd->tile[i]), wattr = (uint8_t)(sd->attr[i] ^ (right ? 0x40 : 0));
+        if (px < 0 || px > 255) {
+            if (py <= 0xEE && py >= 0) BP_WIDE_PART(px, py, wtile, wattr, -1, slot0);
+            continue;
+        }
         if (z06 > 0xFC) { r.p |= 1; cyc_mod_set_regs(&r); return 1; }
         if (py > 0xEE || py < 0) py = 0xF8;
+        else BP_WIDE_PART(px, py, wtile, wattr, z06 >> 2, z06 >> 2);
         POKE((uint16_t)(A_oam + z06), (uint8_t)py);
         POKE((uint16_t)(A_oam + z06 + 1), (uint8_t)slot_of_tile(sd->tile[i]));
         POKE((uint16_t)(A_oam + z06 + 2), (uint8_t)(sd->attr[i] ^ (right ? 0x40 : 0)));
@@ -381,10 +388,13 @@ void mm2_charge_reset(void) {
 
 /* between frames (the next NMI sends this frame's OAM): their tiles are in CHR RAM while a shot is drawn */
 void mm2_charge_frame_end(void) {
-    int need = C.shot_drawn;
+    C.want_tiles = C.shot_drawn;
     C.shot_drawn = 0;
-    if (need && !C.tiles_in) { mm2_bp_tiles_take(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, &C.bk_valid); C.tiles_in = 1; }
-    else if (!need && C.tiles_in) { mm2_bp_tiles_return(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid); C.tiles_in = 0; }
+}
+/* applied at the start of the next frame (see mm2_slide_frame_begin) */
+void mm2_charge_frame_begin(void) {
+    if (C.want_tiles && !C.tiles_in) { mm2_bp_tiles_take(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, &C.bk_valid); C.tiles_in = 1; }
+    else if (!C.want_tiles && C.tiles_in) { mm2_bp_tiles_return(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid); C.tiles_in = 0; }
 }
 
 int mm2_charge_state_get(uint8_t *buf, int cap) {

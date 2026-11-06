@@ -1,0 +1,52 @@
+# heat stage: boot -> stage select -> stage start -> checkpoint teleport -> boss.
+INCLUDE boot_to_select.route
+# Stage select: cursor $2A=01 (Bubble slot, unbeaten) makes START legal; the real
+# stage id is then forced ($2A = stage id: 0 heat 1 air 2 wood 3 bubble 4 quick
+# 5 flash 6 metal 7 crash) so the game's own stage load runs for heat.
+850 HOLD 002A 01
++10 START
++1 HOLD 002A 0
++5 -
++20 UNHOLD 002A
+INCLUDE protect.route
+# Stage start: ~10 s of real play once "READY" has finished (~1540).
+1540 -
+# Item-1 platform at the right edge of a door-chain room: respawn at checkpoint 2 (screen 22), walk to the door,
+# select Item-1, fire it and hop on (the platform lies partly beyond the native picture)
++0 HOLD 009B 07
++0 HOLD_MIN 00A4 10
++0 -
++300 -
++0 POKE 0440 16
++0 POKE 04A0 F0
++0 -
++500 RIGHT
++260 -
++0 START
++4 -
++60 UP
++4 -
++30 START
++4 -
++60 DOWN
++4 -
++20 DOWN
++4 -
++20 DOWN
++4 -
++20 DOWN
++4 -
++30 START
++4 -
++100 -
++30 RIGHT
++20 -
++0 B
++8 -
++40 RIGHT+A
++20 RIGHT
++30 -
++0 A
++10 -
++60 RIGHT
++200 -

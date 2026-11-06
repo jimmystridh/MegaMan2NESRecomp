@@ -78,6 +78,17 @@ extern const uint8_t *mm2_bp_ram;
 static inline uint8_t RAM(uint16_t a) { return mm2_bp_ram[a & 0x7FF]; }
 static inline void    POKE(uint16_t a, uint8_t v) { cyc_mod_poke(a, v); }
 
+/* The widescreen mod (when built in) draws sprites from its own list; parts this mod writes to OAM are reported to it
+ * with their true camera-relative X (mm2_ws.h mm2_sprites_add_native) so they render in the margins. */
+#ifdef MM2_HAS_WIDESCREEN
+void mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int key);
+#define BP_WIDE_PART(rel, y, tile, attr, slot, key) mm2_sprites_add_native(rel, y, tile, attr, slot, key)
+#else
+#define BP_WIDE_PART(rel, y, tile, attr, slot, key) ((void)0)
+#endif
+/* X of a world position (screen * 256 + x) relative to the camera (screen id * 256 + scroll x) */
+static inline int bp_rel_x(int world16) { return world16 - ((int)RAM(Z_screen_id) << 8 | (int)RAM(Z_scroll_x)); }
+
 /* ---- features and options (mm2_bp_core.c) ---- */
 typedef struct {
     int      slide, charge;           /* the feature is on */
@@ -137,6 +148,7 @@ int  mm2_slide_sprites_done(void);
 int  mm2_slide_contact(void);
 void mm2_slide_configure(int enabled);
 void mm2_slide_reset(void);
+void mm2_slide_frame_begin(void);
 void mm2_slide_frame_end(void);
 int  mm2_slide_state_get(uint8_t *buf, int cap);
 int  mm2_slide_state_set(const uint8_t *buf, int len);
@@ -154,6 +166,7 @@ int  mm2_charge_hit_record_boss(void);
 int  mm2_charge_hit_restore(void);
 void mm2_charge_configure(int enabled);
 void mm2_charge_reset(void);
+void mm2_charge_frame_begin(void);
 void mm2_charge_frame_end(void);
 int  mm2_charge_state_get(uint8_t *buf, int cap);
 int  mm2_charge_state_set(const uint8_t *buf, int len);

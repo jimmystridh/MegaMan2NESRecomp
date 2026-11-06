@@ -107,6 +107,7 @@ typedef struct {
     uint8_t tiles_in;                 /* slide tiles are in CHR RAM */
     uint8_t dust_on, dust_age, dust_flip, dust_scr, dust_x, dust_y;
     uint8_t hurt, hurt_age;           /* frames of Mega Man 4's crouched hurt left / elapsed */
+    uint8_t want_tiles;               /* the frame that just ended drew a slide pose/dust: tiles to be in CHR for it */
     uint8_t backup[POOL][16];
     uint8_t bk_valid;
 } Slide;
@@ -427,8 +428,9 @@ int mm2_slide_object_begin(void) {
     int z06 = RAM(0x06);
     const SlideData *d = &s_data;
     int right = (RAM(A_obj_flag) & OBJ_FACING_RIGHT) != 0;
-    int x = (int)RAM(A_obj_x) - (int)RAM(Z_scroll_x);
+    int x = bp_rel_x(RAM(A_obj_screen) << 8 | RAM(A_obj_x));      /* camera-relative, unclamped */
     int y = RAM(A_obj_y) + 2;                         /* Mega Man 4: slide Y = standing Y + 2 */
+    int slot0 = z06 >> 2;
     CycModRegs r;
     cyc_mod_regs(&r);
     /* hurt: anim $11 alternates body ($0D) and sparks ($0E), 3 frames each */
@@ -437,11 +439,15 @@ int mm2_slide_object_begin(void) {
     for (int i = 0; i < n; i++) {
         const Off *o = hp ? (right ? &hp->right[i] : &hp->left[i]) : (right ? &d->right[i] : &d->left[i]);
         int px = x + o->dx;
-        if (px < 0 || px > 255) continue;             /* the game hides a part off the screen without using a slot */
-        if (z06 > 0xFC) { r.p |= 1; cyc_mod_set_regs(&r); return 1; }   /* OAM full: carry set */
         int py = y + o->dy;
         uint8_t tile = hp ? SLOT_HURT[hp->slot[i]] : SLOT_SLIDE[i];
         uint8_t attr = hp ? hp->attr[i] : d->attr[i];
+        if (px < 0 || px > 255) {                     /* the game hides a part off the screen without using a slot */
+            BP_WIDE_PART(px, py, tile, attr ^ (right ? 0x40 : 0), -1, slot0);
+            continue;
+        }
+        if (z06 > 0xFC) { r.p |= 1; cyc_mod_set_regs(&r); return 1; }   /* OAM full: carry set */
+        BP_WIDE_PART(px, py, tile, attr ^ (right ? 0x40 : 0), z06 >> 2, z06 >> 2);
         POKE((uint16_t)(A_oam + z06 + 0), (uint8_t)py);
         POKE((uint16_t)(A_oam + z06 + 1), tile);
         POKE((uint16_t)(A_oam + z06 + 2), (uint8_t)(attr ^ (right ? 0x40 : 0)));
@@ -460,10 +466,13 @@ int mm2_slide_sprites_done(void) {
     if (!S.dust_on) return 0;
     int z06 = RAM(0x06);
     int frame = S.dust_age < 9 ? 0 : S.dust_age < 18 ? 1 : 2;
-    int x = (int)S.dust_x + ((int)S.dust_scr - (int)RAM(Z_screen_id)) * 256 - (int)RAM(Z_scroll_x);
+    int x = bp_rel_x((int)S.dust_scr << 8 | S.dust_x);
     int dx = S.dust_flip ? -12 : 4;
     int px = x + dx;
+    int dattr = 0x01 ^ (S.dust_flip ? 0x40 : 0);
+    if (z06 != 0 && z06 <= 0xFC && (px < 0 || px > 255)) BP_WIDE_PART(px, S.dust_y + 4, SLOT_DUST[frame], dattr, -1, z06 >> 2);
     if (px >= 0 && px <= 255 && z06 != 0 && z06 <= 0xFC) {
+        BP_WIDE_PART(px, S.dust_y + 4, SLOT_DUST[frame], dattr, z06 >> 2, z06 >> 2);
         POKE(A_oam + z06 + 0, (uint8_t)(S.dust_y + 4));
         POKE(A_oam + z06 + 1, SLOT_DUST[frame]);
         POKE(A_oam + z06 + 2, (uint8_t)(0x01 ^ (S.dust_flip ? 0x40 : 0)));
@@ -516,13 +525,19 @@ void mm2_slide_reset(void) {
 void mm2_slide_frame_end(void) {
     /* The slide pose or its dust is in the OAM the next NMI sends: have their tiles in CHR RAM; otherwise give
      * the borrowed slots back.  Done between frames so the PPU never draws a half-changed table. */
-    int need = S.pose_drawn;
+    S.want_tiles = S.pose_drawn;
     S.pose_drawn = 0;
     if (S.dust_on) {
         if (++S.dust_age >= DUST_FRAMES + 1) S.dust_on = 0;
     }
-    if (need && !S.tiles_in) tiles_give();
-    else if (!need && S.tiles_in) tiles_return();
+}
+
+/* The CHR RAM writes happen at the start of the next frame (nothing runs between the two calls): the widescreen
+ * compositor reads CHR when it presents a frame's picture, after that frame's frame_end, so a change made at the end
+ * of the frame would show the next frame's tiles under this frame's sprites. */
+void mm2_slide_frame_begin(void) {
+    if (S.want_tiles && !S.tiles_in) tiles_give();
+    else if (!S.want_tiles && S.tiles_in) tiles_return();
 }
 
 int mm2_slide_state_get(uint8_t *buf, int cap) {

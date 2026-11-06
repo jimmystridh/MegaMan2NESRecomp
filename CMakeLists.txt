@@ -35,6 +35,11 @@ endif()
 # Host-side sources of the mods (each mod's own files; merged by src/mm2_host.c).
 set(MM2_HOST_EXTRAS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_host.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_world.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_sprites.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_game.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mods/widescreen_plugin.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_core.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_donor.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_bp_slide.c"
@@ -54,6 +59,7 @@ nesrecomp_add_cycle_game(MegaMan2Recomp
     REGION "${megaman2_region}"
     MODS GAME_ID "mega-man-2-${megaman2_variant}"
     HOST_EXTRAS ${MM2_HOST_EXTRAS})
+target_compile_definitions(MegaMan2Recomp PRIVATE MM2_HAS_WIDESCREEN=1)
 target_include_directories(MegaMan2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 # The preloaded mod catalog beside the executable (packages only: the player's
