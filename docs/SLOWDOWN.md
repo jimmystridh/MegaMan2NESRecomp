@@ -38,10 +38,9 @@ is not enough there and 262 leaves 11,000 cycles of headroom.
 
 ## Default and netplay
 
-* Default **off** in the manifest (`default_enabled = false`), like every Mega Man 2 mod: a stock install and every
-  headless harness run keep the console's timing, and the mods-off hashes equal the stock build's (`tools/bp_modoff.ps1`).
-  The owner's play set enables it together with the widescreen mod (a widened view puts more objects live, which is what makes
-  the lag worse); flipping the default is one manifest line.
+* Default **on** (`default_enabled = true`, owner decision 2026-11-06): a fresh install plays without slowdown. Turn
+  "Reduce Slowdown" off in Mods for the console's original timing. Headless harness runs that use no mods catalog keep the
+  console's timing, so the mods-off hashes still equal the stock build's.
 * It changes the guest's timing, so every peer would have to run the same amount for a match to agree
   (`recomp-template/NETPLAY.md#host-optimization-capabilities`: a guest-affecting path is ineligible unless all peers settle
   it before frame 0). It is not negotiated: while on, the session is **local only** (`nes_mod_set_local_only`). Save states

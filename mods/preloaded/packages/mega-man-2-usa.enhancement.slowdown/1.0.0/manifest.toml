@@ -17,7 +17,7 @@ id = "slowdown"
 name = "Reduce Slowdown"
 description = "Remove the slowdown (lag) of busy scenes by giving the game extra CPU time before each frame's NMI, with the sound chip paused meanwhile. Turn off for the original NES timing. Local play only."
 group = "Gameplay"
-default_enabled = false
+default_enabled = true
 
 [[plugin]]
 feature = "slowdown"
