@@ -190,10 +190,8 @@ static void x_power_on(void *ctx) {
 
 static void log_state(void);
 
-static void x_frame_begin(void *ctx) {
-    (void)ctx;
-    if (g_bp.slide) mm2_slide_frame_begin();
-    if (g_bp.charge) mm2_charge_frame_begin();
+int mm2_bp_tiles_pending(void) {
+    return (g_bp.slide && mm2_slide_tiles_pending()) || (g_bp.charge && mm2_charge_tiles_pending());
 }
 
 static void x_frame_end(void *ctx) {
@@ -309,7 +307,6 @@ static void x_tcp_setup(void *ctx) {
 static const CycHostExtras EXTRAS = {
     .ctx = NULL,
     .power_on = x_power_on,
-    .frame_begin = x_frame_begin,
     .frame_end = x_frame_end,
     .options = OPTIONS,
     .option_count = sizeof OPTIONS / sizeof OPTIONS[0],

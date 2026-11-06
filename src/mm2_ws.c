@@ -443,6 +443,13 @@ static const CycHostExtras EXTRAS = {
 #endif
 };
 
+/* Compose this frame's wide picture now (the host otherwise does it at present, after every frame_end): another mod
+ * that rewrites CHR RAM at its frame_end must not change the tiles under the frame just drawn. */
+void mm2_ws_precompose(void) {
+    int w, h;
+    if (g_mm2_enabled) cyc_render_present(&w, &h);
+}
+
 /* composed with the other mods' fragments into the game's single cyc_host_extras() (src/mm2_host.c) */
 const CycHostExtras *mm2_ws_extras(void) { return &EXTRAS; }
 

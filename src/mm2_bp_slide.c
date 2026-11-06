@@ -107,7 +107,6 @@ typedef struct {
     uint8_t tiles_in;                 /* slide tiles are in CHR RAM */
     uint8_t dust_on, dust_age, dust_flip, dust_scr, dust_x, dust_y;
     uint8_t hurt, hurt_age;           /* frames of Mega Man 4's crouched hurt left / elapsed */
-    uint8_t want_tiles;               /* the frame that just ended drew a slide pose/dust: tiles to be in CHR for it */
     uint8_t backup[POOL][16];
     uint8_t bk_valid;
 } Slide;
@@ -525,20 +524,18 @@ void mm2_slide_reset(void) {
 void mm2_slide_frame_end(void) {
     /* The slide pose or its dust is in the OAM the next NMI sends: have their tiles in CHR RAM; otherwise give
      * the borrowed slots back.  Done between frames so the PPU never draws a half-changed table. */
-    S.want_tiles = S.pose_drawn;
+    int need = S.pose_drawn;
     S.pose_drawn = 0;
     if (S.dust_on) {
         if (++S.dust_age >= DUST_FRAMES + 1) S.dust_on = 0;
     }
+    if (need && !S.tiles_in) tiles_give();
+    else if (!need && S.tiles_in) tiles_return();
 }
 
-/* The CHR RAM writes happen at the start of the next frame (nothing runs between the two calls): the widescreen
- * compositor reads CHR when it presents a frame's picture, after that frame's frame_end, so a change made at the end
- * of the frame would show the next frame's tiles under this frame's sprites. */
-void mm2_slide_frame_begin(void) {
-    if (S.want_tiles && !S.tiles_in) tiles_give();
-    else if (!S.want_tiles && S.tiles_in) tiles_return();
-}
+/* The next frame's tiles are about to be written into CHR RAM at this frame's end (mm2_slide_frame_end): the host
+ * composes the widescreen picture first (src/mm2_host.c), which reads CHR as this frame used it. */
+int mm2_slide_tiles_pending(void) { return (S.pose_drawn != 0) != (S.tiles_in != 0); }
 
 int mm2_slide_state_get(uint8_t *buf, int cap) {
     if ((size_t)cap < sizeof S) return -1;

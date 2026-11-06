@@ -108,6 +108,7 @@ extern int g_bp_audio_enabled;       /* play MM4's sound effects (the donor driv
 void mm2_bp_set_feature(int which, int enabled);   /* 0 slide, 1 charge */
 void mm2_bp_reset_features(void);
 void mm2_bp_register(void);
+int  mm2_bp_tiles_pending(void);   /* CHR RAM tiles will change at this frame's frame_end */
 void mm2_bp_refresh_hooks(void);              /* enable exactly the hook sites the on features need */
 const struct CycHostExtras *mm2_bp_extras(void);
 
@@ -148,8 +149,8 @@ int  mm2_slide_sprites_done(void);
 int  mm2_slide_contact(void);
 void mm2_slide_configure(int enabled);
 void mm2_slide_reset(void);
-void mm2_slide_frame_begin(void);
 void mm2_slide_frame_end(void);
+int  mm2_slide_tiles_pending(void);
 int  mm2_slide_state_get(uint8_t *buf, int cap);
 int  mm2_slide_state_set(const uint8_t *buf, int len);
 int  mm2_slide_json(char *buf, int cap);
@@ -166,8 +167,8 @@ int  mm2_charge_hit_record_boss(void);
 int  mm2_charge_hit_restore(void);
 void mm2_charge_configure(int enabled);
 void mm2_charge_reset(void);
-void mm2_charge_frame_begin(void);
 void mm2_charge_frame_end(void);
+int  mm2_charge_tiles_pending(void);
 int  mm2_charge_state_get(uint8_t *buf, int cap);
 int  mm2_charge_state_set(const uint8_t *buf, int len);
 int  mm2_charge_json(char *buf, int cap);

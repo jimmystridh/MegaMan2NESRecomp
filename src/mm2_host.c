@@ -16,6 +16,8 @@ const CycHostExtras *mm2_bp_extras(void);
 void mm2_bp_register(void);
 #ifdef MM2_HAS_WIDESCREEN
 const CycHostExtras *mm2_ws_extras(void);
+void mm2_ws_precompose(void);
+int mm2_bp_tiles_pending(void);
 #endif
 
 static const CycHostExtras *s_part[] = {
@@ -34,7 +36,14 @@ static int s_ready;
 
 static void m_power_on(void *ctx) { (void)ctx; EACH(if (s_part[i]->power_on) s_part[i]->power_on(s_part[i]->ctx)) }
 static void m_frame_begin(void *ctx) { (void)ctx; EACH(if (s_part[i]->frame_begin) s_part[i]->frame_begin(s_part[i]->ctx)) }
-static void m_frame_end(void *ctx) { (void)ctx; EACH(if (s_part[i]->frame_end) s_part[i]->frame_end(s_part[i]->ctx)) }
+static void m_frame_end(void *ctx) {
+    (void)ctx;
+#ifdef MM2_HAS_WIDESCREEN
+    /* the backports rewrite CHR RAM tiles at their frame_end: the wide picture of THIS frame is composed first */
+    if (mm2_bp_tiles_pending()) mm2_ws_precompose();
+#endif
+    EACH(if (s_part[i]->frame_end) s_part[i]->frame_end(s_part[i]->ctx))
+}
 static void m_state_loaded(void *ctx) { (void)ctx; EACH(if (s_part[i]->state_loaded) s_part[i]->state_loaded(s_part[i]->ctx)) }
 static void m_tcp_setup(void *ctx) { (void)ctx; EACH(if (s_part[i]->tcp_setup) s_part[i]->tcp_setup(s_part[i]->ctx)) }
 static void m_audio_mix(void *ctx, int16_t *s, size_t n) { (void)ctx; EACH(if (s_part[i]->audio_mix) s_part[i]->audio_mix(s_part[i]->ctx, s, n)) }

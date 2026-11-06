@@ -38,7 +38,6 @@ typedef struct {
     uint8_t flashing;          /* the palette is ours */
     uint8_t pending;           /* released during a slide: the counter value to fire when it ends (0 none) */
     uint8_t shot_drawn;        /* a charged shot is in this frame's OAM */
-    uint8_t want_tiles;        /* the frame that just ended drew one: tiles to be in CHR for it */
     uint8_t tiles_in, bk_valid;
     uint8_t keep_slot, keep_flag, keep_valid;
     uint16_t keep_hp;
@@ -388,14 +387,12 @@ void mm2_charge_reset(void) {
 
 /* between frames (the next NMI sends this frame's OAM): their tiles are in CHR RAM while a shot is drawn */
 void mm2_charge_frame_end(void) {
-    C.want_tiles = C.shot_drawn;
+    int need = C.shot_drawn;
     C.shot_drawn = 0;
+    if (need && !C.tiles_in) { mm2_bp_tiles_take(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, &C.bk_valid); C.tiles_in = 1; }
+    else if (!need && C.tiles_in) { mm2_bp_tiles_return(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid); C.tiles_in = 0; }
 }
-/* applied at the start of the next frame (see mm2_slide_frame_begin) */
-void mm2_charge_frame_begin(void) {
-    if (C.want_tiles && !C.tiles_in) { mm2_bp_tiles_take(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, &C.bk_valid); C.tiles_in = 1; }
-    else if (!C.want_tiles && C.tiles_in) { mm2_bp_tiles_return(SLOT_SHOT, (const uint8_t (*)[16])s_pix, 6, C.backup, C.bk_valid); C.tiles_in = 0; }
-}
+int mm2_charge_tiles_pending(void) { return (C.shot_drawn != 0) != (C.tiles_in != 0); }
 
 int mm2_charge_state_get(uint8_t *buf, int cap) {
     if ((size_t)cap < sizeof C) return -1;
