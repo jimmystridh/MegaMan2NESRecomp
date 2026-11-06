@@ -221,10 +221,15 @@ void mm2_tp_frame_end(void) {
     T.mine = 0;
 }
 
-/* A BP01 record borrowed tile ids outright (fixed slots, or the charge's pool): hand one back if it still holds our pixels. */
-void mm2_tp_give_back_v1(int id, const uint8_t *pix, const uint8_t *backup) {
+/* A BP01 record borrowed tile ids outright (fixed slots, or the charge's pool): adopt each one that still holds our
+ * pixels as this key's tile, so the page in the state keeps drawing with it and the next frame end moves or returns it. */
+void mm2_tp_adopt_v1(int key, int id, const uint8_t *backup) {
     const uint8_t *cur = chr_tile(id);
-    if (cur && !memcmp(cur, pix, 16)) upload(id, backup);
+    if (key < 0 || key >= MM2_TP_KEYS || !s_def[key] || !cur || memcmp(cur, s_pix[key], 16) || T.held[id] || T.has[key]) return;
+    T.held[id] = (uint8_t)(key + 1);
+    memcpy(T.backup[id], backup, 16);
+    T.id[key] = (uint8_t)id;
+    T.has[key] = 1;
 }
 
 /* a feature is turned off: its keys' tiles go back at once (between frames) */

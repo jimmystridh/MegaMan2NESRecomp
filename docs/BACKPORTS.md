@@ -204,3 +204,15 @@ gap between floor and ceiling shorter than 24 px that a standing Mega Man cannot
 enter in the stages scanned (`--mm2bp-scan`, `tools/bp_spots.py`), so the
 "stay low under a ceiling" rule is implemented and probed but not reachable in
 stock level geometry.
+
+## Tile allocator validation (fix/bp-owner1)
+
+* Owner session replay (16,149 frames, `qa/owner/replay`), old vs new build, every frame screenshotted: 436 frames differ, all
+  of them frames where the old build drew a scrambled item/shot or the stand-up blue square (it persisted 26 frames when
+  Mega Man walked on after a slide); frames at the segment starts (BP01 states) are identical after adopting their tiles.
+* `tools/int_clash.py` on every `tests/routes/bp/*.route` (36 routes, widescreen 32:9, 4:3, and 32:9 with the slowdown
+  reduction): clash 0, overflow 0, replaced 0 everywhere; `int_items.route` holds each item object above the slider
+  (E-tank `7A`, 1up, large/small capsules) through slides and a charged shot.
+* Pose census (`tools/int_poses.py`, slide_heat + charge_heat, all combinations): 8,288 frames, 0 violations.
+* Native vs interpreter, state sweep (all three mods): identical; mods off == stock on the 14 stage/Wily routes.
+* Slowdown reduction: `docs/SLOWDOWN.md`.

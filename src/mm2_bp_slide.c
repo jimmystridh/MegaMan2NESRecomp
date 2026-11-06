@@ -524,7 +524,7 @@ int mm2_slide_state_set(const uint8_t *buf, int len) {
 }
 
 /* A BP01 record: the slide's fields as before the tile allocator (pose_drawn, tiles_in ... the 29 fixed-slot backups).
- * Whatever it had borrowed in CHR RAM is given back (only slots still holding our pixels), then the slide continues. */
+ * Whatever it had borrowed in CHR RAM is adopted by the allocator (only slots still holding our pixels), then the slide continues. */
 int mm2_slide_state_set_v1(const uint8_t *buf, int len) {
     enum { V1_FIELDS = 16, V1_POOL = 11 + 3 + 15, V1_SIZE = V1_FIELDS + V1_POOL * 16 + 2 };
     static const uint8_t SLOT[V1_POOL] = { 0x3A, 0x3B, 0x3C, 0x4A, 0x4B, 0x4C, 0x4D, 0x59, 0x5A, 0x5B, 0x5C, 0x2F, 0x30, 0x31,
@@ -536,8 +536,8 @@ int mm2_slide_state_set_v1(const uint8_t *buf, int len) {
     S.hurt = buf[14]; S.hurt_age = buf[15];
     if (buf[7] && buf[V1_FIELDS + V1_POOL * 16] && s_data.ok) {          /* tiles_in, bk_valid */
         for (int i = 0; i < V1_POOL; i++) {
-            const uint8_t *pix = i < 11 ? s_data.pix[i] : i < 14 ? s_data.dust_pix[i - 11] : s_data.hurt_pix[i - 14];
-            mm2_tp_give_back_v1(SLOT[i], pix, buf + V1_FIELDS + i * 16);
+            int key = i < 11 ? MM2_TK_SLIDE + i : i < 14 ? MM2_TK_DUST + i - 11 : MM2_TK_HURT + i - 14;
+            mm2_tp_adopt_v1(key, SLOT[i], buf + V1_FIELDS + i * 16);
         }
     }
     overrides(S.active);

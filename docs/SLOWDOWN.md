@@ -25,13 +25,13 @@ title music included, are sample-identical to stock; see Validation).
 
 `MM2_SLOWDOWN_LINES` = **262** (the engine's maximum). Measured with the widescreen mod at 32:9 and widened spawns (the
 worst case: more live objects), slide and charge on, over the 14 stage/Wily routes (`tests/routes/stage_*`, `wily_*`),
-and on the owner's 4.5 minute session replay (`qa/owner/replay`, Quick/Air stage):
+and on the owner's 4.5 minute session replay (`qa/owner/replay`, 16,149 frames, free-running from each segment's checkpoint with its recorded inputs, the owner's mods on): stock 222 lag frames (1.38 %; segments 5 and 9 lag 10.7 % and 24 %), 262 lines 2 (0.01 %, both in the first segment's stage-select/boot transition).
 
 | | lag frames (rendering on) |
 |---|---|
 | stock timing (0 lines), 14 routes, 109,207 frames | 1,115 (1.02 %); Wood Man's stage 334 (5.7 %), Bubble Man's 274 (4.6 %), Wily 2 171 (2.2 %) |
 | 128 lines (Mega Man 3's amount), same routes | 40 (0.04 %); all but 6 in Wood Man's stage |
-| 262 lines | see Validation |
+| **262 lines (shipped)**, same routes | **2 (0.002 %)**: one in Wood Man's stage at a screen transition (frame 2152, 74,501 cycles: a loading frame), one in Bubble Man's stage |
 
 The busiest scene found, Wood Man's stage with widened spawns, needs up to 48,473 cycles per game frame (165 lines), so 128
 is not enough there and 262 leaves 11,000 cycles of headroom.
@@ -51,3 +51,13 @@ is not enough there and 262 leaves 11,000 cycles of headroom.
 
 * `--mm2-slowdown on|off|N`, `--mm2-lag-log FILE` (per frame CSV: frame, lag, render, stage, status, skipped NMIs,
   game-frame cost max/avg/count), `--mm2-lag-cost`. TCP `mm2_slowdown` (`{"enabled": true}`) returns the counters.
+
+## Validation (build fix/bp-owner1)
+
+* Lag: per-route CSVs from `--mm2-lag-log` (a frame is lag when the NMI will skip its update); tables above.
+* Mods off == stock: 14 stage/Wily routes, per-frame hashes of the build with every mod off equal those of the build
+  before this change (14/14 identical).
+* Native vs `--interp-only` with slide, charge, widescreen 32:9 and 262 extra lines on: 6/6 routes identical per-frame hashes.
+* State sweep (6 states per route, 300 frames each, with all mods and 262 lines): 18/18 continuations identical.
+* Audio: the first 305 frames of a boot (title music) are sample-identical to stock with 262 lines (the APU is paused in the
+  extra lines); later frames differ because the lag frames of stock shift the game's timeline, not the pitch (equal length).

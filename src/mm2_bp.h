@@ -166,7 +166,7 @@ void mm2_tp_frame_end(void);
 int  mm2_tp_pending(void);                           /* CHR RAM will change at this frame's end */
 void mm2_tp_release_range(int first, int count);
 void mm2_tp_reset(void);
-void mm2_tp_give_back_v1(int id, const uint8_t *pix, const uint8_t *backup);
+void mm2_tp_adopt_v1(int key, int id, const uint8_t *backup);   /* a BP01 record's borrowed tile */
 uint64_t mm2_tp_clashes(void);
 int  mm2_tp_state_get(uint8_t *buf, int cap);
 int  mm2_tp_state_set(const uint8_t *buf, int len);

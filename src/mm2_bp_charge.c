@@ -405,7 +405,7 @@ int mm2_charge_state_set(const uint8_t *buf, int len) {
     memcpy(&C, buf, sizeof C);
     return 1;
 }
-/* A BP01 record (the charge as before the tile allocator): its borrowed tiles go back, the counter and shots carry on. */
+/* A BP01 record (the charge as before the tile allocator): its borrowed tiles are adopted by the allocator, the counter and shots carry on. */
 int mm2_charge_state_set_v1(const uint8_t *buf, int len) {
     typedef struct { int16_t part; int8_t slot; uint8_t idx; } ShotEntV1;
     typedef struct {
@@ -425,7 +425,7 @@ int mm2_charge_state_set_v1(const uint8_t *buf, int len) {
     C.keep_slot = o.keep_slot; C.keep_flag = o.keep_flag; C.keep_valid = o.keep_valid; C.keep_hp = o.keep_hp;
     memcpy(C.shot, o.shot, sizeof C.shot);
     if (o.tiles_in && o.bk_valid && s_on)
-        for (int i = 0; i < 6; i++) mm2_tp_give_back_v1(o.pool[i], s_pix[i], o.backup[i]);
+        for (int i = 0; i < 6; i++) mm2_tp_adopt_v1(MM2_TK_CHARGE + i, o.pool[i], o.backup[i]);
     s_steered = ~0ull;
     return 1;
 }
