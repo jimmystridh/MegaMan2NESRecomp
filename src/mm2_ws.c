@@ -1,6 +1,7 @@
-/* mm2_ws.c - Mega Man 2 adaptive widescreen: configuration, the compositor and
- * the game's additions to the cycle host (cyc_host_extras.h).  See
- * docs/WIDESCREEN.md. */
+/* mm2_ws.c - Mega Man 2's presentation: configuration, the compositor and the
+ * game's additions to the cycle host (cyc_host_extras.h).  One compositor serves two features: the adaptive
+ * widescreen (docs/WIDESCREEN.md) and No sprite flicker (docs/SPRITE_FLICKER.md), which also works at the stock
+ * width (render_stock) and is what the widescreen draws its sprites with. */
 #include "mm2_ws.h"
 
 #include "cyc_host_extras.h"
@@ -23,9 +24,10 @@ void mm2_game_register(void);
 const uint8_t *mm2_ram;
 int          g_mm2_enabled;
 int          g_mm2_hud_edges = 1;
-int          g_mm2_flicker_free = 1;
+int          g_mm2_flicker_free;     /* the No sprite flicker feature (mm2_noflicker_set); off until a mod or option turns it on */
 Mm2SpawnMode g_mm2_spawns = MM2_SPAWN_WIDENED;
 
+static int s_noflicker_explicit;               /* --no-flicker / --widescreen-flicker was given: --widescreen no longer implies it */
 static int s_aspect = NES_VIDEO_FIT;
 static bool s_ready;
 static uint8_t s_opaque[CYC_VIDEO_MAX_WIDTH * 240];
@@ -45,6 +47,13 @@ static struct {
     int last_reason;
 } s_c;
 
+/* the stock-width picture (render_stock): frames composed, frames left to the native picture, and the audit against it */
+static struct {
+    uint64_t composed, declined, audited, differ, differ_unexplained, reordered;
+    int      last_diff, last_explained, last_reorder;
+} s_stock;
+static int s_audit;      /* compare every composed stock picture with the native one (probes: --noflicker-audit, or a --widescreen-log) */
+
 enum { R_WIDE, R_DISABLED, R_NOFRAME, R_VERTICAL, R_BG_OFF, R_SCROLL_Y, R_SCROLL_X, R_RUN, R_DECODE, R_NOBG };
 static const char *const REASON[] = { "wide", "disabled", "no-frame", "vertical-transition", "bg-off", "scroll-y",
                                       "scroll-x", "run", "not-stage", "no-bg" };
@@ -63,10 +72,124 @@ static int vertical_scroll(void) {
     return cyc_render_line_scroll_y(0) != 0 || cyc_render_line_scroll_y(239) != 239;
 }
 
+/* One sprite part (8x8) at canvas column cx, as the PPU would draw it where it is visible: sprites enabled in
+ * the line's mask (PPUMASK bit 4), the left 8 native columns clipped unless bit 2 (native_x0: the canvas column of
+ * native column 0), the line's own sprite pattern table, flips, and behind-background where `behind` (W x H) is
+ * set.  Parts are drawn from the top of the priority order down, and an opaque pixel takes its place even when
+ * behind-background hides it: as on the PPU, a behind-background sprite still hides the sprites below it (the game
+ * uses that: Wily 2's boss room hides the health bar behind such tiles on alternate pages).  The one drawing
+ * routine of both widths.  Returns the pixels it painted. */
+static uint8_t s_claim[CYC_VIDEO_MAX_WIDTH * 240];     /* pixels an opaque sprite pixel already took this picture */
+static void claim_reset(int W, int H) { memset(s_claim, 0, (size_t)W * (size_t)H); }
+
+static int draw_part(uint32_t *out, const uint8_t *behind, int W, int H, int cx, int native_x0, const Mm2Part *p) {
+    int drawn = 0;
+    for (int r = 0; r < 8; r++) {
+        int py = p->y + 1 + r;
+        if (py < 0 || py >= H || py >= 240) continue;
+        uint8_t mask = cyc_render_line_mask(py);
+        if (!(mask & 0x10)) continue;
+        int row = (p->attr & 0x80) ? 7 - r : r;
+        uint16_t pattern = (uint16_t)(cyc_render_line_sprite_table(py) + p->tile * 16);
+        uint8_t lo = cyc_render_chr((uint16_t)(pattern + row)), hi = cyc_render_chr((uint16_t)(pattern + row + 8));
+        for (int c = 0; c < 8; c++) {
+            int px = cx + c;
+            if (px < 0 || px >= W) continue;
+            if (!(mask & 0x04) && px - native_x0 >= 0 && px - native_x0 < 8) continue;
+            int bit = (p->attr & 0x40) ? c : 7 - c;
+            int v = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+            if (!v) continue;
+            size_t at = (size_t)py * (size_t)W + (size_t)px;
+            if (s_claim[at]) continue;
+            s_claim[at] = 1;
+            if ((p->attr & 0x20) && behind && behind[at]) continue;
+            out[at] = cyc_render_color(16 + (p->attr & 3) * 4 + v);
+            drawn++;
+        }
+    }
+    return drawn;
+}
+
+/* Whether the native OAM had a line with more than eight sprites (the PPU drops the rest there: the picture
+ * legitimately differs from the composed one). */
+static int native_line_overflow(const uint8_t *oam) {
+    uint8_t line[256] = { 0 };
+    for (int s = 0; s < 64; s++) {
+        int y = oam[s * 4];
+        if (y >= 0xEF) continue;
+        for (int r = 0; r < 8; r++) {
+            int l = y + 1 + r;
+            if (l < 240 && ++line[l] > 8) return 1;
+        }
+    }
+    return 0;
+}
+
+/* The audit of the stock-width picture (probes).  The composed picture legitimately differs from the native one
+ * in two ways: the parts the page could not hold (the 64-slot cut, the eight a line), and the draw order (Mega Man
+ * above the enemies instead of the page's parity).  So the check is of everything else: the same parts the game wrote,
+ * drawn in the page's own order (its OAM slot order, which the PPU uses), must equal the native picture exactly,
+ * unless the page was cut or a line had more than eight sprites.  differ counts frames where that picture is not
+ * the native one, unexplained those without such a cause; last_diff is the latest frame's pixel count. */
+static void stock_audit(const Mm2Frame *f, const uint32_t *composed, const uint32_t *native, const uint8_t *behind) {
+    static uint32_t ref[256 * 240];
+    const Mm2Part *by_slot[64] = { 0 };
+    for (int i = 0; i < f->count; i++) {
+        const Mm2Part *p = &f->parts[i];
+        if (p->slot < 64 && (p->flags & (MM2_PART_EMITTED | MM2_PART_HUD | MM2_PART_FOREIGN))) by_slot[p->slot] = p;
+    }
+    if (!cyc_render_background(ref)) return;
+    claim_reset(256, 240);
+    for (int s = 0; s < 64; s++) {
+        const Mm2Part *p = by_slot[s];
+        if (!p || p->y >= 0xEF || p->rel < 0 || p->rel > 255) continue;
+        draw_part(ref, behind, 256, 240, p->rel, 0, p);
+    }
+    int diff = 0, reordered = 0;
+    for (int i = 0; i < 256 * 240; i++) {
+        diff += ref[i] != native[i];
+        reordered += ref[i] != composed[i];
+    }
+    int explained = native_line_overflow(f->oam) || mm2_sprites_page_cut();
+    s_stock.audited++;
+    s_stock.last_diff = diff;
+    s_stock.last_explained = explained;
+    s_stock.last_reorder = reordered;
+    if (diff) {
+        s_stock.differ++;
+        if (!explained) s_stock.differ_unexplained++;
+    }
+    if (reordered) s_stock.reordered++;
+}
+
+/* The picture at the stock width with No sprite flicker: the PPU's exact background and every sprite part of the
+ * frame (mm2_ws_sprites.c), from the page's own list plus the parts its 64 slots could not hold, each at the column
+ * the console would put it (a part the game hides at a screen edge stays hidden), in the flicker-free priority order.
+ * Anything that is not a stage's sprite page (title, menus, the stage select, cutscenes, the pause menu) keeps
+ * the native picture: the compositor declines. */
+static int render_stock(uint32_t *out, int W, int H, const uint32_t *native) {
+    const Mm2Frame *f = &g_mm2_frame;
+    if (!g_mm2_flicker_free || !f->valid || f->stage_on != MM2_SCENE_STAGE || W != 256 || H != 240 ||
+        !cyc_render_background(out)) {
+        s_stock.declined++;
+        return 0;
+    }
+    const uint8_t *behind = cyc_frame_bg_opaque();
+    claim_reset(W, H);
+    for (int i = 0; i < f->count; i++) {       /* the first part is on top */
+        const Mm2Part *p = &f->parts[i];
+        if (p->y >= 0xEF || p->rel < 0 || p->rel > 255) continue;
+        draw_part(out, behind, W, H, p->rel, 0, p);
+    }
+    s_stock.composed++;
+    if (s_audit) stock_audit(f, out, native, behind);
+    return 1;
+}
+
 static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *native, void *user) {
     (void)user;
-    (void)native;
     (void)native_x0;
+    if (W <= 256) return render_stock(out, W, H, native);
     const Mm2Frame *f = &g_mm2_frame;
     int reason = R_WIDE, vertical = 0;
     /* the pause menu over a stage: its window is drawn into the nametables, the stage is frozen, and the camera
@@ -237,36 +360,29 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
         }
     }
 
-    /* previews of what the original window has not created yet (4:3 spawns): under the real sprites, and never
-     * over the native picture, which stays exactly what the game drew */
     int drawn = 0;
-    {
-        const Mm2Previews *pv = &g_mm2_previews;
-        for (int i = pv->count - 1; i >= 0; i--) {
-            const Mm2Part *p = &pv->parts[i];
-            if (p->y >= 0xEF) continue;
-            int cx = nx0 + p->rel + (pv->cam - f->cam);
-            if (cx <= -8 || cx >= W || (cx + 8 > nx0 && cx < nx0 + 256)) continue;
-            uint16_t table = cyc_render_line_sprite_table(p->y < 239 ? p->y + 1 : 239);
-            unsigned flags = (p->attr & 0x40 ? CYC_TILE_HFLIP : 0) | (p->attr & 0x80 ? CYC_TILE_VFLIP : 0) |
-                             (p->attr & 0x20 ? CYC_TILE_BEHIND : 0);
-            cyc_render_tile(out, W, H, cx, p->y + 1, (uint16_t)(table + p->tile * 16), 4 + (p->attr & 3), flags, s_opaque, NULL);
-            drawn++;
-        }
-    }
-    /* sprites: slot order, the first on top */
-    for (int i = f->count - 1; i >= 0; i--) {
+    claim_reset(W, H);
+    /* sprites: priority order, the first on top */
+    for (int i = 0; i < f->count; i++) {
         const Mm2Part *p = &f->parts[i];
         if (p->y >= 0xEF) continue;
         int cx;
         if (p->flags & MM2_PART_HUD) cx = g_mm2_hud_edges ? hud_left + p->rel : nx0 + p->rel;
         else cx = nx0 + p->rel;
         if (cx <= -8 || cx >= W) continue;
-        uint16_t table = cyc_render_line_sprite_table(p->y < 239 ? p->y + 1 : 239);
-        unsigned flags = (p->attr & 0x40 ? CYC_TILE_HFLIP : 0) | (p->attr & 0x80 ? CYC_TILE_VFLIP : 0) |
-                         (p->attr & 0x20 ? CYC_TILE_BEHIND : 0);
-        cyc_render_tile(out, W, H, cx, p->y + 1, (uint16_t)(table + p->tile * 16), 4 + (p->attr & 3), flags, s_opaque, NULL);
-        drawn++;
+        drawn += draw_part(out, s_opaque, W, H, cx, nx0, p) != 0;
+    }
+    /* previews of what the original window has not created yet (4:3 spawns): drawn after the real sprites (they take only the pixels those left), and never
+     * over the native picture, which stays exactly what the game drew */
+    {
+        const Mm2Previews *pv = &g_mm2_previews;
+        for (int i = 0; i < pv->count; i++) {
+            const Mm2Part *p = &pv->parts[i];
+            if (p->y >= 0xEF) continue;
+            int cx = nx0 + p->rel + (pv->cam - f->cam);
+            if (cx <= -8 || cx >= W || (cx + 8 > nx0 && cx < nx0 + 256)) continue;
+            drawn += draw_part(out, s_opaque, W, H, cx, nx0, p) != 0;
+        }
     }
     s_c.sprite_parts = drawn;
     s_c.wide++;
@@ -275,19 +391,31 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
 
 /* ---- configuration ---- */
 
+/* The compositor, the background capture and the sprite list are on for either feature: the widescreen (any
+ * width) or No sprite flicker (the stock width included).  With neither the machine's own picture is presented. */
+int mm2_ws_composing(void) { return g_mm2_enabled || g_mm2_flicker_free; }
+
 static void apply(void) {
     if (!s_ready) return;
-    if (g_mm2_enabled) {
+    int compose = mm2_ws_composing();
+    if (compose) {
         cyc_render_capture_background(true);
         cyc_render_set_compositor(render, NULL);
-        cyc_video_set_mode(s_aspect);
+        cyc_render_set_stock_compositing(true);
     } else {
         cyc_render_set_compositor(NULL, NULL);
+        cyc_render_set_stock_compositing(false);
         cyc_render_capture_background(false);
-        cyc_video_set_mode(NES_VIDEO_STOCK);
     }
-    mm2_sprites_configure(g_mm2_enabled);
+    cyc_video_set_mode(g_mm2_enabled ? s_aspect : NES_VIDEO_STOCK);
+    mm2_sprites_configure(compose);
     mm2_game_configure(g_mm2_enabled);
+}
+
+/* The No sprite flicker feature (mods/noflicker_plugin.c, --no-flicker). */
+void mm2_noflicker_set(int enabled) {
+    g_mm2_flicker_free = enabled != 0;
+    apply();
 }
 
 void mm2_ws_set_mod_enabled(int enabled) {
@@ -295,18 +423,16 @@ void mm2_ws_set_mod_enabled(int enabled) {
     if (!g_mm2_enabled) {
         s_aspect = NES_VIDEO_FIT;
         g_mm2_hud_edges = 1;
-        g_mm2_flicker_free = 1;
         g_mm2_spawns = MM2_SPAWN_WIDENED;
     }
     apply();
 }
 
-void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud, const char *flicker) {
+void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud) {
     int value;
     if (aspect && nes_video_geometry_parse(aspect, &value) && value != NES_VIDEO_STOCK) s_aspect = value;
     g_mm2_spawns = spawns && !strcmp(spawns, "classic") ? MM2_SPAWN_CLASSIC : MM2_SPAWN_WIDENED;
     g_mm2_hud_edges = !hud || strcmp(hud, "center") != 0;
-    g_mm2_flicker_free = !flicker || strcmp(flicker, "original") != 0;
     apply();
 }
 
@@ -364,6 +490,7 @@ static void x_power_on(void *ctx) {
     mm2_sprites_reset();
     mm2_game_reset();
     memset(&s_c, 0, sizeof s_c);
+    memset(&s_stock, 0, sizeof s_stock);
     s_ready = true;
     apply();
 }
@@ -406,7 +533,9 @@ static const CycHostOption OPTIONS[] = {
     { "--widescreen", true, "fit | 16:9 | 21:9 | 32:9 | off: enable the widescreen mod at that aspect (overrides Mods)" },
     { "--widescreen-spawns", true, "widened | classic: spawn across the wide view, or at the original 4:3 timing" },
     { "--widescreen-hud", true, "edges | center: health bars at the screen edge or beside the playfield" },
-    { "--widescreen-flicker", true, "free | original: draw every sprite part in a fixed priority (no flicker), or the game's own 64-slot page" },
+    { "--no-flicker", true, "on | off: No sprite flicker, every sprite part of a stage frame in a fixed priority at any width (overrides Mods; --widescreen implies on unless given)" },
+    { "--widescreen-flicker", true, "free | original: the same as --no-flicker on | off" },
+    { "--noflicker-audit", false, "compare each stock-width composed picture with the native one (the log's noflicker counters; probes)" },
     { "--widescreen-log", true, "FILE: one JSON line per frame (the mod's state; probes)" },
     { "--widescreen-census", true, "FILE: alive/spawned frames per enemy type at exit (works with the mod off: the stock baseline)" },
 };
@@ -423,9 +552,15 @@ static bool x_option(void *ctx, const char *name, const char *value) {
         g_mm2_hud_edges = !strcmp(value, "edges");
         return true;
     }
-    if (!strcmp(name, "--widescreen-flicker")) {
-        if (strcmp(value, "free") && strcmp(value, "original")) return false;
-        g_mm2_flicker_free = !strcmp(value, "free");
+    if (!strcmp(name, "--no-flicker") || !strcmp(name, "--widescreen-flicker")) {
+        int on = !strcmp(value, "on") || !strcmp(value, "free");
+        if (!on && strcmp(value, "off") && strcmp(value, "original")) return false;
+        s_noflicker_explicit = 1;
+        mm2_noflicker_set(on);
+        return true;
+    }
+    if (!strcmp(name, "--noflicker-audit")) {
+        s_audit = 1;
         return true;
     }
     if (!strcmp(name, "--widescreen")) {
@@ -434,6 +569,7 @@ static bool x_option(void *ctx, const char *name, const char *value) {
         if (!nes_video_geometry_parse(value, &aspect) || aspect == NES_VIDEO_STOCK) return false;
         s_aspect = aspect;
         g_mm2_enabled = 1;
+        if (!s_noflicker_explicit) g_mm2_flicker_free = 1;     /* the widescreen's sprites were flicker-free by default */
         apply();
         return true;
     }
@@ -444,6 +580,7 @@ static bool x_option(void *ctx, const char *name, const char *value) {
     }
     if (!strcmp(name, "--widescreen-log")) {
         s_log = fopen(value, "w");
+        s_audit = s_log != NULL;
         return s_log != NULL;
     }
     return false;
@@ -468,6 +605,11 @@ static int state_json(char *buf, int cap) {
         int e, tt, m;
         mm2_sprites_pose(&e, &tt, &m);
         n += snprintf(buf + n, (size_t)(cap - n), "\"mm\":{\"emit\":%d,\"total\":%d,\"mism\":%d,\"status\":%d},", e, tt, m, RAM(0x2C));
+        n += snprintf(buf + n, (size_t)(cap - n),
+                      "\"noflicker\":{\"on\":%d,\"composing\":%d,\"stock\":{\"composed\":%llu,\"declined\":%llu,\"audited\":%llu,\"differ\":%llu,\"unexplained\":%llu,\"reordered\":%llu,\"last_diff\":%d,\"last_explained\":%d,\"last_reorder\":%d}},",
+                      g_mm2_flicker_free, mm2_ws_composing(), (unsigned long long)s_stock.composed, (unsigned long long)s_stock.declined,
+                      (unsigned long long)s_stock.audited, (unsigned long long)s_stock.differ, (unsigned long long)s_stock.differ_unexplained,
+                      (unsigned long long)s_stock.reordered, s_stock.last_diff, s_stock.last_explained, s_stock.last_reorder);
         n += snprintf(buf + n, (size_t)(cap - n), "\"flicker\":{\"free\":%d,\"oam_full\":%llu,\"extra_obj\":%llu,\"extra_parts\":%llu,\"extra_bar\":%llu,\"fail\":%llu},",
                       g_mm2_flicker_free, (unsigned long long)mm2_sprites_stat(6), (unsigned long long)mm2_sprites_stat(7),
                       (unsigned long long)mm2_sprites_stat(8), (unsigned long long)mm2_sprites_stat(9), (unsigned long long)mm2_sprites_stat(10));
@@ -528,7 +670,7 @@ static const CycHostExtras EXTRAS = {
  * that rewrites CHR RAM at its frame_end must not change the tiles under the frame just drawn. */
 void mm2_ws_precompose(void) {
     int w, h;
-    if (g_mm2_enabled) cyc_render_present(&w, &h);
+    if (mm2_ws_composing()) cyc_render_present(&w, &h);
 }
 
 /* composed with the other mods' fragments into the game's single cyc_host_extras() (src/mm2_host.c) */

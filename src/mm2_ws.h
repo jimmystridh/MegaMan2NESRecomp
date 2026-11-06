@@ -55,7 +55,11 @@ static inline int     camera16(void) { return RAM(RAM_zscreen_id) << 8 | RAM(RAM
 typedef enum { MM2_SPAWN_WIDENED = 0, MM2_SPAWN_CLASSIC } Mm2SpawnMode;
 extern int          g_mm2_enabled;
 extern int          g_mm2_hud_edges;
-extern int          g_mm2_flicker_free;   /* draw every part of the frame, in a fixed priority (mm2_ws_sprites.c), not the game's 64-slot page */
+extern int          g_mm2_flicker_free;   /* No sprite flicker: draw every part of the frame, in a fixed priority (mm2_ws_sprites.c), not the
+                                             game's 64-slot page and the PPU's eight sprites a line.  A feature of its own (docs/SPRITE_FLICKER.md):
+                                             the widescreen draws its sprites the same way when it is on. */
+void mm2_noflicker_set(int enabled);   /* the feature's switch (mods/noflicker_plugin.c, --no-flicker) */
+int  mm2_ws_composing(void);           /* the compositor is on: the widescreen or No sprite flicker */
 extern Mm2SpawnMode g_mm2_spawns;
 
 /* ---- stage data and the visible window (mm2_ws_world.c) ---- */
@@ -113,6 +117,7 @@ typedef struct {
     uint8_t  y, tile, attr;
     uint8_t  key;     /* OAM slot it took or would take: the draw priority (lower on top) */
     uint8_t  flags;   /* MM2_PART_* */
+    uint8_t  slot;    /* the OAM slot the game wrote it to (latched with the page), 0xFF: none (hidden, or drawn by the host) */
 } Mm2Part;
 enum {
     MM2_PART_EMITTED = 1,  /* the game wrote it to OAM at its true position */
@@ -138,7 +143,8 @@ typedef struct {
     Mm2Part  parts[MM2_MAX_PARTS];
 } Mm2Frame;
 extern Mm2Frame g_mm2_frame;   /* the latched frame the compositor draws */
-void mm2_sprites_configure(int enabled);
+void mm2_sprites_configure(int enabled);   /* the sprite list: on for the widescreen or No sprite flicker */
+int  mm2_sprites_page_cut(void);           /* the latest page stopped at the 64th OAM slot (the game's own cut) */
 void mm2_sprites_reset(void);
 uint64_t mm2_sprites_stat(int which);
 void mm2_sprites_pose(int *emit, int *total, int *mism);   /* Mega Man parts written / listed, OAM slots differing from their part */

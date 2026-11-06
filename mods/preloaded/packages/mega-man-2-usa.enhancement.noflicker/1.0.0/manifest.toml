@@ -1,0 +1,24 @@
+format_version = 1
+id = "mega-man-2-usa.enhancement.noflicker"
+version = "1.0.0"
+name = "Mega Man 2 No Sprite Flicker"
+author = "NESRecomp"
+description = "Draws every sprite of a stage every frame, so the health bars, Mega Man, items and enemies no longer flicker or vanish when the scene is crowded. The game's own logic, timing and sound are unchanged, and its intentional blinking (invincibility, item and boss flashes) still blinks. Works with or without the widescreen mod."
+license = "MIT"
+resolver = "declarative"
+save_compatibility = "stock"
+
+[[target]]
+game_id = "mega-man-2-usa"
+rom_crc32 = "0fcfc04d"
+
+[[feature]]
+id = "noflicker"
+name = "No Sprite Flicker"
+description = "The console draws at most 64 sprites a frame and 8 on a line, so a crowded scene drops some of them (alternating from frame to frame: that is the flicker). Turn this on to draw them all, keeping the game's own priority behind the background, and turn it off for the original picture. Presentation only: the game itself is unchanged."
+group = "Display"
+default_enabled = true
+
+[[plugin]]
+feature = "noflicker"
+id = "mega-man-2-usa.noflicker"

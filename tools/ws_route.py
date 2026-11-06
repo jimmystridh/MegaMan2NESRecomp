@@ -2,10 +2,13 @@
 
 usage: ws_route.py OUTROOT MODE ROUTE [ROUTE...] [--exe EXE] [--shot-every N] [--jobs N]
 
-MODE: off (mod off: hashes, compared with --baseline-root when given),
+MODE: off (mods off: nothing is passed; a headless run reads no mod catalog without --mods-root, so the
+           defaults of the Mods screen (No sprite flicker, Reduce Slowdown) do not apply: the stock baseline),
+      nf (No sprite flicker alone at the stock width: --no-flicker on),
+      nfoff (stock width, --no-flicker off: identical presentation to off),
       wide (32:9 widened spawns), classic (32:9 4:3 spawns), w256 (mod on at stock width),
       fit (Fit at --present-size 1920x1080) or any `--widescreen` value plus
-      `,classic`/`,widened` e.g. `21:9,classic`.
+      `,classic`/`,widened`/`,orig` (feature off)/`,free` e.g. `21:9,classic`.
 Per route: OUTROOT/MODE/<route>/{input.txt,hash,log.jsonl,run.log,p_*.png}.
 Routes are cyc-host input schedules (see qa_route.py for the +N / INCLUDE syntax).
 """
@@ -21,14 +24,23 @@ EXPAND_LOCK = threading.Lock()
 def mode_args(mode):
     if mode == 'off':
         return []
+    if mode == 'nf':
+        return ['--no-flicker', 'on']
+    if mode == 'nfoff':
+        return ['--no-flicker', 'off']
     if mode == 'w256':
         return ['--widescreen', '16:9', '--present-size', '256x240']
     parts = mode.split(',')
     a = ['--widescreen', parts[0]]
     if parts[0] == 'fit':
         a += ['--present-size', '1920x1080']
-    if len(parts) > 1:
-        a += ['--widescreen-spawns', parts[1]]
+    for extra in parts[1:]:
+        if extra == 'orig':          # the widescreen without No sprite flicker (the game's own sprite page)
+            a += ['--no-flicker', 'off']
+        elif extra == 'free':
+            a += ['--no-flicker', 'on']
+        else:
+            a += ['--widescreen-spawns', extra]
     return a
 
 def run_one(args, route):

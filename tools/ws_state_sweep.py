@@ -1,6 +1,6 @@
 """Save-state continuation sweep: many states per route, both spawn modes (and mod off).
 
-usage: ws_state_sweep.py OUTDIR [--exe EXE] [--states N] [--window W] [--modes off,32:9,32:9,classic]
+usage: ws_state_sweep.py OUTDIR [--exe EXE] [--states N] [--window W] [--modes off,nf,32:9,32:9/classic,32:9/orig]
                          [--jobs J] [--extra=ARG ...] ROUTE [ROUTE...]
 
 For each route and mode, run A plays the route once and saves N states spread over its length (20%..95%,
@@ -31,10 +31,12 @@ def hashes(p):
 def mode_args(mode):
     if mode == 'off':
         return []
+    if mode == 'nf':                       # No sprite flicker alone, stock width
+        return ['--no-flicker', 'on']
     parts = mode.split('/')
     a = ['--widescreen', parts[0]]
-    if len(parts) > 1:
-        a += ['--widescreen-spawns', parts[1]]
+    for extra in parts[1:]:
+        a += ['--no-flicker', 'off'] if extra == 'orig' else ['--widescreen-spawns', extra]
     return a
 
 

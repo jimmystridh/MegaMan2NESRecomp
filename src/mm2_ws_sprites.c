@@ -58,6 +58,9 @@ enum { ST_PARTS, ST_PHANTOMS, ST_OVERFLOW, ST_LATCHES, ST_HUD, ST_FOREIGN,
 static int s_mm_emit, s_mm_total, s_mism;
 void mm2_sprites_pose(int *emit, int *total, int *mism) { *emit = s_mm_emit; *total = s_mm_total; *mism = s_mism; }
 
+static int s_latched_cut;      /* the page latched at the last OAM DMA stopped at the 64th slot (s_ov belongs to the page being built) */
+int mm2_sprites_page_cut(void) { return s_latched_cut; }
+
 uint64_t mm2_sprites_stat(int which) { return which >= 0 && which < 16 ? s_stat[which] : 0; }
 
 void mm2_sprites_reset(void) {
@@ -167,6 +170,7 @@ static int part_hook(uint16_t addr) {
     p->attr = RAM(RAM_OAM + 2 + slot_off);
     p->key = (uint8_t)(slot_off >> 2);
     p->flags = 0;
+    p->slot = 0xFF;
     s_b.objslot[s_b.count] = RAM(RAM_zsprites_pointer) & 0x1F;
     s_b.cur = s_b.count++;
     s_stat[ST_PARTS]++;
@@ -231,6 +235,7 @@ int mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int
     p->attr = (uint8_t)attr;
     p->key = (uint8_t)key;
     p->flags = oam_slot >= 0 ? MM2_PART_EMITTED : 0;
+    p->slot = 0xFF;
     if (oam_slot >= 0) s_bp_emit++; else s_bp_hidden++;
     s_b.objslot[s_b.count] = (uint8_t)(s_add_obj >= 0 ? s_add_obj : RAM(RAM_zsprites_pointer) & 0x1F);
     if (oam_slot >= 0 && oam_slot < 64) s_b.owner[oam_slot] = s_b.count;
@@ -275,6 +280,7 @@ enum {
     RAM_znmi_frame = 0x1C,
     RAM_aanim_lower = 0x0680,
     RAM_aanim_upper = 0x06A0,
+    STAGE_AIRMAN = 1,               /* constants/stage.asm */
 };
 
 /* the frameset timers an object the page did not reach has, kept here so it animates between frames */
@@ -289,6 +295,9 @@ static int draw_max_hook(uint16_t addr) {
 
 static void add_extra_part(int rel, int y, int tile, int attr, int slot, int flags) {
     if (s_b.count >= MM2_MAX_PARTS) { s_stat[ST_OVERFLOW]++; return; }
+    /* Air Man's stage: _draw_sprites_done sets the behind-background bit of every object part of the page (not the
+     * health bars), so the host-drawn parts of the objects the page did not reach carry it too */
+    if (RAM(RAM_zcurrent_stage) == STAGE_AIRMAN && !(flags & MM2_PART_HUD)) attr |= 0x20;
     Mm2Part *p = &s_b.parts[s_b.count];
     p->rel = (int16_t)rel;
     p->y = (uint8_t)y;
@@ -296,6 +305,7 @@ static void add_extra_part(int rel, int y, int tile, int attr, int slot, int fla
     p->attr = (uint8_t)attr;
     p->key = 0;
     p->flags = (uint8_t)flags;
+    p->slot = 0xFF;
     s_b.objslot[s_b.count] = (uint8_t)slot;
     s_b.count++;
     s_stat[ST_EXTRA_PARTS]++;
@@ -440,8 +450,13 @@ static int oam_dma_hook(uint16_t addr) {
     f->scroll_index = RAM(0x38);
     f->gameplay = s_sprites_calls > 0;
     f->stage_on = (uint8_t)s_scene_stage;
+    s_latched_cut = s_ov;
     s_sprites_calls = 0;
-    {
+    /* The wide view's rooms: the run joined to the rooms its doors open into.  With the sprite list alone (the
+     * No sprite flicker feature, no widescreen) there is no wide view: the run's own screens, and no stage data. */
+    f->comp_left = f->run_start;
+    f->comp_right = f->run_end;
+    if (g_mm2_enabled) {
         int cl, cr;
         mm2_world_component(f->stage, f->scroll_index, f->run_start, f->run_end, &cl, &cr);
         /* the run's own screens when the table index lags the run for a frame (the end of a vertical transition) */
@@ -454,7 +469,7 @@ static int oam_dma_hook(uint16_t addr) {
     f->next_start = f->run_start;
     f->next_end = f->run_end;
     f->next_screen = (uint8_t)(f->cam >> 8);
-    if (f->scroll_direction & 1) {
+    if (g_mm2_enabled && (f->scroll_direction & 1)) {
         int ns, ne, sc;
         /* second half of the transition: the camera is in the run scrolled into, the run registers still name the one left */
         if (mm2_world_vertical_arrived(f->stage, f->scroll_index, f->scroll_direction == 3 ? 3 : 1, f->cam >> 8,
@@ -500,6 +515,7 @@ static int oam_dma_hook(uint16_t addr) {
         p->rel = o[3];
         p->key = (uint8_t)s;
         p->flags = hud[s] ? MM2_PART_HUD : MM2_PART_FOREIGN;
+        p->slot = (uint8_t)s;
         s_stat[hud[s] ? ST_HUD : ST_FOREIGN]++;
     }
     f->count = (uint16_t)n;
@@ -515,7 +531,13 @@ static int oam_dma_hook(uint16_t addr) {
         /* the attribute can still change after the part hook (the behind-background bit of some stages): the page
          * the PPU gets is the truth for what the part looks like; the copy already in f->parts is updated too */
         p->attr = o[2];
-        if (pi < n) f->parts[pi].attr = o[2];        /* f->parts[0..s_b.count) is s_b.parts in order */
+        if (pi < n) {                                /* f->parts[0..s_b.count) is s_b.parts in order */
+            f->parts[pi].attr = o[2];
+            f->parts[pi].slot = (uint8_t)s;
+            /* Without the widescreen the picture is the console's: a part the game wrote is where its OAM entry is
+             * (a part the game wraps to the other edge stays there, as on the hardware), not at its true position. */
+            if (!g_mm2_enabled) f->parts[pi].rel = o[3];
+        }
         if (o[0] != p->y || o[1] != p->tile || o[2] != p->attr || (p->rel >= 0 && p->rel <= 255 && o[3] != (uint8_t)p->rel)) s_mism++;
     }
     for (int i = 0; i < s_b.count && i < n; i++) if (s_dead[i]) f->parts[i].y = 0xFF;

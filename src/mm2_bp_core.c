@@ -202,6 +202,7 @@ int mm2_bp_tiles_pending(void) {
 static void toggles_apply(void);
 #ifdef MM2_HAS_WIDESCREEN
 void mm2_ws_set_mod_enabled(int enabled);
+void mm2_noflicker_set(int enabled);
 #endif
 static void x_frame_end(void *ctx) {
     (void)ctx;
@@ -242,7 +243,7 @@ static const CycHostOption OPTIONS[] = {
     { "--mm2bp-scan", true, "FRAME:FILE: write the stage's terrain classes after that frame (probes)" },
     { "--mm2bp-audio", true, "on | off | nomute: MM4's sound effects overlay (default on; off, or on without taking the channel, for A/B probes)" },
     { "--mm4-rom", true, "FILE: the Mega Man 4 (USA) image the backports read" },
-    { "--mm2bp-toggle", true, "FRAME:slide|charge|widescreen:on|off: switch a mod at that frame's end (repeatable; mid-session probes)" },
+    { "--mm2bp-toggle", true, "FRAME:slide|charge|widescreen|noflicker:on|off: switch a mod at that frame's end (repeatable; mid-session probes)" },
 };
 
 /* --mm2bp-toggle: a mod switched on or off in a running session (what the Mods screen does), at a frame's end. */
@@ -256,8 +257,12 @@ static void toggles_apply(void) {
 #ifdef MM2_HAS_WIDESCREEN
             mm2_ws_set_mod_enabled(s_toggle[i].on);
 #endif
+        } else if (s_toggle[i].what == 3) {
+#ifdef MM2_HAS_WIDESCREEN
+            mm2_noflicker_set(s_toggle[i].on);
+#endif
         } else if (!s_toggle[i].on || g_mm4.prg) mm2_bp_set_feature(s_toggle[i].what, s_toggle[i].on);
-        fprintf(stderr, "[Mods] frame %ld: %s %s\n", (long)s_frame, s_toggle[i].what == 0 ? "slide" : s_toggle[i].what == 1 ? "charge" : "widescreen", s_toggle[i].on ? "on" : "off");
+        fprintf(stderr, "[Mods] frame %ld: %s %s\n", (long)s_frame, s_toggle[i].what == 0 ? "slide" : s_toggle[i].what == 1 ? "charge" : s_toggle[i].what == 2 ? "widescreen" : "noflicker", s_toggle[i].on ? "on" : "off");
     }
 }
 
@@ -285,7 +290,7 @@ static bool x_option(void *ctx, const char *name, const char *value) {
         char what[16], st[8];
         long fr;
         if (s_toggles >= 8 || sscanf(value, "%ld:%15[a-z]:%7s", &fr, what, st) != 3) return false;
-        int w = !strcmp(what, "slide") ? 0 : !strcmp(what, "charge") ? 1 : !strcmp(what, "widescreen") ? 2 : -1;
+        int w = !strcmp(what, "slide") ? 0 : !strcmp(what, "charge") ? 1 : !strcmp(what, "widescreen") ? 2 : !strcmp(what, "noflicker") ? 3 : -1;
         if (w < 0 || (strcmp(st, "on") && strcmp(st, "off"))) return false;
         s_toggle[s_toggles].frame = fr; s_toggle[s_toggles].what = w; s_toggle[s_toggles].on = !strcmp(st, "on");
         s_toggles++;

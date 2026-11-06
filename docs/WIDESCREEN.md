@@ -12,7 +12,6 @@ Options:
 | Aspect | **Fit window** (adaptive, 16:15 .. 32:9), 16:9 (426), 21:9 (560), 32:9 (854) |
 | Enemies and items | **Spawn across the wide view** (default) / **4:3 spawns** (original activation timing) |
 | Health bars | **Screen edge** (default) / beside the playfield |
-| Sprite flicker | **None** (default: every sprite part, every frame) / the game's own flicker |
 
 Developer overrides (win over the saved Mods selection; headless runs accept them too):
 
@@ -20,7 +19,8 @@ Developer overrides (win over the saved Mods selection; headless runs accept the
 MegaMan2Recomp.exe --widescreen fit|16:9|21:9|32:9|off
                    --widescreen-spawns widened|classic
                    --widescreen-hud edges|center
-                   --widescreen-flicker free|original
+                   --no-flicker on|off      (No sprite flicker, its own feature: see docs/SPRITE_FLICKER.md;
+                                             --widescreen implies on unless this is given)
                    --widescreen-log FILE      one JSON line per frame (probes)
 MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --present-size 1920x1080 --widescreen fit
 ```
@@ -155,29 +155,10 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   offset scroll) keep the centered native picture with black around it. The
   decision is made per frame from the nametables, so it follows the game.
 
-* **Sprite flicker (option, default none).** `_sprites` (home/sprites.asm) builds the OAM page object by object and
-  stops at the 64th slot (`_draw_max`); it alternates its order with the frame's parity (Mega Man's objects, the
-  enemies, the bars on even frames; the bars, the enemies backwards, Mega Man's objects backwards on odd ones), so a
-  crowded frame loses, alternately, the bars or Mega Man, and the enemies after the cut: that is the flicker of
-  the health bars, Mega Man, items and enemies the owner saw.  (The PPU's 8-per-line limit is another, hardware, flicker;
-  the wide compositor draws from its own parts list and has no such limit.)  With *None* the compositor
-  draws every part: the parts the page never reached are drawn by the game's own draw routines in an isolated
-  call at the page's end (`mm2.widescreen.sprites-done`, after `mm2.widescreen.draw-max` marked the cut; the same scratch-machine
-  technique as the 4:3 previews: the guest is untouched, the camera is placed so the object stands at X $80 and the OAM X
-  is exact, frameset timers of unreached objects are kept host side so they keep animating), and the list is
-  ordered by object, not by parity: bars and overlays on top, then Mega Man, his weapons, enemies and items.  The guest's OAM
-  and the 64-slot cut itself are unchanged (the guest hashes are the same with either choice); a time stopper's loops
-  (`$AA`) keep the game's own page.  `MM2_OAM_PROBE=FILE` (environment) writes one CSV line per page built
-  (parity, slots used, whether it was cut, objects alive), also with the mod off, to measure it.
-  Measured (beads-2dw.30.11, with that probe; routes `ws_owner_wood`/`ws_owner_heat`, 4300 frames): the game's own
-  page is cut on 2.1% of its pages in the stock Wood forest, 9.5% with widened spawns (6.5 objects alive on average against 5.1) and
-  again 2.1% with 4:3 spawns (the guest is the stock game's); Heat Man's blocks 0.1% / 0.2% (16.5 objects alive against 9.8).  The
-  owner's session (27 replay segments) cut 36.7% of its pages: two large robots and Mega Man fill the 64 slots by themselves.
-  The margin parts (objects beyond the picture, 12.8 on average in the widened Wood run) take no OAM slot: the part hook
-  forces the game's "hidden" path for them.  Backport parts (slide dust, charged shots, `mm2_sprites_add_native`) are added at
-  `_draw_sprites_done`, after the page's own loop has ended, into whatever slots are free: they cannot make the game cut its page
-  earlier, and on a page that is already full they are only listed (2278 listed-only against 15236 written in the owner's session).
-  What does make the page fill more often with widened spawns is that more objects are alive near the picture.
+* **Sprite flicker.** Removing it is the separate **No Sprite Flicker** feature (default on, works with or without
+  the widescreen): the widescreen draws its sprites from the same list and the same compositor, with no option of its own.
+  See `docs/SPRITE_FLICKER.md` for the mechanism, the measurements and the validation. With the feature off the widescreen
+  draws the game's own 64-slot page, ordered by its OAM slots.
 
 ## Hook sites (game.toml)
 

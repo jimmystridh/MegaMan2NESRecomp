@@ -70,16 +70,3 @@ label = "Screen edge"
 [[option.choice]]
 value = "center"
 label = "Beside the playfield"
-
-[[option]]
-feature = "widescreen"
-id = "flicker"
-label = "Sprite flicker"
-type = "choice"
-default = "free"
-[[option.choice]]
-value = "free"
-label = "None (every sprite, every frame)"
-[[option.choice]]
-value = "original"
-label = "Original (the game's own flicker)"
