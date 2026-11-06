@@ -170,7 +170,7 @@ static int part_hook(uint16_t addr) {
     p->y = RAM(RAM_OAM + slot_off);
     p->attr = RAM(RAM_OAM + 2 + slot_off);
     p->key = (uint8_t)(slot_off >> 2);
-    p->flags = mm2_proto_death_particle(RAM(RAM_zsprites_pointer) & 0x1F) ? MM2_PART_CHARACTER_DEATH : 0;
+    p->flags = mm2_proto_death_particle(RAM(RAM_zsprites_pointer) & 0x1F) ? MM2_PART_CHARACTER_EFFECT : 0;
     p->slot = 0xFF;
     s_b.objslot[s_b.count] = RAM(RAM_zsprites_pointer) & 0x1F;
     s_b.cur = s_b.count++;
@@ -236,6 +236,8 @@ int mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int
     p->attr = (uint8_t)attr;
     p->key = (uint8_t)key;
     p->flags = oam_slot >= 0 ? MM2_PART_EMITTED : 0;
+    int obj = s_add_obj >= 0 ? s_add_obj : RAM(RAM_zsprites_pointer) & 0x1F;
+    if (mm2_proto_enabled() && mm2_charge_kind(obj)) p->flags |= MM2_PART_CHARACTER_EFFECT;
     p->slot = 0xFF;
     if (oam_slot >= 0) s_bp_emit++; else s_bp_hidden++;
     s_b.objslot[s_b.count] = (uint8_t)(s_add_obj >= 0 ? s_add_obj : RAM(RAM_zsprites_pointer) & 0x1F);
@@ -312,7 +314,8 @@ static void add_extra_part(int rel, int y, int tile, int attr, int slot, int fla
     p->tile = (uint8_t)tile;
     p->attr = (uint8_t)attr;
     p->key = 0;
-    p->flags = (uint8_t)(flags | (mm2_proto_death_particle(slot) ? MM2_PART_CHARACTER_DEATH : 0));
+    p->flags = (uint8_t)(flags | (mm2_proto_death_particle(slot) ||
+        (mm2_proto_enabled() && mm2_charge_kind(slot)) ? MM2_PART_CHARACTER_EFFECT : 0));
     p->slot = 0xFF;
     s_b.objslot[s_b.count] = (uint8_t)slot;
     s_b.count++;

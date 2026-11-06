@@ -326,6 +326,22 @@ int mm2_charge_object_begin(void) {
 
 int mm2_charge_sprites_done(void) { return 0; }
 
+int mm2_charge_extra(int slot, int rel) {
+    if (slot < 2 || slot > 4 || !C.shot[slot].kind) return 0;
+    const Shot *sh = &C.shot[slot];
+    const SprDef *sd = &s_spr[sprite_for(sh)];
+    int y = RAM((uint16_t)(A_obj_y + slot));
+    for (int i = 0; i < sd->n; i++) {
+        int py = y + sd->dy[sh->dir][i];
+        if (py < 0 || py > 0xEE) continue;
+        int key = MM2_TK_CHARGE + pool_index(sd->tile[i]);
+        int part = mm2_sprites_character_extra(rel + sd->dx[sh->dir][i], py, mm2_tp_id(key),
+            sd->attr[i] ^ (sh->dir ? 0x40 : 0), slot);
+        if (part >= 0) mm2_tp_note(key, -1, part);
+    }
+    return 1;
+}
+
 /* ---- damage ----
  * Mega Man 4: lemon 1, half 1, full 3 x the target's buster damage; a full shot goes on only through what it
  * kills (target HP < 3d) and is destroyed otherwise.  Mega Man 2's buster routines (enemy: $E652, boss: $A601)

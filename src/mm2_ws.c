@@ -112,7 +112,7 @@ static int draw_part(uint32_t *out, const uint8_t *behind, int W, int H, int cx,
             if (s_claim[at]) continue;
             s_claim[at] = 1;
             if ((p->attr & 0x20) && behind && behind[at]) continue;
-            out[at] = (p->flags & MM2_PART_CHARACTER_DEATH) ? mm2_proto_death_color(p->attr & 3, v) :
+            out[at] = (p->flags & MM2_PART_CHARACTER_EFFECT) ? mm2_proto_effect_color(p->attr & 3, v) :
                 (p->flags & MM2_PART_CHARACTER) ? mm2_proto_color(p->attr & 3, v) :
                 cyc_render_color(16 + (p->attr & 3) * 4 + v);
             drawn++;

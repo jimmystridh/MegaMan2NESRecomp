@@ -20,7 +20,7 @@ typedef struct { int n, width, height; Piece pieces[40]; } Pose;
 enum { IDLE0, IDLE1, IDLE2, IDLE3, JUMP_GUARD, HURT,
     RUN0, RUN1, RUN2, JUMP_FIRE, FIRE_RUN0, FIRE_RUN1, FIRE_RUN2,
     FIRE_IDLE0, FIRE_IDLE1, JUMP_OPEN, LADDER0, LADDER1, LADDER_FIRE0, LADDER_FIRE1,
-    SLIDE, TELEPORT, HALF_SHOT, FULL_SHOT, POSES };
+    SLIDE, TELEPORT, POSES };
 typedef struct { int x, y, w, h; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32}, {85,270,24,32}, {110,270,24,32}, {135,270,24,32},
@@ -29,7 +29,7 @@ static const Rect RECTS[POSES] = {
     {350,270,32,32}, {383,278,32,24}, {416,270,32,32},
     {284,270,32,32}, {284,270,32,32}, {67,303,24,32},
     {354,311,29,24}, {383,311,29,24}, {412,311,25,24}, {437,311,25,24},
-    {1,311,32,24}, {2,270,6,32}, {134,381,16,16}, {94,379,20,20},
+    {1,311,32,24}, {2,270,6,32},
 };
 static Pose s_poses[POSES];
 static uint32_t s_colors[6];
@@ -148,7 +148,7 @@ int mm2_proto_death_particle(int slot) {
     return mm2_proto_enabled() && RAM(Z_status) == 0 && slot >= 2 && slot <= 15 &&
         RAM((uint16_t)(A_obj_ptr + slot)) == 0x25;
 }
-uint32_t mm2_proto_death_color(int palette, int index) {
+uint32_t mm2_proto_effect_color(int palette, int index) {
     uint32_t native = cyc_render_color(16 + palette * 4 + index);
     if (index < 2) return native;
     for (int i = 0; i < s_ncolors; i++) {
@@ -224,10 +224,9 @@ static int body_pose(void) {
 
 int mm2_proto_draw(void) {
     if (!mm2_proto_composing() || !s_loaded || mm2_scene_get() != 1) return 0;
-    int obj = RAM(Z_sprite_slot), pose_id, shot = mm2_charge_kind(obj);
-    if (obj == 0) pose_id = body_pose();
-    else if (shot) pose_id = shot == 2 ? FULL_SHOT : HALF_SHOT;
-    else return 0;
+    int obj = RAM(Z_sprite_slot);
+    if (obj != 0) return 0; /* charged shots use the animated MM4 donor sprites */
+    int pose_id = body_pose();
     const Pose *pose = &s_poses[pose_id];
     int x = bp_rel_x((int)RAM((uint16_t)(A_obj_screen + obj)) << 8 | RAM((uint16_t)(A_obj_x + obj)));
     int y = RAM((uint16_t)(A_obj_y + obj)) + (obj == 0 ? beam_offset() : 0);
@@ -267,7 +266,8 @@ int mm2_proto_draw(void) {
 
 int mm2_proto_extra(int obj, int rel) {
     if (!mm2_proto_composing() || (obj != 0 && !mm2_charge_kind(obj))) return 0;
-    const Pose *pose = &s_poses[obj == 0 ? body_pose() : mm2_charge_kind(obj) == 2 ? FULL_SHOT : HALF_SHOT];
+    if (obj != 0) return mm2_charge_extra(obj, rel);
+    const Pose *pose = &s_poses[body_pose()];
     int y = RAM((uint16_t)(A_obj_y + obj)) + (obj == 0 ? beam_offset() : 0);
     int right = (RAM((uint16_t)(A_obj_flag + obj)) & OBJ_FACING_RIGHT) != 0;
     for (int i = 0; i < pose->n; i++) {
@@ -386,13 +386,13 @@ void mm2_proto_set(int enabled, int shield, int slide, int charge, int damage, i
 
 static int record_get(uint8_t *buf, int cap) {
     if (cap < (int)sizeof S) return -1;
-    memcpy(S.magic, "PM04", 4); S.enabled = (uint8_t)s_on;
+    memcpy(S.magic, "PM05", 4); S.enabled = (uint8_t)s_on;
     memcpy(&S.shield, &s_config, sizeof s_config);
     memcpy(buf, &S, sizeof S); return (int)sizeof S;
 }
 static int record_valid(const uint8_t *buf, int len) {
     if (!buf || len == 0) return !s_on;
-    if (len != sizeof S || memcmp(buf, "PM04", 4)) return 0;
+    if (len != sizeof S || memcmp(buf, "PM05", 4)) return 0;
     ProtoState next; memcpy(&next, buf, sizeof next);
     return buf[4] == s_on && !memcmp(buf + 5, &s_config, sizeof s_config) &&
         next.selected <= 1 && next.teleport <= 32;
