@@ -16,7 +16,7 @@ Representative inputs are in `tests/routes/coop_pair.route`, `coop_ladder.route`
 
 - Complementary Mega Man / Proto Man pair; choose character assignments before starting.
 - Three display modes in the first release: shared camera, independent side-by-side 4:3 views, and an independent local view per netplay peer.
-- Shared view: two compact health/ammo pairs stacked left, with transparent surroundings and no labels, panel backing, portraits or weapon letters. Boss health separately right.
+- Shared view: two compact health/ammo pairs stacked left, with transparent surroundings and no labels, panel backing, portraits or weapon letters. Proto Man's health has a light red tint; ammo retains its normal colors. Boss health separately right.
 - Independent views: only the assigned seat's HUD from the first visible frame, including spawn, checkpoint return and pause exit. Never borrow the other seat's HUD during camera/scene handoff.
 - Pause freezes the common world. Shared view displays and controls only the pauser's inventory. Independent views each display/control their own inventory. The original pauser resumes everyone.
 - Personal HP, ammo, weapon selection, charge, invulnerability and abilities. Shared unlocks, progression, lives and E-tanks. An E-tank heals only its user; shared stock cannot be duplicated by simultaneous requests.

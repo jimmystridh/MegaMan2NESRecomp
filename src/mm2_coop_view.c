@@ -92,7 +92,14 @@ void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
         int top=8+(own<0?seat*76:0);
         for(int meter=0;meter<2;meter++)for(int y=0;y<56;y++)for(int x=0;x<8;x++) {
             int v=s_meters[seat][meter][y*8+x];
-            if(v)pixel(out,W,H,8+meter*16+x,top+12+y,mm2_coop_color(seat,v/4,v&3,0));
+            if(v) {
+                uint32_t color=mm2_coop_color(seat,v/4,v&3,0);
+                if(!meter && mm2_coop_character(seat) && (color&0xFFFFFFu)) {
+                    unsigned r=(color>>16)&255,g=(color>>8)&255,b=color&255;
+                    color=0xFF000000u|((r*3+255)/4<<16)|((g*3+64)/4<<8)|(b*3+64)/4;
+                }
+                pixel(out,W,H,8+meter*16+x,top+12+y,color);
+            }
         }
     }
     if(s_boss_on)for(int y=0;y<56;y++)for(int x=0;x<8;x++) {
