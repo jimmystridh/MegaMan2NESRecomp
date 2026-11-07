@@ -558,7 +558,7 @@ static void x_frame_end(void *ctx) {
     (void)ctx;
     if(mm2_coop_enabled() && g_mm2_frame.valid && g_mm2_frame.stage_on==MM2_SCENE_STAGE &&
        !mm2_coop_menu_active() && !(g_mm2_frame.scroll_direction&1))
-        mm2_world_sync(g_mm2_frame.stage,mm2_coop_native_camera());
+        mm2_world_sync(mm2_coop_world_stage(),mm2_coop_native_camera());
     dump_parts();
     if (g_mm2_enabled) mm2_game_frame_end();
     census_frame();
