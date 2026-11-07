@@ -4,6 +4,7 @@
 #include "mm2_proto.h"
 #include "mm2_ws.h"
 #include "cyc_render.h"
+#include "cyc_video.h"
 #include "mod_savestate.h"
 #include <string.h>
 #include <stdio.h>
@@ -14,7 +15,7 @@ int mm2_coop_view_json(char *out,int cap) {
     return snprintf(out,cap,"\"coop_view\":{\"hud_valid\":%d}",s_hud_valid);
 }
 static uint32_t s_panel[2][256*240];
-static uint8_t s_opaque[256*240];
+static uint8_t s_opaque[CYC_VIDEO_MAX_WIDTH*240];
 void mm2_coop_view_reset(void) {s_hud_valid=s_boss_on=0;}
 typedef struct {
     char magic[4];uint8_t meters[2][2][8*56],heads[2][24*16],boss[8*56];
@@ -138,39 +139,49 @@ void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
         int v=s_boss[y*8+x];if(v)pixel(out,W,H,W-16+x,20+y,cyc_render_color(16+v));
     }
 }
-static void scene(uint32_t *out,int seat) {
+static void scene(uint32_t *out,int seat,int W) {
     const Mm2Frame *f=&g_mm2_frame;
-    int body=(mm2_coop_read(seat,A_obj_screen)<<8)|mm2_coop_read(seat,A_obj_x);
-    int cam=body-128,left=f->run_start*256,right=(f->run_end+1)*256-256;
-    if(cam<left)cam=left;if(cam>right)cam=right;
-    for(int y=0;y<240;y++)for(int x=0;x<256;x++) {
+    int body=seat<0?0:(mm2_coop_read(seat,A_obj_screen)<<8)|mm2_coop_read(seat,A_obj_x);
+    int cam=seat<0?f->cam-(W-256)/2:body-128;
+    if(seat>=0) {
+        int left=f->run_start*256,right=(f->run_end+1)*256-256;
+        if(cam<left)cam=left;if(cam>right)cam=right;
+    }
+    for(int y=0;y<240;y++)for(int x=0;x<W;x++) {
         uint8_t tile=0,pal=0;int wx=cam+x;
         int ok=mm2_world_shadow_tile(f->stage,wx,y,&tile,&pal),v=0;
         if(ok) {
             uint16_t a=(uint16_t)(cyc_render_line_bg_table(y)+tile*16+(y&7));int bit=7-(wx&7);
             v=((cyc_render_chr(a)>>bit)&1)|(((cyc_render_chr(a+8)>>bit)&1)<<1);
         }
-        out[y*256+x]=cyc_render_color(pal*4+v);s_opaque[y*256+x]=(uint8_t)(v!=0);
+        out[y*W+x]=cyc_render_color(pal*4+v);s_opaque[y*W+x]=(uint8_t)(v!=0);
     }
     for(int i=f->count-1;i>=0;i--) {
         const Mm2Part *p=&f->parts[i];if(p->flags&MM2_PART_HUD)continue;
         int sx=p->rel+f->cam-cam;
         for(int y=0;y<8;y++)for(int x=0;x<8;x++) {
-            int px=sx+x,py=p->y+1+y;if(px<0||px>=256||py<0||py>=240)continue;
-            if((p->attr&32)&&s_opaque[py*256+px])continue;
+            int px=sx+x,py=p->y+1+y;if(px<0||px>=W||py<0||py>=240)continue;
+            if((p->attr&32)&&s_opaque[py*W+px])continue;
             int row=(p->attr&128)?7-y:y,bit=(p->attr&64)?x:7-x;
             uint16_t a=(uint16_t)(cyc_render_line_sprite_table(py)+p->tile*16+row);
             int v=((cyc_render_chr(a)>>bit)&1)|(((cyc_render_chr(a+8)>>bit)&1)<<1);
-            if(v)out[py*256+px]=mm2_coop_color((p->flags&32)!=0,p->attr&3,v,p->flags);
+            if(v)out[py*W+px]=mm2_coop_color((p->flags&32)!=0,p->attr&3,v,p->flags);
         }
     }
-    mm2_coop_hud(out,256,240,seat);
+    mm2_coop_hud(out,W,240,seat);
+}
+int mm2_coop_shared_fallback(uint32_t *out,int W,int H) {
+    if(!mm2_coop_enabled() || mm2_coop_view_mode() || H!=240 || W<256 || W>CYC_VIDEO_MAX_WIDTH ||
+       !g_mm2_frame.valid || g_mm2_frame.stage_on!=MM2_SCENE_STAGE || !mm2_world_ready())return 0;
+    /* A paused state has no freshly rasterized background. Its immutable
+     * world/sprite snapshots still provide both players and their own HUDs. */
+    scene(out,-1,W);return 1;
 }
 int mm2_coop_view(uint32_t *out,int W,int H) {
     int mode=mm2_coop_view_mode();
     if(!mm2_coop_enabled()||!mode||H!=240||!g_mm2_frame.valid||g_mm2_frame.stage_on!=MM2_SCENE_STAGE)return 0;
     if(mode==1) {
-        scene(s_panel[0],0);scene(s_panel[1],1);
+        scene(s_panel[0],0,256);scene(s_panel[1],1,256);
         int half=W/2;
         for(int y=0;y<H;y++)for(int x=0;x<W;x++) {
             int seat=x>=half,local=x-(seat?half:0),span=seat?W-half:half;
@@ -178,7 +189,7 @@ int mm2_coop_view(uint32_t *out,int W,int H) {
         }
         for(int y=0;y<H;y++)out[y*W+half]=0xFF000000;
     } else {
-        int seat=mode==3;scene(s_panel[seat],seat);
+        int seat=mode==3;scene(s_panel[seat],seat,256);
         for(int y=0;y<H;y++)for(int x=0;x<W;x++)out[y*W+x]=s_panel[seat][y*256+x*256/W];
     }
     return 1;

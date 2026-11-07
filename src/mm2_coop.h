@@ -12,6 +12,7 @@ uint32_t mm2_coop_color(int seat, int palette, int index, int flags);
 void mm2_coop_hud_capture(void);
 void mm2_coop_hud(uint32_t *out, int width, int height, int seat);
 int mm2_coop_view(uint32_t *out, int width, int height);
+int mm2_coop_shared_fallback(uint32_t *out, int width, int height);
 int mm2_coop_view_mode(void);
 void mm2_coop_view_register(void);
 void mm2_coop_view_reset(void);

@@ -182,10 +182,13 @@ static void stock_audit(const Mm2Frame *f, const uint32_t *composed, const uint3
  * the native picture: the compositor declines. */
 static int render_stock(uint32_t *out, int W, int H, const uint32_t *native) {
     const Mm2Frame *f = &g_mm2_frame;
-    if ((!g_mm2_flicker_free && !(mm2_proto_composing() || mm2_coop_enabled())) || !f->valid || f->stage_on != MM2_SCENE_STAGE || W != 256 || H != 240 ||
-        !cyc_render_background(out)) {
+    if ((!g_mm2_flicker_free && !(mm2_proto_composing() || mm2_coop_enabled())) || !f->valid || f->stage_on != MM2_SCENE_STAGE || W != 256 || H != 240) {
         s_stock.declined++;
         return 0;
+    }
+    if(!cyc_render_background(out)) {
+        if(mm2_coop_shared_fallback(out,W,H)) {s_stock.composed++;return 1;}
+        s_stock.declined++;return 0;
     }
     const uint8_t *behind = cyc_frame_bg_opaque();
     claim_reset(W, H);
@@ -228,7 +231,10 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     if (reason == R_WIDE && (cam < run_left - 256 || cam + 256 > run_right + 256)) reason = R_RUN;
     if (cam < run_left) run_left = cam;
     if (cam + 256 > run_right) run_right = cam + 256;
-    if (reason == R_WIDE && !cyc_render_background(s_bg)) reason = R_NOBG;
+    if (reason == R_WIDE && !cyc_render_background(s_bg)) {
+        if(mm2_coop_shared_fallback(out,W,H))return 1;
+        reason = R_NOBG;
+    }
     for (int y = 0; y < 240; y++) {
         if (!vertical) { s_lines[y].screen = (int16_t)s_old; s_lines[y].row = (int16_t)y; continue; }
         int ny = cyc_render_line_scroll_y(y), n = ny / 240;
