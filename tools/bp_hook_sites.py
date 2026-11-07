@@ -60,8 +60,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--write', action='store_true')
     ap.add_argument('--check', action='store_true')
+    ap.add_argument('--rom', default=str(ROM))
     a = ap.parse_args()
-    rom = ROM.read_bytes()
+    rom = Path(a.rom).read_bytes()
     text = blocks(rom)
     toml = ROOT / 'game.toml'
     cur = toml.read_text()

@@ -18,6 +18,7 @@
 #include <stddef.h>
 #include <stdint.h>
 void mm2_tp_native_poke(uint16_t offset, uint8_t value);
+uint8_t mm2_tp_native_byte(uint16_t offset);
 
 #include "cyc_core.h"
 #include "cyc_mod.h"
@@ -76,8 +77,11 @@ enum {   /* constants/button.asm, constants/flags.asm */
 
 /* The machine's CPU RAM (reads; writes go through cyc_mod_poke). */
 extern const uint8_t *mm2_bp_ram;
+#ifndef MM2_RAM_ACCESS_DEFINED
+#define MM2_RAM_ACCESS_DEFINED
 static inline uint8_t RAM(uint16_t a) { return mm2_bp_ram[a & 0x7FF]; }
 static inline void    POKE(uint16_t a, uint8_t v) { cyc_mod_poke(a, v); }
+#endif
 
 /* The widescreen mod (when built in) draws sprites from its own list; parts this mod writes to OAM are reported to it
  * with their true camera-relative X (mm2_ws.h mm2_sprites_add_native) so they render in the margins. */
@@ -122,6 +126,7 @@ extern int g_bp_audio_enabled;       /* play MM4's sound effects (the donor driv
 void mm2_bp_set_feature(int which, int enabled);   /* 0 slide, 1 charge */
 void mm2_bp_reset_features(void);
 void mm2_bp_character_features(int slide, int charge);
+int mm2_bp_player_feature(int which);
 void mm2_bp_register(void);
 int  mm2_bp_pass_done(void);          /* the sprite pass finished this frame (no: a lag frame, the OAM page is the last one again) */
 int  mm2_bp_tiles_pending(void);   /* CHR RAM tiles will change at this frame's frame_end */
@@ -160,7 +165,7 @@ enum {
     MM2_TK_DUST = 17,   MM2_TK_DUST_N = 3,
     MM2_TK_HURT = 20,   MM2_TK_HURT_N = 15,         /* the hurt-in-slide poses' distinct tiles */
     MM2_TK_CHARACTER = 40,
-    MM2_TP_KEYS = 1024, /* immutable tiles decoded from a selected character sheet */
+    MM2_TP_KEYS = 2048, /* character tiles plus seat-qualified dynamic effects */
 };
 void mm2_tp_define(int key, const uint8_t *pix16);
 int  mm2_tp_id(int key);                             /* placeholder to draw with now */
@@ -177,6 +182,7 @@ int  mm2_tp_json(char *buf, int cap);
 
 /* ---- slide (mm2_bp_slide.c) ---- */
 int  mm2_slide_active(void);
+void mm2_slide_select_context(void);
 int  mm2_slide_dispatch(void);        /* hook callbacks (return nonzero = handled) */
 int  mm2_slide_after_run(void);
 int  mm2_slide_object_begin(void);

@@ -10,6 +10,7 @@
 #include "cyc_host_extras.h"
 #include "mm2_proto.h"
 #include "mm2_weapons.h"
+#include "mm2_coop.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,7 @@ static const CycHostExtras *s_part[] = {
     NULL,   /* mm2_slowdown_extras() */
     NULL,   /* mm2_proto_extras() */
     NULL,   /* mm2_weapons_extras() */
+    NULL,   /* mm2_coop_extras() */
 };
 static int s_parts;
 static CycHostExtras s_merged;
@@ -78,6 +80,7 @@ static void init(void) {
     s_part[n++] = mm2_slowdown_extras();
     s_part[n++] = mm2_proto_extras();
     s_part[n++] = mm2_weapons_extras();
+    s_part[n++] = mm2_coop_extras();
     s_parts = n;
     for (int i = 0; i < s_parts; i++) {
         const CycHostExtras *x = s_part[i];

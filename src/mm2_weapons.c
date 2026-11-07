@@ -1,5 +1,6 @@
 /* Host L/R actions select acquired weapons through the game's mod adapter. */
 #include "mm2_weapons.h"
+#include "mm2_coop.h"
 #include "mm2_bp.h"
 #include "mm2_proto.h"
 #include "cyc_input.h"
@@ -18,7 +19,8 @@ typedef struct {
     uint8_t on, previous, pending, pad;
     uint64_t changes;
 } WeaponState;
-static WeaponState W;
+static WeaponState s_players[2];
+#define W (s_players[mm2_coop_seat()])
 int mm2_weapons_enabled(void) { return s_on; }
 void mm2_weapons_set(int enabled) {
     s_on = enabled != 0;
@@ -55,32 +57,34 @@ void mm2_weapons_dispatch(void) {
     for (int i = 0; i < 256; i++)
         mm2_tp_native_poke((uint16_t)(0x900 + i), mm2_world_prg_byte(next < 9 ? 5 : 0, (uint16_t)(high * 256 + i)));
     for (int i = 1; i < 4; i++)
-        POKE((uint16_t)(A_palette + 0x10 + i), mm2_world_prg_byte(15, (uint16_t)(0xD302 + next * 4 + i)));
+        POKE((uint16_t)(A_palette + 0x10 + i), cyc_mod_peek((uint16_t)(0xD302 + next * 4 + i)));
     int q = RAM(0x66);
     if (q < 16) { POKE((uint16_t)(0x580 + q), 0x2F); POKE(0x66, (uint8_t)(q + 1)); }
     W.changes++;
 }
 static void input(void *ctx, uint8_t buttons[2]) {
     (void)ctx; (void)buttons;
-    unsigned held = nes_input_game_buttons(1) & (CYC_GAME_L | CYC_GAME_R);
+    unsigned held = nes_input_game_buttons(mm2_coop_seat()+1) & (CYC_GAME_L | CYC_GAME_R);
     W.pending = s_on && held != (CYC_GAME_L | CYC_GAME_R) ? (uint8_t)(held & ~W.previous) : 0;
     W.previous = (uint8_t)held;
 }
 static void frame_end(void *ctx) { (void)ctx; W.pending = 0; }
-static void power_on(void *ctx) { (void)ctx; memset(&W, 0, sizeof W); }
+static void power_on(void *ctx) { (void)ctx; memset(s_players, 0, sizeof s_players); }
 static int get(uint8_t *out, int cap) {
-    if (cap < sizeof W) return -1;
-    memcpy(W.magic, "WC01", 4); W.on = (uint8_t)s_on;
-    memcpy(out, &W, sizeof W); return sizeof W;
+    if (cap < sizeof s_players) return -1;
+    for(int i=0;i<2;i++) {memcpy(s_players[i].magic,"WC02",4);s_players[i].on=(uint8_t)s_on;}
+    memcpy(out, s_players, sizeof s_players); return sizeof s_players;
 }
 static int valid(const uint8_t *in, int len) {
     if (!len) return !s_on;
-    if (!in || len != sizeof W || memcmp(in, "WC01", 4)) return 0;
-    return in[4] == s_on && in[5] <= 3 && in[6] <= 3;
+    if (!in || len != sizeof s_players) return 0;
+    WeaponState next[2];memcpy(next,in,sizeof next);
+    for(int i=0;i<2;i++)if(memcmp(next[i].magic,"WC02",4)||next[i].on!=s_on||next[i].previous>3||next[i].pending>3)return 0;
+    return 1;
 }
 static int set(const uint8_t *in, int len) {
     if (!valid(in, len)) return 0;
-    if (len) memcpy(&W, in, sizeof W); else memset(&W, 0, sizeof W);
+    if (len) memcpy(s_players, in, sizeof s_players); else memset(s_players, 0, sizeof s_players);
     return 1;
 }
 void mm2_weapons_register(void) {
@@ -88,8 +92,8 @@ void mm2_weapons_register(void) {
     nes_mod_register_savestate_validator("mm2.weapons", valid);
 }
 int mm2_weapons_json(char *out, int cap) {
-    return snprintf(out, (size_t)cap, "\"weapons\":{\"on\":%d,\"id\":%u,\"held\":%u,\"changes\":%llu}",
-        s_on, RAM(Z_weapon), W.previous, (unsigned long long)W.changes);
+    return snprintf(out, (size_t)cap, "\"weapons\":{\"on\":%d,\"id\":%u,\"held\":%u,\"changes\":%llu,\"palette\":[%u,%u,%u]}",
+        s_on, RAM(Z_weapon), W.previous, (unsigned long long)W.changes,RAM(A_palette+0x11),RAM(A_palette+0x12),RAM(A_palette+0x13));
 }
 static bool option(void *ctx, const char *name, const char *value) {
     (void)ctx;

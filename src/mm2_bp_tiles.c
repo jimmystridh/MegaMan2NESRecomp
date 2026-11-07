@@ -19,6 +19,7 @@
  * nothing.  All of it is between frames, so the PPU never draws a half-changed table.
  */
 #include "mm2_bp.h"
+#include "mm2_coop.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,15 +45,23 @@ static uint64_t s_stat[8];
 enum { ST_CLASH, ST_TAKE, ST_GIVE, ST_OVERFLOW, ST_REPLACED };
 
 void mm2_tp_define(int key, const uint8_t *pix16) {
+    if(key>=0 && key<MM2_TK_CHARACTER) {
+        if(!mm2_coop_enabled()) {memcpy(s_pix[key+1024],pix16,16);s_def[key+1024]=1;}
+        if(mm2_coop_seat())key+=1024;
+    }
     if (key < 0 || key >= MM2_TP_KEYS) return;
     memcpy(s_pix[key], pix16, 16);
     s_def[key] = 1;
 }
 
 /* the tile id a key is drawn with right now: the placeholder written while drawing (resolve replaces it) */
-int mm2_tp_id(int key) { return key >= 0 && key < MM2_TP_KEYS && T.has[key] ? T.id[key] : 0xFF; }
+int mm2_tp_id(int key) {
+    if(key>=0 && key<MM2_TK_CHARACTER && mm2_coop_seat())key+=1024;
+    return key >= 0 && key < MM2_TP_KEYS && T.has[key] ? T.id[key] : 0xFF;
+}
 
 void mm2_tp_note(int key, int oam_slot, int part) {
+    if(key>=0 && key<MM2_TK_CHARACTER && mm2_coop_seat())key+=1024;
     if (T.nent >= MAX_ENT) { s_stat[ST_OVERFLOW]++; return; }
     if (key < 0 || key >= MM2_TP_KEYS || !s_def[key]) return;
     T.ent[T.nent].key = (uint16_t)key;
@@ -261,10 +270,16 @@ int mm2_tp_state_get(uint8_t *buf, int cap) {
     return (int)sizeof T;
 }
 void mm2_tp_native_poke(uint16_t offset, uint8_t value) {
+    if(mm2_coop_native_chr(offset,value))return;
     if (offset >= 0x1000) return;
     int tile = offset >> 4;
     if (T.held[tile]) T.backup[tile][offset & 15] = value;
     else cyc_mod_chr_poke(offset, value);
+}
+uint8_t mm2_tp_native_byte(uint16_t offset) {
+    if(offset>=0x1000)return 0;
+    if(T.held[offset>>4])return T.backup[offset>>4][offset&15];
+    size_t n=0;const uint8_t *chr=cyc_chr_ram(&n);return chr && offset<n?chr[offset]:0;
 }
 int mm2_tp_state_set(const uint8_t *buf, int len) {
     if (len != (int)sizeof T) return 0;

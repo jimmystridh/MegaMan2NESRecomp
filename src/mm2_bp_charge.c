@@ -16,6 +16,7 @@
  * See docs/BACKPORTS.md for the damage mapping.
  */
 #include "mm2_bp.h"
+#include "mm2_coop.h"
 #include "mm2_proto.h"
 
 #include <stdio.h>
@@ -44,9 +45,11 @@ typedef struct {
     uint16_t keep_hp;
     Shot    shot[5];           /* by object slot (2-4 used) */
 } Charge;
-static Charge C;
+static Charge s_players[2];
+#define C (s_players[mm2_coop_seat()])
 int mm2_charge_kind(int slot) { return slot >= 2 && slot <= 4 ? C.shot[slot].kind : 0; }
 int mm2_charge_counter(void) { return C.counter; }
+int mm2_charge_counter_for(int seat) { return seat>=0&&seat<2?s_players[seat].counter:0; }
 static int s_on;
 static uint64_t s_stat[8];
 enum { ST_HALF, ST_FULL, ST_NOFIRE, ST_PASS, ST_DESTROYED, ST_CANCEL };
@@ -111,7 +114,8 @@ static int load_data(void) {
 }
 
 /* ---- sounds (Mega Man 4's own driver, mm2_bp_audio.c) ---- */
-static int s_last_counter;
+static int s_last_counters[2];
+#define s_last_counter (s_last_counters[mm2_coop_seat()])
 static void fire_sound(int kind) { if (g_bp.charge_sound) mm2_audio_play(kind == KIND_FULL ? 0x3D : 0x21); }
 static void charge_sound(int counter) {     /* $22 at counter $32, then $27 each time the $5C-$63 loop wraps */
     if (g_bp.charge_sound) {
@@ -256,7 +260,8 @@ static void shot_ai(int slot, Shot *sh) {
 
 /* Steer the charged shots once per frame, before the game moves them: from the dispatch (every loop that runs
  * Mega Man) or the after-run site, whichever comes first. */
-static uint64_t s_steered = ~0ull;
+static uint64_t s_steered_frames[2] = {~0ull,~0ull};
+#define s_steered (s_steered_frames[mm2_coop_seat()])
 static void steer(void) {
     if (s_steered == mm2_bp_frame()) return;
     s_steered = mm2_bp_frame();
@@ -406,10 +411,10 @@ void mm2_charge_configure(int enabled) {
 }
 
 void mm2_charge_reset(void) {
-    s_steered = ~0ull;
-    memset(&C, 0, sizeof C);
+    s_steered_frames[0] = s_steered_frames[1] = ~0ull;
+    memset(s_players, 0, sizeof s_players);
     memset(s_stat, 0, sizeof s_stat);
-    s_last_counter = 0;
+    s_last_counters[0] = s_last_counters[1] = 0;
 }
 
 void mm2_charge_cancel(void) {
@@ -424,14 +429,14 @@ void mm2_charge_cancel(void) {
 void mm2_charge_frame_end(void) {}     /* the tiles are the allocator's (mm2_tp_frame_end) */
 
 int mm2_charge_state_get(uint8_t *buf, int cap) {
-    if ((size_t)cap < sizeof C) return -1;
-    memcpy(buf, &C, sizeof C);
-    return (int)sizeof C;
+    if ((size_t)cap < sizeof s_players) return -1;
+    memcpy(buf, s_players, sizeof s_players);
+    return (int)sizeof s_players;
 }
 int mm2_charge_state_set(const uint8_t *buf, int len) {
-    if (len != (int)sizeof C) return 0;
-    s_steered = ~0ull;
-    memcpy(&C, buf, sizeof C);
+    if (len != (int)sizeof s_players) return 0;
+    s_steered_frames[0] = s_steered_frames[1] = ~0ull;
+    memcpy(s_players, buf, sizeof s_players);
     return 1;
 }
 /* A BP01 record (the charge as before the tile allocator): its borrowed tiles are adopted by the allocator, the counter and shots carry on. */

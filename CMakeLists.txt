@@ -41,6 +41,8 @@ endif()
 
 # Host-side sources of the mods (each mod's own files; merged by src/mm2_host.c).
 set(MM2_HOST_EXTRAS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_coop.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_coop_view.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_host.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws_world.c"
@@ -71,7 +73,7 @@ nesrecomp_add_cycle_game(MegaMan2Recomp
     RECOMPILER "${NESRECOMP_HOST_COMPILER}"
     SEED_FILE "${NESRECOMP_CYCLE_SEEDS}"
     GAME_ID "mega-man-2-${megaman2_variant}"
-    PLAYERS 1
+    PLAYERS 2
     REGION "${megaman2_region}"
     MODS GAME_ID "mega-man-2-${megaman2_variant}"
     HOST_EXTRAS ${MM2_HOST_EXTRAS})

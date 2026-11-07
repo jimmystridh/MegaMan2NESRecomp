@@ -47,8 +47,11 @@ enum {
 
 /* The machine's CPU RAM (reads; writes go through cyc_mod_poke). */
 extern const uint8_t *mm2_ram;
+#ifndef MM2_RAM_ACCESS_DEFINED
+#define MM2_RAM_ACCESS_DEFINED
 static inline uint8_t RAM(uint16_t a) { return mm2_ram[a & 0x7FF]; }
 static inline void    POKE(uint16_t a, uint8_t v) { cyc_mod_poke(a, v); }
+#endif
 static inline int     camera16(void) { return RAM(RAM_zscreen_id) << 8 | RAM(RAM_zscreen_xcoord); }
 
 /* ---- configuration (mm2_ws.c) ---- */

@@ -1,154 +1,49 @@
-# Two-player co-op plan
+# Mega Man 2 simultaneous co-op
 
-Planning baseline: v0.2.0 (`0bf4fdd`). No co-op gameplay is implemented here.
-This is a proposed first scope; the gameplay policies below remain decisions
-to settle before implementation.
+Implementation branch: `feat/two-player`. Baseline: v0.2.0. Co-op is opt-in.
 
-## Proposed first version
+## Current preview slice
 
-Simultaneous local co-op with one shared camera and Mega Man plus Proto Man.
-Allow choosing which seat gets each character. Design state and input for
-rollback from the start; qualify online play after the local mechanics work.
-Independent cameras are a later extension because they also require shared
-spawn, visibility and lifetime policies, not just a second renderer offset.
+Implemented: isolated second player controller and projectile movement, personal slide/charge/weapon contexts, private weapon graphics and palettes, shared/split HUD presentation, complementary character assignments, and current-build serialization. Development activation uses `--coop on --protoman on`, an external `--proto-sheet` and `--mm4-rom`, plus `--coop-view shared|split` and `--coop-p1 megaman|protoman`.
 
-| Policy | Working proposal |
-| --- | --- |
-| Health, damage, charge, weapon selection and energy | Personal to each seat; retain the existing character's configured abilities and drawbacks |
-| Weapon/item unlocks and stage progression | Shared |
-| Lives and E-tank count | Shared; consumption happens once and heals the requesting player |
-| Pickups | First actual collector owns the effect; stable seat order resolves simultaneous contact |
-| Enemy targeting | Nearest living player, with a stable tie rule; enemy AI still updates once |
-| Friendly fire / player blocking | Off |
-| Start inventory | Pause the shared world; the requesting seat owns the native menu and its changes |
-| L/R | Each seat cycles its own acquired equipment, with no effect on the other's shots or platforms |
-| Select | Suspend single-player character exchange while co-op is active; use a join/rejoin action instead |
-| One player dies | Survivor continues; death effects belong to the dead seat |
-| Rejoin | Spend one shared spare life at safe ground beside the survivor; defer during locked scenes/boss introductions |
-| Both players die | One native checkpoint restart and one shared life decrement |
-| Doors / forced scroll / stage completion | One scene owner runs the native script; transport the partner safely, retaining personal stats |
+This is the first movement/abilities/HUD preview, not the complete co-op mode. Combat ownership, personal pause menus, nonblocking pickups, withdrawal, survivor/checkpoint handling, union-of-views enemy lifetimes, scene transitions, replay geometry and network transport remain unimplemented. The preview must stay local-only. Keep these gates open until their behavior is implemented and qualified.
 
-Before coding, settle roster flexibility, Select behavior, shared versus
-personal E-tanks, and whether mid-boss revival should be allowed. These are
-gameplay choices, not hidden implementation defaults.
+Representative inputs are in `tests/routes/coop_pair.route` and `coop_ladder.route`. Use `tools/qa_route.py` with the development arguments above; pass external assets as separate `--extra` arguments. Current qualification also compares the per-frame `coop` diagnostics, audits shared tile allocation, and resumes states during jump, slide, charge and a held shoulder button. The unmodified input schedule must remain stock-identical with co-op disabled.
 
-## Verified starting point and main obstacle
+## Agreed behavior
 
-The cycle framework already supports `PLAYERS 2` and logical inputs through
-`nes_input_seat(1..4)`. v0.2.0 adds separately bindable per-seat L/R actions via
-`nes_input_game_buttons`. Actual NES ports remain unchanged. The launcher must
-advertise two seats only when the game adapter can use them; adding an input
-card alone does not create a second player.
+- Complementary Mega Man / Proto Man pair; choose character assignments before starting.
+- Three display modes in the first release: shared camera, independent side-by-side 4:3 views, and an independent local view per netplay peer.
+- Shared view: two compact health/ammo pairs stacked left, P1/P2 labels and character portraits; boss health separately right.
+- Independent views: only the assigned seat's HUD from the first visible frame, including spawn, checkpoint return and pause exit. Never borrow the other seat's HUD during camera/scene handoff.
+- Pause freezes the common world. Shared view displays and controls only the pauser's inventory. Independent views each display/control their own inventory. The original pauser resumes everyone.
+- Personal HP, ammo, weapon selection, charge, invulnerability and abilities. Shared unlocks, progression, lives and E-tanks. An E-tank heals only its user; shared stock cannot be duplicated by simultaneous requests.
+- Health/ammo pickups affect only their collector, with native amounts/caps and no gameplay freeze. Retail MM2's refill loop blocks on NMI; replace that path in co-op.
+- Either living player can hold Select for 90 consecutive gameplay frames to withdraw, following MMX's release-to-arm, living/present teammate and script/control-lock guards. Press Select to return on safe ground. Retain HP/ammo/selection; clear transient combat. Prevent both players withdrawing together.
+- Death is separate from voluntary withdrawal. A fallen player returns only at a real native checkpoint, at full HP with remaining ammo retained. Ordinary transitions and Select do not revive them. The survivor continues. Only a team wipe spends a shared life and runs one native restart.
+- Either player triggers a section transition: teleport the participating living partner out, run the native scene once, return them safely. Do not automatically enroll withdrawn or fallen players.
+- No friendly fire/body blocking. Both players can ride usable Item platforms. Retain retail enemy/boss HP and immunity rules and existing Proto Man damage settings.
 
-MM2 has one native player, a shared world and shared weapon graphics. The
-largest task is defining which writes belong to each player and which belong
-to the world. Running the entire frame twice would duplicate enemies, scenes,
-pickups and audio. Drawing a second body would leave gameplay single-player.
+## Implementation contracts
 
-The disassembly's `engine/run_megaman.asm`, `home/sprites.asm` and `ram/ram.asm`
-identify the initial boundaries:
+Run player-owned work separately and enemies, RNG, audio scheduling, scripts and progression once. Use supported hooks and isolated native calls; never edit generated code. Slot 0 is the projected player, slot 1 the shared boss, slots 2-15 personal weapon/effect pools, slots 16-31 native world actors. Exclude shared unlocks, E-tanks, lives, checkpoints, camera and RNG from personal context copies. Audit additional temporaries from actual writes.
 
-| Domain | Initial ownership |
-| --- | --- |
-| Object slot 0, including HP `$06C0` | Project the currently executing seat's body into the native player slot |
-| Player status, movement, hurt and input temporaries | Personal fields selected individually; do not copy a whole zero-page interval containing world state |
-| Weapon energy `$009C..00A6`, selection `$00A9`, firing counters | Personal |
-| Unlocks `$009A..009B`, E-tanks `$00A7`, lives `$00A8` | Shared under the proposed policy; exclude them from personal context copies |
-| Player weapon/effect actors in slots 2–15 | Personal ownership and lifecycle; identify any reserved slot semantics before reusing a pool |
-| Enemy actors in slots 16–31, RNG, map, checkpoint, boss state | Shared, updated once |
-| Time Stopper and scripted world freezes | One shared effect with an explicit source seat; account for energy and clocks once |
-| Proto Man, slide, charge and quick-switch host state | Split transient state by seat; keep configuration and source assets shared |
-| CHR, palettes, OAM and HUD | One coordinated presentation pass using both immutable player snapshots |
+Native collision switches MMC1 banks. Isolated calls restore these device changes; only explicit personal RAM and sound requests cross back to the live machine. Do not use unrestricted memory-only commit for the whole player controller.
 
-The current weapon swap writes native weapon graphics into `$0900..09FF`.
-Two different equipped weapons cannot both own that global upload. Preserve
-each seat's required weapon pixels/palette privately and allocate visible
-pieces through the one shared tile allocator. Seat-qualified body/effect keys
-must also prevent one player's pose from replacing the other's.
+Store slide/charge/weapon state per seat, and coordinate both players through one tile allocator. Different native weapon uploads need private per-seat pixels and palettes. Presentation consumes snapshots and never chooses a simulation owner.
 
-## Adapter approach and ordered slices
+Activate enemies/items against the union of complete simulation rectangles, bounded by the current section; shared camera uses one rectangle. Do not activate the empty gap between independent cameras. Key actors by authored spawn record, create and kill/drop once, retain actors relevant to either view, and rearm ordinary native respawns only after both views leave. Preserve collected-item flags. Handle generators/removal markers and scripted encounters separately. Use nearest living combat target with stable seat ties. Do not evict visible actors or lose spawn flags under pool pressure; qualify peak separated encounters and expand adapter capacity if needed.
 
-1. **Bounded controller experiment.** Identify one complete native player
-   update and balanced return. Use supported function hooks, RAM read hooks and
-   isolated calls to project P2, execute memory-only player work, keep only its
-   authorized results and restore the world actor. Prove which writes escape
-   before choosing the final context layout. Isolated calls that touch devices
-   or wait for NMI cannot be committed this way; handle those at native frame
-   boundaries instead. Do not modify generated code.
-2. **First playable pair.** Separate body/input/animation/charge state and draw
-   both characters. One horizontal room is enough to prove independent movement,
-   jumping, facing, firing, slide and mutual input isolation. Then add ladder
-   movement and one vertical transition. Stop for a prepared human preview here,
-   before adding the full interaction layer.
-   Include basic current-build serialization so that preview setups can be
-   reproduced; extend that state as later mechanics land.
-3. **Combat and inventory ownership.** Attribute projectiles, charged shots,
-   shields, special weapons and Item platforms to their creator. Retry native
-   body/projectile contact helpers for the other seat without advancing the
-   enemy twice. Preserve shared damage immunity and consume each pickup once.
-   Give each Start menu and L/R action the correct owner. Add two readable HP
-   and selected-weapon indicators.
-4. **World progression and recovery.** Add camera tether/room bounds, either-seat
-   door activation, forced scroll, ladders, moving platforms and stage hazards.
-   Hand world ownership to the survivor immediately on fatal contact, before
-   boss AI can interpret a projected corpse as a dead team. Complete personal
-   death effects, safe rejoin, shared game over/checkpoint, boss defeat and
-   stage-end transport once.
-5. **Snapshots and online qualification.** Serialize both contexts, ownership,
-   menus, projectile metadata, join/death phases, camera policy and input edges
-   through mod save hooks with pure validators. Establish deterministic current-
-   build save/load and rewind first, then enable and qualify the netplay path.
+Fix Fit simulation-width replay capture before using replay as the co-op oracle. Separate agreed simulation geometry from each local drawable. Extend/version the netplay payload for L/R; seal gameplay settings, source identities, timing and qualified host capabilities before frame zero. Existing local-only restrictions remain until qualification passes.
 
-The MMX precedent supplies useful boundaries: its player context projection,
-single world update, collector/menu/scene ownership, survivor handoff and
-read-only rendering. Its `coop-port.md`, `coop-interaction-ownership.md` and
-`netplay-independent-cameras.md` are architectural references, not MM2 address
-maps or evidence that MM2 mechanics already work.
+## Implementation and review gates
 
-## Determinism prerequisites
+1. Player contexts and native controller isolation; basic current-build serialization.
+2. First playable-pair human preview: independent movement, jump, ladder, fire and character abilities, with shared/split HUD presentation.
+3. Personal equipment, pause, nonblocking pickups, Item ownership, withdrawal, survivor handling and checkpoint recovery.
+4. Dual-view activation/lifetimes, transitions, real netplay, replay and rollback.
+5. Final combined owner playtest with a small selector of reproducible setups.
 
-- Fix the existing Fit replay gap: simulation-affecting drawable/width changes
-  must be captured and reproduced headlessly. Do this before treating diagnostic
-  replay as a co-op correctness oracle.
-- Seal a common simulation width/activation policy for online play. Local window
-  resizing may change presentation, but cannot independently change enemy spawning
-  or simulation state on one peer.
-- Current netplay transports native pad bytes and clears extra game actions.
-  Extend and version the seat payload/compatibility identity before enabling L/R
-  online. Verify delayed L/R inputs through real rollback, not only ordinary play.
-- Proto Man, quick switching and Reduce Slowdown currently declare local-only
-  capabilities. Qualify each feature and include all gameplay settings, source
-  identities and extra-scanline timing in the agreed session profile before
-  removing those restrictions.
-- Follow `recomp-template/NETPLAY.md#host-optimization-capabilities`: exchange actual
-  available capabilities, settle one qualified profile before frame 0 and keep it
-  fixed. Unsupported peers use an agreed portable fallback or cannot start. A
-  shared version number or a successful compile is not cross-build qualification.
+Focused qualification: both character assignments; full/partial/empty HUD and first-frame transitions; both pause initiators and simultaneous E-tanks; opposing inputs and different weapons; overlapping/disjoint spawns, camera reversals, generators, drops and pool pressure; either death order, wipe, checkpoints and withdrawal guards; current-build save/load/rewind and delayed-input rollback during menus/combat/teleport/scenes. Different local window sizes must retain matching simulation digests.
 
-## Focused acceptance and human review
-
-Validate distinct interactions in a few prepared setups, extending existing
-routes and cheats. Walking in every stage is not a separate acceptance item.
-
-- Movement setup: both seats independently move/jump/climb/fire, with simultaneous
-  opposing inputs; exercise each character's unique abilities and shared CHR use.
-- Ownership setup: each seat takes damage and collects health/ammo, both fire at
-  one enemy/boss, use different weapons/items, switch with L/R and open the native
-  inventory. Include Time Stopper, charging, projectile removal and platform riders.
-- Progression setup: horizontal/vertical transitions, a door and boss introduction,
-  one example of each distinct moving-platform/environment interaction, survivor
-  ownership, either death order, simultaneous death and actual checkpoint restart.
-- State setup: save/load and rewind during charge, item use, refill, menu, teleport,
-  damage/death and scene transfer. Online checks add two real peers, delayed input,
-  rollback, matching simulation digests and different local window sizes.
-
-Keep mods-off stock hash identity, native/interpreter parity and zero unexpected
-interpreted ROM cycles. Run tile-clash checks with both bodies and different
-weapons, including widescreen, flicker removal and slowdown interactions. Shared
-runtime changes receive the relevant engine tests and representative consumer
-regression; unrelated disk/audio suites are not automatic co-op gates.
-
-Human reviews are bundled at the first playable-pair slice and at complete
-mechanics qualification. Each handoff uses a small selector of current-build
-states, normal window/audio and the actual two controller assignments. Leave
-unimplemented or unverified mechanics explicit; final acceptance is playtesting.
+Keep mods-off stock identity, native/interpreter parity and tile-clash audits. Cover distinct mechanics in representative locations; repeated walking in every stage and unrelated FDS checks are not gates.

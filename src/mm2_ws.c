@@ -4,6 +4,7 @@
  * width (render_stock) and is what the widescreen draws its sprites with. */
 #include "mm2_ws.h"
 #include "mm2_proto.h"
+#include "mm2_coop.h"
 
 #include "cyc_host_extras.h"
 #include "cyc_render.h"
@@ -88,7 +89,7 @@ static int draw_part(uint32_t *out, const uint8_t *behind, int W, int H, int cx,
     for (int r = 0; r < 8; r++) {
         int py = p->y + 1 + r;
         if (py < 0 || py >= H || py >= 240) continue;
-        if (W == 256 && mm2_proto_composing() && !g_mm2_flicker_free && p->slot < 64) {
+        if (W == 256 && (mm2_proto_composing() || mm2_coop_enabled()) && !g_mm2_flicker_free && p->slot < 64) {
             int selected = 0;
             for (int s = 0; s <= p->slot; s++) {
                 int sy = g_mm2_frame.oam[s * 4] + 1;
@@ -112,7 +113,8 @@ static int draw_part(uint32_t *out, const uint8_t *behind, int W, int H, int cx,
             if (s_claim[at]) continue;
             s_claim[at] = 1;
             if ((p->attr & 0x20) && behind && behind[at]) continue;
-            out[at] = (p->flags & MM2_PART_CHARACTER_EFFECT) ? mm2_proto_effect_color(p->attr & 3, v) :
+            out[at] = mm2_coop_enabled() ? mm2_coop_color((p->flags & 32) != 0,p->attr & 3,v,p->flags) :
+                (p->flags & MM2_PART_CHARACTER_EFFECT) ? mm2_proto_effect_color(p->attr & 3, v) :
                 (p->flags & MM2_PART_CHARACTER) ? mm2_proto_color(p->attr & 3, v) :
                 cyc_render_color(16 + (p->attr & 3) * 4 + v);
             drawn++;
@@ -180,7 +182,7 @@ static void stock_audit(const Mm2Frame *f, const uint32_t *composed, const uint3
  * the native picture: the compositor declines. */
 static int render_stock(uint32_t *out, int W, int H, const uint32_t *native) {
     const Mm2Frame *f = &g_mm2_frame;
-    if ((!g_mm2_flicker_free && !mm2_proto_composing()) || !f->valid || f->stage_on != MM2_SCENE_STAGE || W != 256 || H != 240 ||
+    if ((!g_mm2_flicker_free && !(mm2_proto_composing() || mm2_coop_enabled())) || !f->valid || f->stage_on != MM2_SCENE_STAGE || W != 256 || H != 240 ||
         !cyc_render_background(out)) {
         s_stock.declined++;
         return 0;
@@ -189,10 +191,12 @@ static int render_stock(uint32_t *out, int W, int H, const uint32_t *native) {
     claim_reset(W, H);
     for (int i = 0; i < f->count; i++) {       /* the first part is on top */
         const Mm2Part *p = &f->parts[i];
+        if(mm2_coop_enabled() && (p->flags & MM2_PART_HUD))continue;
         if (p->y >= 0xEF || p->rel < 0 || p->rel > 255) continue;
         draw_part(out, behind, W, H, p->rel, 0, p);
     }
     s_stock.composed++;
+    mm2_coop_hud(out,W,H,-1);
     if (s_audit) stock_audit(f, out, native, behind);
     return 1;
 }
@@ -200,6 +204,7 @@ static int render_stock(uint32_t *out, int W, int H, const uint32_t *native) {
 static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *native, void *user) {
     (void)user;
     (void)native_x0;
+    if(mm2_coop_view(out,W,H))return 1;
     if (W <= 256) return render_stock(out, W, H, native);
     const Mm2Frame *f = &g_mm2_frame;
     int reason = R_WIDE, vertical = 0;
@@ -259,7 +264,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
         else if (reason == R_DECODE) s_c.pillar_decode++;
         else if (reason == R_SCROLL_X || reason == R_SCROLL_Y) s_c.pillar_scroll++;
         else s_c.pillar_scene++;
-        if (H == 240 && mm2_proto_composing() && render_stock(s_bg, 256, 240, native)) {
+        if (H == 240 && (mm2_proto_composing() || mm2_coop_enabled()) && render_stock(s_bg, 256, 240, native)) {
             for (size_t p = 0; p < (size_t)W * (size_t)H; p++) out[p] = 0xFF000000u;
             for (int y = 0; y < 240; y++)
                 memcpy(out + y * W + (W - 256) / 2, s_bg + y * 256, 256 * sizeof *out);
@@ -382,6 +387,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     /* sprites: priority order, the first on top */
     for (int i = 0; i < f->count; i++) {
         const Mm2Part *p = &f->parts[i];
+        if(mm2_coop_enabled() && (p->flags & MM2_PART_HUD))continue;
         if (p->y >= 0xEF) continue;
         int cx;
         if (p->flags & MM2_PART_HUD) cx = g_mm2_hud_edges ? hud_left + p->rel : nx0 + p->rel;
@@ -402,6 +408,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
         }
     }
     s_c.sprite_parts = drawn;
+    mm2_coop_hud(out,W,H,-1);
     s_c.wide++;
     return 1;
 }
@@ -410,7 +417,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
 
 /* The compositor, the background capture and the sprite list are on for either feature: the widescreen (any
  * width) or No sprite flicker (the stock width included).  With neither the machine's own picture is presented. */
-int mm2_ws_composing(void) { return g_mm2_enabled || g_mm2_flicker_free || mm2_proto_composing(); }
+int mm2_ws_composing(void) { return g_mm2_enabled || g_mm2_flicker_free || (mm2_proto_composing() || mm2_coop_enabled()); }
 
 static void apply(void) {
     if (!s_ready) return;

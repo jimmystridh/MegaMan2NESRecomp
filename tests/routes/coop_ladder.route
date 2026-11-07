@@ -1,0 +1,18 @@
+# Wood-stage ladder fixture, approached without changing the result flags.
+INCLUDE boot_to_select.route
+850 HOLD 002A 01
+860 START
+861 HOLD 002A 07
+866 -
+886 UNHOLD 002A
+1540 2:RIGHT
+1566 2:-
+1581 2:UP
+1611 2:-
+1611 SAVESTATE coop_ladder
+1621 2:B
+1726 2:-
+1760 2:DOWN
+1772 2:-
+1782 2:A
+1790 2:-

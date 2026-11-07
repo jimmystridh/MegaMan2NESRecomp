@@ -20,6 +20,7 @@
  * Y = standing Y + 2; probes: feet y+10 at x-14/0/+14, sides x+-15 at y+0/+9.
  */
 #include "mm2_bp.h"
+#include "mm2_coop.h"
 #include "mm2_proto.h"
 
 #include <stdio.h>
@@ -98,7 +99,9 @@ typedef struct {
     uint8_t dust_on, dust_age, dust_flip, dust_scr, dust_x, dust_y;
     uint8_t hurt, hurt_age;           /* frames of Mega Man 4's crouched hurt left / elapsed */
 } Slide;
-static Slide S;
+static Slide s_players[2];
+#define S (s_players[mm2_coop_seat()])
+void mm2_slide_select_context(void) { overrides(S.active != 0); }
 static int s_on;
 static uint64_t s_stat[16];
 enum { ST_START, ST_END_TIMER, ST_END_WALL, ST_END_FALL, ST_END_JUMP, ST_END_OTHER, ST_BLOCKED, ST_REVERSE, ST_HURT };
@@ -506,7 +509,7 @@ void mm2_slide_configure(int enabled) {
 }
 
 void mm2_slide_reset(void) {
-    memset(&S, 0, sizeof S);
+    memset(s_players, 0, sizeof s_players);
     memset(s_stat, 0, sizeof s_stat);
     overrides(0);
 }
@@ -519,14 +522,14 @@ void mm2_slide_frame_end(void) {
 }
 
 int mm2_slide_state_get(uint8_t *buf, int cap) {
-    if ((size_t)cap < sizeof S) return -1;
-    memcpy(buf, &S, sizeof S);
-    return (int)sizeof S;
+    if ((size_t)cap < sizeof s_players) return -1;
+    memcpy(buf, s_players, sizeof s_players);
+    return (int)sizeof s_players;
 }
 
 int mm2_slide_state_set(const uint8_t *buf, int len) {
-    if (len != (int)sizeof S) return 0;
-    memcpy(&S, buf, sizeof S);
+    if (len != (int)sizeof s_players) return 0;
+    memcpy(s_players, buf, sizeof s_players);
     overrides(S.active);     /* host policy is not in the machine state */
     return 1;
 }

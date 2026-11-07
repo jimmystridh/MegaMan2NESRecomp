@@ -10,6 +10,7 @@
 #include "mm2_bp.h"
 #include "mm2_proto.h"
 #include "mm2_weapons.h"
+#include "mm2_coop.h"
 
 #include "cyc_host_extras.h"
 #include "mod_runtime.h"
@@ -96,6 +97,9 @@ int mm2_bp_scan_stage(const char *path) {
 /* ---- features ---- */
 
 static int s_requested[2], s_character[2];
+int mm2_bp_player_feature(int which) {
+    return which>=0 && which<2 && (s_requested[which] || (s_character[which] && mm2_proto_enabled()));
+}
 static void features_apply(void) {
     mm2_slide_configure(s_requested[0] || s_character[0]);
     mm2_charge_configure(s_requested[1] || s_character[1]);
@@ -225,6 +229,7 @@ static void x_frame_end(void *ctx) {
     toggles_apply();
     if (g_bp.slide) mm2_slide_frame_end();
     if (g_bp.charge) mm2_charge_frame_end();
+    mm2_coop_tick();
     if (g_bp.slide || g_bp.charge || mm2_proto_composing()) mm2_tp_frame_end(); /* the final page */
     s_pass_done = 0;
     mm2_audio_frame_end();
@@ -347,6 +352,8 @@ static void log_state(void) {
     n += mm2_proto_json(buf + n, (int)sizeof buf - n);
     buf[n++] = ',';
     n += mm2_weapons_json(buf + n, (int)sizeof buf - n);
+    buf[n++] = ',';
+    n += mm2_coop_json(buf + n, (int)sizeof buf - n);
     n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"hits\":[%llu,%llu,%llu,%llu,%llu],\"hitsites\":[%llu,%llu,%llu,%llu,%llu,%llu]", (unsigned long long)s_hits[0],
                   (unsigned long long)s_hits[1], (unsigned long long)s_hits[2], (unsigned long long)s_hits[3], (unsigned long long)s_hits[4], (unsigned long long)s_hit_sites[0], (unsigned long long)s_hit_sites[1],
                   (unsigned long long)s_hit_sites[2], (unsigned long long)s_hit_sites[3], (unsigned long long)s_hit_sites[4], (unsigned long long)s_hit_sites[5]);
@@ -405,6 +412,7 @@ typedef struct { const char *id; uint16_t addr; int (*cb)(uint16_t); int use; } 
 static int h_dispatch(uint16_t a) {
     (void)a;
     s_hits[0]++;
+    mm2_coop_dispatch();
     if (mm2_proto_dispatch()) return 1;
     mm2_weapons_dispatch();
     if (s_requested[1] || (s_character[1] && mm2_proto_enabled())) mm2_charge_dispatch();
@@ -432,6 +440,7 @@ static int h_sprites_done(uint16_t a) {
     s_hits[3]++;
     s_pass_done = 1;
     mm_close();
+    mm2_coop_draw();
     if (g_bp.slide) mm2_slide_sprites_done();
     if (g_bp.charge) mm2_charge_sprites_done();
     return 0;
@@ -460,12 +469,13 @@ static const Site SITES[] = {
 
 void mm2_bp_refresh_hooks(void) {
     int on = (g_bp.slide ? USE_SLIDE : 0) | (g_bp.charge ? USE_CHARGE : 0) |
-        (mm2_proto_available() ? USE_CHARACTER : 0) | (mm2_weapons_enabled() ? USE_WEAPONS : 0);
+          ((mm2_proto_available() || mm2_coop_enabled()) ? USE_CHARACTER : 0) | (mm2_weapons_enabled() ? USE_WEAPONS : 0);
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
         nes_mod_set_function_hook_enabled(SITES[i].id, (SITES[i].use & on) != 0);
 }
 
 void mm2_bp_register(void) {
+    mm2_coop_register();
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
         nes_mod_register_function_entry_plugin(SITES[i].id, SITES[i].addr, SITES[i].cb);
     mm2_charge_register();

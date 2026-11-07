@@ -1,6 +1,7 @@
 /* Opt-in character adapter. Only coordinate descriptors live in source; all
  * pixels and palettes are decoded from the player's selected PNG at launch. */
 #include "mm2_proto.h"
+#include "mm2_coop.h"
 #include "mm2_bp.h"
 #include "cyc_host_extras.h"
 #include "cyc_render.h"
@@ -46,8 +47,8 @@ static unsigned s_last_hit[6], s_last_recoil[2]; /* diagnostics, never simulatio
 int mm2_scene_get(void);
 
 int mm2_proto_available(void) { return s_on; }
-int mm2_proto_enabled(void) { return s_on && S.selected; }
-int mm2_proto_composing(void) { return s_on && (S.selected || S.teleport); }
+int mm2_proto_enabled(void) { return s_on && (mm2_coop_enabled() ? mm2_coop_character(mm2_coop_seat()) : S.selected); }
+int mm2_proto_composing(void) { return s_on && (mm2_coop_enabled() ? mm2_coop_character(mm2_coop_seat()) : (S.selected || S.teleport)); }
 int mm2_proto_teleporting(void) { return s_on && S.teleport; }
 
 static uint32_t pixel(const unsigned char *rgba, int x, int y) {
@@ -133,16 +134,34 @@ int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap) 
 }
 
 uint32_t mm2_proto_color(int palette, int index) {
+    return mm2_proto_color_for(palette,index,RAM(Z_weapon),mm2_charge_counter());
+}
+uint32_t mm2_proto_color_for(int palette,int index,int weapon,int charge) {
+    return mm2_proto_color_values(palette,index,weapon,charge,cyc_render_color(18),cyc_render_color(19));
+}
+uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint32_t light,uint32_t accent) {
     if (palette > 1 || index < 1 || index > 3) return 0;
     uint32_t c = s_colors[palette * 3 + index - 1];
-    if (RAM(Z_weapon) != 0 || (S.teleport && !S.selected)) {
+    if (weapon != 0 || (S.teleport && !S.selected)) {
         unsigned r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-        if (r == g && g == b && r > 32 && r < 240) return cyc_render_color(18);
-        if (r > 64 && r > g + b) return cyc_render_color(19);
+        if (r == g && g == b && r > 32 && r < 240) return light;
+        if (r > 64 && r > g + b) return accent;
     }
-    if (s_on && mm2_charge_counter() >= 32 && (mm2_charge_counter() & 2) && (c & 0xFFFFFFu))
+    if (s_on && charge >= 32 && (charge & 2) && (c & 0xFFFFFFu))
         c = 0xFF000000u | (((c & 0xFEFEFEu) >> 1) + 0x7F7F7Fu);
     return c;
+}
+void mm2_proto_head(uint8_t pixels[384]) {
+    memset(pixels,0,384);
+    const Pose *pose=&s_poses[IDLE0];
+    for(int i=0;i<pose->n;i++) {
+        const Piece *p=&pose->pieces[i];const uint8_t *tile=s_tiles[p->key-MM2_TK_CHARACTER];
+        for(int y=0;y<8;y++)for(int x=0;x<8;x++) {
+            int dx=12+p->x+x,dy=16+p->y+y;
+            int v=((tile[y]>>(7-x))&1)|(((tile[y+8]>>(7-x))&1)<<1);
+            if(dx>=0&&dx<24&&dy>=0&&dy<16&&v)pixels[dy*24+dx]=(uint8_t)(p->palette*4+v);
+        }
+    }
 }
 
 int mm2_proto_death_particle(int slot) {
@@ -168,6 +187,7 @@ static void teleport_sound(uint8_t track) {
 }
 
 int mm2_proto_dispatch(void) {
+    if (mm2_coop_enabled()) return 0;
     if (!s_on) return 0;
     if (!S.teleport && (RAM(Z_joy_new) & BTN_SELECT) && mm2_scene_get() == 1 &&
         RAM(Z_status) >= 3 && RAM(Z_status) <= 10 && !RAM(Z_scroll_dir) &&
