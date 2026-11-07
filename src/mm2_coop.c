@@ -11,6 +11,7 @@
 #include "mod_function_hooks.h"
 #include "cyc_render.h"
 #include "cyc_video.h"
+#include "cyc_ring.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -604,7 +605,7 @@ static void frame_begin(void *ctx) {
     }
     if(s_on && s_view)cyc_video_request_width(s_view==1?640:320);
     if(s_on && C.initialized)for(int i=0;i<s_test_poke_count;i++) {
-        if(s_test_pokes[i].frame!=mm2_bp_frame())continue;
+        if(s_test_pokes[i].frame!=cyc_ring_frame)continue;
         int seat=s_test_pokes[i].seat,addr=s_test_pokes[i].addr,value=s_test_pokes[i].value;
         if(!s_index[addr])continue;
         personal_set(&C.players[seat],addr,value);
