@@ -21,7 +21,7 @@ typedef struct { int n, width, height; Piece pieces[40]; } Pose;
 enum { IDLE0, IDLE1, IDLE2, IDLE3, JUMP_GUARD, HURT,
     RUN0, RUN1, RUN2, JUMP_FIRE, FIRE_RUN0, FIRE_RUN1, FIRE_RUN2,
     FIRE_IDLE0, FIRE_IDLE1, JUMP_OPEN, LADDER0, LADDER1, LADDER_FIRE0, LADDER_FIRE1,
-    SLIDE, TELEPORT, POSES };
+    SLIDE, TELEPORT, TELEPORT_PARTIAL, TELEPORT_FULL, POSES };
 typedef struct { int x, y, w, h; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32}, {85,270,24,32}, {110,270,24,32}, {135,270,24,32},
@@ -31,6 +31,7 @@ static const Rect RECTS[POSES] = {
     {284,270,32,32}, {284,270,32,32}, {67,303,24,32},
     {354,311,29,24}, {383,311,29,24}, {412,311,25,24}, {437,311,25,24},
     {1,311,32,24}, {2,270,6,32},
+    {35,270,24,32}, {9,270,25,32},
 };
 static Pose s_poses[POSES];
 static uint32_t s_colors[6];
@@ -230,6 +231,15 @@ static int shield_up(void) {
 static int body_pose(void) {
     int st = RAM(Z_status), firing = RAM(Z_hit_type) != 0;
     if (S.teleport) return TELEPORT;
+    int type=RAM(A_obj_ptr);
+    if(type==0x1A || type==0x26) {
+        /* The native sprite routine advances its timers before drawing the
+         * previous frame. Follow that frame, including each three-tick pose. */
+        int frame=RAM(A_anim_hi);if(frame && !RAM(A_anim_lo))frame--;
+        if(frame==1)return type==0x1A?TELEPORT_FULL:TELEPORT_PARTIAL;
+        if(frame==2)return type==0x1A?TELEPORT_PARTIAL:TELEPORT_FULL;
+        return TELEPORT;
+    }
     if (st == 0 || st == 1) return TELEPORT;
     if (st == 2) return HURT;
     if (g_bp.slide && mm2_slide_active()) return SLIDE;

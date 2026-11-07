@@ -102,7 +102,7 @@ void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
 static void scene(uint32_t *out,int seat,int W) {
     const Mm2Frame *f=&g_mm2_frame;
     int subject=seat<0?0:mm2_coop_camera_seat(seat);
-    int body=seat<0?0:(mm2_coop_read(subject,A_obj_screen)<<8)|mm2_coop_read(subject,A_obj_x);
+    int body=seat<0?0:mm2_coop_render_x(subject,f->cam,f->scroll_direction);
     int cam=body-128;
     if(seat<0) {
         int left=mm2_run_left(f->comp_left),right=mm2_run_right(f->comp_right);

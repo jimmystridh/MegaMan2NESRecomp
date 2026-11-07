@@ -139,6 +139,8 @@ static int object_world_x(int slot, int cam) {
     int obj = RAM(RAM_aobject_screen + slot) << 8 | RAM(RAM_aobject_xcoord + slot);
     int d = (obj >> 8) - (cam >> 8);
     if (slot == 0 && (RAM(RAM_zscroll_direction) & 1) && (d == 1 || d == -1)) obj = (cam & ~255) | (obj & 255);   /* one screen: the transition's own bump */
+    if(slot==0 && mm2_coop_enabled() && RAM(RAM_zscroll_direction) && !(RAM(RAM_zscroll_direction)&1))
+        obj=cam+((obj-cam)&255);
     return obj;
 }
 

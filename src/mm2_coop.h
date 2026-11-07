@@ -8,6 +8,7 @@ int mm2_coop_dispatch(void);
 int mm2_coop_contact(void);
 void mm2_coop_after_run(void);
 int mm2_coop_shared_left(int fallback, int width, int run_left, int run_right);
+int mm2_coop_render_x(int seat, int camera, int scroll_direction);
 void mm2_coop_enemy_begin(int slot);
 void mm2_coop_enemy_end(void);
 int mm2_coop_busy(void);
