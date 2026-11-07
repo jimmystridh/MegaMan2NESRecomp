@@ -184,8 +184,20 @@ static void clear_combat(int seat) {
 }
 static void begin_wipe(void) {
     if(C.wiping)return;
+    /* Death replaces the enemy's caller and eventually resets the CPU stack.
+     * Its AI projection must not later restore a pre-death player/timer. */
+    C.anchor=C.current;C.ai_active=C.ai_depth=0;
     C.wiping=1;C.revive_pending=C.transport=C.arrive_pending=0;C.wipes++;
     C.players[0].blast=C.players[1].blast=0;
+}
+static int enter_native_death(CycModRegs *r) {
+    /* Function-hook handling performs an RTS. Replace its continuation with
+     * the native nonreturning death entry; set_regs deliberately cannot set PC.
+     * The native script owns its timed animation, life decrement and stack reset. */
+    unsigned next=NATIVE_DEATH-1;
+    POKE((uint16_t)(0x100|(uint8_t)(r->s+1)),(uint8_t)next);
+    POKE((uint16_t)(0x100|(uint8_t)(r->s+2)),(uint8_t)(next>>8));
+    cyc_mod_set_regs(r);return 1;
 }
 static int death_hook(uint16_t addr) {
     (void)addr;
@@ -481,7 +493,7 @@ static int contact_pair(uint16_t routine) {
     s_inside=0;
     if(C.players[0].dead && C.players[1].dead) {
         begin_wipe();POKE(A_obj_hp,0);POKE(Z_status,C.players[C.anchor].cause);
-        original.pc=NATIVE_DEATH;cyc_mod_set_regs(&original);return 0;
+        return enter_native_death(&original);
     }
     if(have_response) {
         if(C.ai_active)reaction_owner(response);
@@ -577,8 +589,7 @@ int mm2_coop_dispatch(void) {
     mm2_slide_select_context();cyc_mod_set_regs(&original);
     if(C.players[0].dead && C.players[1].dead) {
         begin_wipe();POKE(A_obj_hp,0);POKE(Z_status,C.players[C.anchor].cause);
-        original.pc=NATIVE_DEATH;cyc_mod_set_regs(&original);
-        return 2; /* Transfer into the native routine, without an isolated call. */
+        return enter_native_death(&original);
     }
     return C.players[C.anchor].dead?1:0;
 }

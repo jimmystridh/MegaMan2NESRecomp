@@ -10,7 +10,7 @@ int mm2_proto_dispatch(void);
 int mm2_proto_death_particle(int slot);
 uint32_t mm2_proto_effect_color(int palette, int index);
 int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap);
-void mm2_proto_set(int enabled, int shield, int slide, int charge, int damage, int recoil, int shots);
+void mm2_proto_set(int enabled, int shield, int damage, int recoil, int shots);
 void mm2_proto_register(void);
 int mm2_proto_draw(void);
 int mm2_proto_extra(int obj, int rel);

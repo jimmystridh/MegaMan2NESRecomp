@@ -36,9 +36,9 @@ static Pose s_poses[POSES];
 static uint32_t s_colors[6];
 static uint8_t s_tiles[MM2_TP_KEYS - MM2_TK_CHARACTER][16];
 static int s_ncolors, s_ntiles, s_loaded, s_on;
-static struct { uint8_t shield, slide, charge, damage, recoil, shots; } s_config = {1,1,1,2,2,2};
+static struct { uint8_t shield, damage, recoil, shots; } s_config = {1,2,2,2};
 typedef struct {
-    uint8_t magic[4], enabled, shield, slide, charge, damage, recoil, shots, pad;
+    uint8_t magic[4], enabled, shield, damage, recoil, shots, pad;
     uint8_t selected, teleport, invincible, reserved;
     uint64_t blocked, damage_hits, shot_limit;
 } ProtoState;
@@ -390,31 +390,30 @@ static const Site SITES[] = {
     {"mm2.proto.shield", 0xE55A, shield_hook},
 };
 
-void mm2_proto_set(int enabled, int shield, int slide, int charge, int damage, int recoil, int shots) {
+void mm2_proto_set(int enabled, int shield, int damage, int recoil, int shots) {
     if (enabled && !s_on) S.selected = 1;
     if (!enabled && s_on && S.teleport) { S.teleport = 0; POKE(Z_invincible, S.invincible); }
     if (!enabled && s_on) mm2_tp_release_range(MM2_TK_CHARACTER, MM2_TP_KEYS - MM2_TK_CHARACTER);
     s_on = enabled && s_loaded;
     nes_mod_set_local_only("Proto Man", s_on);
-    s_config.shield = shield != 0; s_config.slide = slide != 0; s_config.charge = charge != 0;
+    s_config.shield = shield != 0;
     s_config.damage = (uint8_t)(damage >= 1 && damage <= 4 ? damage : 2);
     s_config.recoil = (uint8_t)(recoil >= 1 && recoil <= 3 ? recoil : 2);
     s_config.shots = (uint8_t)(shots >= 1 && shots <= 3 ? shots : 2);
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
         nes_mod_set_function_hook_enabled(SITES[i].id, s_on);
-    mm2_bp_character_features(s_on && s_config.slide, s_on && s_config.charge);
     mm2_bp_refresh_hooks(); mm2_ws_refresh();
 }
 
 static int record_get(uint8_t *buf, int cap) {
     if (cap < (int)sizeof S) return -1;
-    memcpy(S.magic, "PM05", 4); S.enabled = (uint8_t)s_on;
+    memcpy(S.magic, "PM06", 4); S.enabled = (uint8_t)s_on;
     memcpy(&S.shield, &s_config, sizeof s_config);
     memcpy(buf, &S, sizeof S); return (int)sizeof S;
 }
 static int record_valid(const uint8_t *buf, int len) {
     if (!buf || len == 0) return !s_on;
-    if (len != sizeof S || memcmp(buf, "PM05", 4)) return 0;
+    if (len != sizeof S || memcmp(buf, "PM06", 4)) return 0;
     ProtoState next; memcpy(&next, buf, sizeof next);
     return buf[4] == s_on && !memcmp(buf + 5, &s_config, sizeof s_config) &&
         next.selected <= 1 && next.teleport <= 32;
@@ -448,7 +447,7 @@ static bool option(void *ctx, const char *name, const char *value) {
         if (on && !mm2_proto_load(s_sheet, NULL, why, sizeof why)) {
             fprintf(stderr, "[Mods] Proto Man: %s\n", why); return 0;
         }
-        mm2_proto_set(on, 1, 1, 1, 2, 2, 2); return 1;
+        mm2_proto_set(on, 1, 2, 2, 2); return 1;
     }
     return 0;
 }

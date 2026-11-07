@@ -85,19 +85,11 @@ void mm2_coop_hud_capture(void) {
 static void pixel(uint32_t *out,int W,int H,int x,int y,uint32_t color) {
     if(x>=0&&x<W&&y>=0&&y<H)out[y*W+x]=color;
 }
-static void glyph(uint32_t *out,int W,int H,int x,int y,char c,uint32_t color) {
-    static const char chars[]="P12";
-    static const uint16_t bits[]={0x7BE4,0x2C97,0x73E7};
-    const char *p=strchr(chars,c);if(!p)return;unsigned mask=bits[p-chars];
-    for(int r=0;r<5;r++)for(int col=0;col<3;col++)if(mask&(1u<<(14-r*3-col)))pixel(out,W,H,x+col,y+r,color);
-}
 void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
     if(!mm2_coop_enabled() || !s_hud_valid)return;
     for(int seat=0;seat<2;seat++) {
         if(own>=0&&seat!=own)continue;
         int top=8+(own<0?seat*76:0);
-        uint32_t accent=seat?0xFFFF5050:0xFF50A8FF;
-        glyph(out,W,H,14,top+2,'P',accent);glyph(out,W,H,20,top+2,seat?'2':'1',0xFFFFFFFF);
         for(int meter=0;meter<2;meter++)for(int y=0;y<56;y++)for(int x=0;x<8;x++) {
             int v=s_meters[seat][meter][y*8+x];
             if(v)pixel(out,W,H,8+meter*16+x,top+12+y,mm2_coop_color(seat,v/4,v&3,0));

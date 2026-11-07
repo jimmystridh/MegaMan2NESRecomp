@@ -125,7 +125,6 @@ extern int g_bp_audio_enabled;       /* play MM4's sound effects (the donor driv
 
 void mm2_bp_set_feature(int which, int enabled);   /* 0 slide, 1 charge */
 void mm2_bp_reset_features(void);
-void mm2_bp_character_features(int slide, int charge);
 int mm2_bp_player_feature(int which);
 void mm2_bp_register(void);
 int  mm2_bp_pass_done(void);          /* the sprite pass finished this frame (no: a lag frame, the OAM page is the last one again) */

@@ -9,7 +9,7 @@ static int flag(const char *name) {
     return !nes_mod_option_value(PACKAGE, "protoman", name, value, sizeof value) ||
         !strcmp(value, "true") || !strcmp(value, "1");
 }
-static void reset(void) { mm2_proto_set(0,1,1,1,2,2,2); }
+static void reset(void) { mm2_proto_set(0,1,2,2,2); }
 static void activate(void) {
     const char *sheet = nes_mod_external_rom_path(PACKAGE, "protoman", "character-sheet");
     const char *donor = nes_mod_external_rom_path(PACKAGE, "protoman", "mm4-usa");
@@ -17,7 +17,7 @@ static void activate(void) {
     if (!mm2_proto_load(sheet, donor, why, sizeof why)) {
         fprintf(stderr, "[Mods] Proto Man: %s\n", why); return;
     }
-    mm2_proto_set(1, flag("shield"), flag("slide"), flag("charge"),
+    mm2_proto_set(1, flag("shield"),
         nes_mod_get_option_int(PACKAGE, "protoman", "damage", 2),
         nes_mod_get_option_int(PACKAGE, "protoman", "recoil", 2),
         nes_mod_get_option_int(PACKAGE, "protoman", "shots", 2));

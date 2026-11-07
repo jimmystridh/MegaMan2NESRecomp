@@ -96,13 +96,13 @@ int mm2_bp_scan_stage(const char *path) {
 
 /* ---- features ---- */
 
-static int s_requested[2], s_character[2];
+static int s_requested[2];
 int mm2_bp_player_feature(int which) {
-    return which>=0 && which<2 && (s_requested[which] || (s_character[which] && mm2_proto_enabled()));
+    return which>=0 && which<2 && s_requested[which];
 }
 static void features_apply(void) {
-    mm2_slide_configure(s_requested[0] || s_character[0]);
-    mm2_charge_configure(s_requested[1] || s_character[1]);
+    mm2_slide_configure(s_requested[0]);
+    mm2_charge_configure(s_requested[1]);
     mm2_bp_refresh_hooks();
 }
 
@@ -112,15 +112,8 @@ void mm2_bp_set_feature(int which, int enabled) {
     features_apply();
 }
 
-void mm2_bp_character_features(int slide, int charge) {
-    s_character[0] = slide != 0;
-    s_character[1] = charge != 0;
-    features_apply();
-}
-
 void mm2_bp_reset_features(void) {
     memset(s_requested, 0, sizeof s_requested);
-    memset(s_character, 0, sizeof s_character);
     mm2_slide_configure(0);
     mm2_charge_configure(0);
     memset(&g_bp, 0, sizeof g_bp);
@@ -232,7 +225,7 @@ static void x_frame_end(void *ctx) {
         if (g_bp.charge) mm2_charge_frame_end();
     }
     mm2_coop_tick();
-    if (g_bp.slide || g_bp.charge || mm2_proto_composing()) mm2_tp_frame_end(); /* the final page */
+    if (g_bp.slide || g_bp.charge || mm2_proto_composing() || mm2_coop_enabled()) mm2_tp_frame_end(); /* the final page */
     s_pass_done = 0;
     mm2_audio_frame_end();
     s_mm_last = s_mm_native;
@@ -424,14 +417,14 @@ static int h_dispatch(uint16_t a) {
     if(coop)return coop==1;
     if (mm2_proto_dispatch()) return 1;
     mm2_weapons_dispatch();
-    if (s_requested[1] || (s_character[1] && mm2_proto_enabled())) mm2_charge_dispatch();
-    return (s_requested[0] || (s_character[0] && mm2_proto_enabled())) ? mm2_slide_dispatch() : 0;
+    if (s_requested[1]) mm2_charge_dispatch();
+    return s_requested[0] ? mm2_slide_dispatch() : 0;
 }
 static int h_after_run(uint16_t a) {
     (void)a;
     s_hits[1]++;
-    if (s_requested[0] || (s_character[0] && mm2_proto_enabled())) mm2_slide_after_run();
-    if (s_requested[1] || (s_character[1] && mm2_proto_enabled())) mm2_charge_after_run();
+    if (s_requested[0]) mm2_slide_after_run();
+    if (s_requested[1]) mm2_charge_after_run();
     mm2_coop_after_run();
     return 0;
 }

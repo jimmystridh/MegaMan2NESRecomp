@@ -16,10 +16,11 @@ Representative inputs are in `tests/routes/coop_pair.route`, `coop_ladder.route`
 
 - Complementary Mega Man / Proto Man pair; choose character assignments before starting.
 - Three display modes in the first release: shared camera, independent side-by-side 4:3 views, and an independent local view per netplay peer.
-- Shared view: two compact health/ammo pairs stacked left, with P1/P2 alone above each pair. Transparent surroundings, no panel backing, portraits or lower weapon letters. Boss health separately right.
+- Shared view: two compact health/ammo pairs stacked left, with transparent surroundings and no labels, panel backing, portraits or weapon letters. Boss health separately right.
 - Independent views: only the assigned seat's HUD from the first visible frame, including spawn, checkpoint return and pause exit. Never borrow the other seat's HUD during camera/scene handoff.
 - Pause freezes the common world. Shared view displays and controls only the pauser's inventory. Independent views each display/control their own inventory. The original pauser resumes everyone.
 - Personal HP, ammo, weapon selection, charge, invulnerability and abilities. Shared unlocks, progression, lives and E-tanks. An E-tank heals only its user; shared stock cannot be duplicated by simultaneous requests.
+- The shared slide and charged-buster feature toggles apply to both characters. Proto Man has neither ability while its shared feature is disabled; the character package has no separate override. Review setups enable both abilities explicitly.
 - Health/ammo pickups affect only their collector, with native amounts/caps and no gameplay freeze. Retail MM2's refill loop blocks on NMI; replace that path in co-op.
 - Either living player can hold Select for 90 consecutive gameplay frames to withdraw, following MMX's release-to-arm, living/present teammate and script/control-lock guards. Press Select to return on safe ground. Retain HP/ammo/selection; clear transient combat. Prevent both players withdrawing together.
 - Death is separate from voluntary withdrawal. A fallen player returns only at a real native checkpoint, at full HP with remaining ammo retained. Ordinary transitions and Select do not revive them. The survivor continues. Only a team wipe spends a shared life and runs one native restart.

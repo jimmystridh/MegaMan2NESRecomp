@@ -42,10 +42,11 @@ weapon switching starts unbound. See [weapon controls](docs/WEAPONS.md).
 The opt-in **Play as Proto Man** package uses a selected external PNG for its
 graphics and the existing Mega Man 4 source ROM for shared slide, charge and
 sound data. Neither source is included. Select both in Mods before enabling
-the feature. Shield, slide, charge, incoming damage, recoil and the buster
-shot limit are configurable; the defaults follow an MM9-style profile:
-normal-strength pellets, charged shots, two buster shots, an airborne front
-shield, and double incoming damage and knockback. MM2's weapons, items,
+the feature. Shield, incoming damage, recoil and the buster shot limit are
+configurable; the defaults follow an MM9-style profile: normal-strength
+pellets, two buster shots, an airborne front shield, and double incoming
+damage and knockback. The shared slide and charged-buster mods control
+those abilities for both characters and remain off by default. MM2's weapons, items,
 boss immunities and progression remain available. The movement and charge
 implementation reuses the MM4 backports rather than claiming frame-exact MM9
 timing. The shield deflects supported small bullets; bodies, large attacks
@@ -54,8 +55,8 @@ and terrain hazards remain dangerous. This character is currently local-only.
 Press Select during play to teleport between Mega Man and Proto Man, preserving
 health, weapons and progression. Switching pauses player movement briefly and
 cancels a pending charge. A slide under a low ceiling must clear before switching.
-Proto Man's own slide/charge and damage settings follow the selected character;
-separately enabled backports remain available to Mega Man.
+Proto Man's damage settings follow the selected character. Slide and charge
+use the same feature switches for Mega Man and Proto Man.
 
 Sprite-sheet ripping and edits: **Mister Man**, via
 [The Spriters Resource](https://www.spriters-resource.com/wii/mm9/asset/68438/).
@@ -66,6 +67,8 @@ Developer overrides, after supplying the base game ROM:
 ```text
 --mm4-rom <MM4-ROM> --proto-sheet <PNG> --protoman on
 ```
+
+Add `--slide on --charge on` to enable both abilities for either character.
 
 Use `--present-out` to capture the character's full-colour presented picture.
 `--screenshot` retains the console's indexed hardware picture for diagnostics.

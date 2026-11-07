@@ -6,6 +6,10 @@ default, both Experimental). Mega Man 4's mechanics, sprites and sounds come
 from the **player's own Mega Man 4 (USA) ROM**; nothing from it is in this
 repository, in a release, or in a cache on disk.
 
+These two feature switches apply to both Mega Man and Proto Man, in solo
+character exchange and co-op. Enabling Proto Man does not enable either
+backport automatically. There are no separate character overrides.
+
 ## The donor ROM
 
 Same contract as the Mega Man X mods (`snesrecomp/MegamanXRecomp/docs/mod-source-roms.md`).
@@ -167,8 +171,8 @@ MM4's driver silences the music channels under a sound; the overlay does the sam
   stops being drawn, restored only while it still holds our pixels). A frame without a finished sprite pass (a lag frame)
   changes nothing. `mm2_tp_pending` tells the host a CHR change is coming so the wide picture is composed first
   (`mm2_ws_precompose`); the widescreen mod provides `mm2_sprites_part_count/part_tile` (read-only) for that. The state
-  record is `BP02` (slide, charge, allocator); `BP01` records from earlier builds are still read and their borrowed
-  fixed-slot tiles handed back. `tiles.clash` in `--mm2bp-log` counts frames where a sprite that is not ours drew an id the
+  record is `BP04` (slide, charge, allocator including mutable pixel definitions); older snapshots are rejected.
+  `tiles.clash` in `--mm2bp-log` counts frames where a sprite that is not ours drew an id the
   allocator holds (0 on every route: `tools/int_clash.py`); `tiles.replaced` counts the game's own uploads into a held id;
   `MM2BP_CLASH_LOG=1` prints clashes. `tests/routes/bp/int_items.route` holds each item object above the slider.
 * **Lag frames.** A frame in which the game ran no sprite pass (the NMI came first) sends the previous OAM page
