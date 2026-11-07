@@ -1,0 +1,19 @@
+# Native Item1 launch, owner and Buster-equipped partner riding together.
+# Precondition: --coop-test-poke 1600:1:0460:80
+# --coop-test-poke 1600:2:0460:A0 (both retain native right-facing flags).
+INCLUDE coop_equipment_setup.route
+1570 X1:L
+1571 X1:-
+1574 X1:L
+1575 X1:-
+1578 X1:L
+1579 X1:-
+1610 B
+1612 -
+1615 RIGHT+A
+1615 2:A
+1631 A
+1640 -
+1640 2:-
+1700 SAVESTATE coop_item1_riders
+1900 -

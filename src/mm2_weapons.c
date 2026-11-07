@@ -1,6 +1,7 @@
 /* Host L/R actions select acquired weapons through the game's mod adapter. */
 #include "mm2_weapons.h"
 #include "mm2_coop.h"
+#include "mm2_coop_weapons.h"
 #include "mm2_bp.h"
 #include "mm2_proto.h"
 #include "mm2_ws.h"
@@ -50,7 +51,7 @@ void mm2_weapons_dispatch(void) {
     W.pending = 0;
     if (!s_on || (fresh != CYC_GAME_L && fresh != CYC_GAME_R) ||
         RAM(Z_status) < 3 || RAM(Z_status) > 10 || RAM(Z_scroll_dir) ||
-        RAM(Z_time_stopper) || RAM(Z_out_of_screen) || RAM(Z_boss_ai) == 0xFF ||
+        mm2_coop_stop_blocks() || RAM(Z_out_of_screen) || RAM(Z_boss_ai) == 0xFF ||
         mm2_proto_teleporting() || !RAM(A_obj_hp) || !mm2_world_init()) return;
     int current = RAM(Z_weapon);
     if (current > 11) return;

@@ -12,6 +12,7 @@
 #include "mm2_weapons.h"
 #include "mm2_coop.h"
 #include "mm2_coop_menu.h"
+#include "mm2_coop_weapons.h"
 
 #include "cyc_host_extras.h"
 #include "mod_runtime.h"
@@ -336,7 +337,7 @@ static bool x_option(void *ctx, const char *name, const char *value) {
 }
 
 static void log_state(void) {
-    char buf[4096];
+    char buf[8192];
     int n = snprintf(buf, sizeof buf, "{\"frame\":%llu,\"status\":%u,\"x\":%u,\"y\":%u,\"flag\":%u,\"hp\":%u,\"bhp\":%u,\"ai\":%u,\"scr\":%u,\"sx\":%u,\"lad\":%u,", (unsigned long long)s_frame,
                      RAM(Z_status), RAM(A_obj_x), RAM(A_obj_y), RAM(A_obj_flag), RAM(A_obj_hp), RAM(A_obj_hp + 1), RAM(Z_boss_ai), RAM(A_obj_screen), (unsigned)((RAM(A_obj_x) - RAM(Z_scroll_x)) & 255), RAM(Z_ladder));
     n += mm2_slide_json(buf + n, (int)sizeof buf - n);
@@ -352,6 +353,8 @@ static void log_state(void) {
     n += mm2_coop_json(buf + n, (int)sizeof buf - n);
     buf[n++] = ',';
     n += mm2_coop_menu_json(buf + n, (int)sizeof buf - n);
+    buf[n++] = ',';
+    n += mm2_coop_weapons_json(buf + n, (int)sizeof buf - n);
     n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"hits\":[%llu,%llu,%llu,%llu,%llu],\"hitsites\":[%llu,%llu,%llu,%llu,%llu,%llu]", (unsigned long long)s_hits[0],
                   (unsigned long long)s_hits[1], (unsigned long long)s_hits[2], (unsigned long long)s_hits[3], (unsigned long long)s_hits[4], (unsigned long long)s_hit_sites[0], (unsigned long long)s_hit_sites[1],
                   (unsigned long long)s_hit_sites[2], (unsigned long long)s_hit_sites[3], (unsigned long long)s_hit_sites[4], (unsigned long long)s_hit_sites[5]);
@@ -370,7 +373,7 @@ static void log_state(void) {
 #ifdef CYC_WITH_SDL
 static void tcp_state(int id, const char *line) {
     (void)line;
-    char f[4096];
+    char f[8192];
     int n = snprintf(f, sizeof f, "\"slide_on\":%d,\"charge_on\":%d,\"player\":[%u,%u],", g_bp.slide, g_bp.charge,RAM(A_obj_x),RAM(A_obj_y));
     n += mm2_slide_json(f + n, (int)sizeof f - n);
     f[n++] = ',';
@@ -383,6 +386,8 @@ static void tcp_state(int id, const char *line) {
     n += mm2_coop_view_json(f + n, (int)sizeof f - n);
     f[n++] = ',';
     n += mm2_coop_menu_json(f + n, (int)sizeof f - n);
+    f[n++] = ',';
+    n += mm2_coop_weapons_json(f + n, (int)sizeof f - n);
     f[n] = 0;
     cyc_tcp_ok(id, f);
 }
@@ -422,6 +427,7 @@ static int h_dispatch(uint16_t a) {
     if(coop)return coop==1;
     if (mm2_proto_dispatch()) return 1;
     mm2_weapons_dispatch();
+    mm2_coop_stop_controller();
     if (s_requested[1]) mm2_charge_dispatch();
     return s_requested[0] ? mm2_slide_dispatch() : 0;
 }

@@ -43,6 +43,7 @@ endif()
 set(MM2_HOST_EXTRAS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_coop.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_coop_menu.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_coop_weapons.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_coop_view.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_host.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_ws.c"

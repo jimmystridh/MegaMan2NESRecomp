@@ -1,0 +1,10 @@
+# Native stage initialization, shared equipment unlocks, no incidental enemies.
+INCLUDE boot_to_select.route
+850 HOLD 002A 01
+860 START
+861 HOLD 002A 00
+866 -
+886 UNHOLD 002A
+1510 HOLD 0430-043F 00
+1510 POKE 009A FF
+1510 POKE 009B 07

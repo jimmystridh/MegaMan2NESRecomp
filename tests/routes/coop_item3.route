@@ -1,0 +1,14 @@
+# Partner-owned Item3, native wall attachment and both players riding upward.
+# Preconditions at frame1600, for each seat1/2:
+# --coop-test-poke 1600:SEAT:0460:30 --coop-test-poke 1600:SEAT:0420:80
+INCLUDE coop_equipment_setup.route
+1570 X2:L
+1571 X2:-
+1610 2:B
+1612 2:-
+1635 A
+1635 2:A
+1655 -
+1655 2:-
+1700 SAVESTATE coop_item3_riders
+1900 -

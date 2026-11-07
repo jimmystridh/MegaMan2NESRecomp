@@ -358,6 +358,12 @@ addr = 0xC573
 length = 8
 crc32 = 0xC728309B
 
+[[mod_function_hook]]
+id = "mm2.coop.item-ride" # either personal Item pool can support either player
+addr = 0x8CF4
+length = 8
+crc32 = 0x56F63DEE
+
 # BEGIN Proto Man hook sites (tools/proto_hook_sites.py)
 [[mod_function_hook]]
 id = "mm2.proto.damage-enemy" # STA player HP after enemy damage subtraction
