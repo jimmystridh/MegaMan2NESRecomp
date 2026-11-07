@@ -401,11 +401,24 @@ static int shot_hook(uint16_t addr) {
     return 1;
 }
 
+int mm2_proto_muzzle_y(int native_offset) {
+    int offset=native_offset;
+    if(mm2_proto_enabled() && !RAM(Z_weapon)) {
+        int status=RAM(Z_status);
+        /* Cannon centers in the supplied poses, relative to MM2's body
+         * origin: ground +2, airborne -5, and attached to a ladder -4. */
+        offset=status==6?-5:(status==9 || status==10)?-4:2;
+    }
+    return (int)RAM(A_obj_y)+offset;
+}
 static int muzzle_hook(uint16_t addr) {
     (void)addr;
     CycModRegs r; cyc_mod_regs(&r);
-    if (mm2_proto_enabled() && RAM(Z_weapon) == 0 && r.x >= 2 && r.x <= 4)
-        POKE((uint16_t)(A_obj_y + r.x), (uint8_t)(RAM((uint16_t)(A_obj_y + r.x)) + 3));
+    if (mm2_proto_enabled() && RAM(Z_weapon) == 0 && r.x >= 2 && r.x <= 4) {
+        int y=mm2_proto_muzzle_y(0);
+        if(y>=0 && y<240)POKE((uint16_t)(A_obj_y+r.x),(uint8_t)y);
+        else POKE((uint16_t)(A_obj_flag+r.x),(uint8_t)(RAM((uint16_t)(A_obj_flag+r.x))&~OBJ_EXISTS));
+    }
     return 0;
 }
 

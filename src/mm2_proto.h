@@ -18,6 +18,7 @@ void mm2_proto_register(void);
 int mm2_proto_draw(void);
 int mm2_proto_extra(int obj, int rel);
 int mm2_proto_shot_available(void);
+int mm2_proto_muzzle_y(int native_offset);
 int mm2_proto_json(char *out, int cap);
 uint32_t mm2_proto_color(int palette, int index);
 uint32_t mm2_proto_color_for(int palette, int index, int weapon, int charge);

@@ -165,6 +165,8 @@ static void fire(int kind) {
     for (int x = 4; x >= 2; x--)
         if (!(RAM((uint16_t)(A_obj_flag + x)) & OBJ_EXISTS)) { slot = x; break; }
     if (!slot || RAM(Z_out_of_screen) || full_alive()) { s_stat[ST_NOFIRE]++; return; }
+    int muzzle_y=mm2_proto_muzzle_y(-1);
+    if(mm2_proto_enabled() && (muzzle_y<0 || muzzle_y>=240)) { s_stat[ST_NOFIRE]++; return; }
     int right = (RAM(A_obj_flag) & OBJ_FACING_RIGHT) != 0;
     int dx = right ? 16 : -15;                 /* Mega Man 4: X+16 facing right, X-15 facing left */
     POKE((uint16_t)(A_obj_ptr + slot), 0x23);                                   /* a lemon's object */
@@ -173,7 +175,7 @@ static void fire(int kind) {
     POKE((uint16_t)(A_obj_x + slot), (uint8_t)xs);
     POKE((uint16_t)(A_obj_screen + slot), (uint8_t)scr);
     POKE((uint16_t)(A_obj_xfrac + slot), 0);
-    POKE((uint16_t)(A_obj_y + slot), (uint8_t)(RAM(A_obj_y) - 1));            /* Mega Man 4: Y-1 */
+    POKE((uint16_t)(A_obj_y + slot), (uint8_t)muzzle_y); /* MM4 Y-1, or the character's cannon */
     POKE((uint16_t)(A_yspd + slot), 0);
     POKE((uint16_t)(A_yspd_frac + slot), 0);
     POKE((uint16_t)(A_xspd + slot), 4);

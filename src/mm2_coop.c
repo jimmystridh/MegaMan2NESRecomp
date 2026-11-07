@@ -434,6 +434,7 @@ static int private_pit(void) {
 static int collision_hook_allowed(const char *id,int mode) {
     if(!strcmp(id,"mm2.coop.death"))return 1;
     if(!strcmp(id,"mm2.coop.item-ride"))return mode==1;
+    if(!strcmp(id,"mm2.proto.muzzle"))return mode==1;
     if(mode==1 && !strncmp(id,"mm2.widescreen.stand-",21))return 1;
     return mode==2 && (!strncmp(id,"mm2.proto.damage-",17) || !strcmp(id,"mm2.proto.recoil") ||
         !strcmp(id,"mm2.proto.shield") || !strcmp(id,"mm2.bp.contact") || !strncmp(id,"mm2.bp.hit-",11));
@@ -833,13 +834,9 @@ int mm2_coop_dispatch(void) {
     mm2_coop_stop_controller();
     if(mm2_bp_player_feature(1))mm2_charge_dispatch();
     int handled=mm2_bp_player_feature(0)?mm2_slide_dispatch():0;
-    unsigned bullets=0;for(int s=2;s<=4;s++)if(RAM((uint16_t)(A_obj_flag+s))&OBJ_EXISTS)bullets|=1u<<s;
     if(mm2_proto_enabled() && !RAM(Z_weapon) && !mm2_proto_shot_available())
         POKE(Z_joy_new,(uint8_t)(RAM(Z_joy_new)&~BTN_B));
     ok=handled || player_call(0x84F9,&regs,0,&scroll);
-    if(mm2_proto_enabled() && !RAM(Z_weapon))for(int s=2;s<=4;s++)
-        if(!(bullets&(1u<<s)) && (RAM((uint16_t)(A_obj_flag+s))&OBJ_EXISTS) && !mm2_charge_kind(s))
-            POKE((uint16_t)(A_obj_y+s),(uint8_t)(RAM((uint16_t)(A_obj_y+s))+3));
     if(mm2_bp_player_feature(0))mm2_slide_after_run();
     if(mm2_bp_player_feature(1))mm2_charge_after_run();
     if(!scroll)limit_shared_player(other);
