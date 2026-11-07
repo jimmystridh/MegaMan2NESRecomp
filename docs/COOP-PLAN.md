@@ -2,7 +2,7 @@
 
 Implementation branch: `feat/two-player`. Baseline: v0.2.1. Co-op is opt-in.
 
-## Current preview slice
+## Current implementation
 
 Implemented: isolated second player controller and projectile movement, personal slide/charge/weapon contexts, private weapon graphics and palettes, transparent shared/split HUD presentation, complementary character assignments, and current-build serialization. Unified presentation centers between the living pair, limits their separation to the view, and immediately focuses the survivor after either death. Individual death preserves the survivor's control and equipment; only a team wipe enters the native restart and spends a shared life. A fallen seat follows the survivor's camera while retaining its own HUD, and returns on safe ground at a new authored checkpoint with full HP and its remaining ammo/selection. Development activation uses `--coop on --protoman on`, an external `--proto-sheet` and `--mm4-rom`, plus `--coop-view shared|split` and `--coop-p1 megaman|protoman`.
 
@@ -16,7 +16,7 @@ Items 1–3 retain their personal native projectile pools and fuel. Either chara
 
 Independent enemy activation uses the union of both complete views, without activating the empty gap. Authored enemies and collected items retain one shared identity. Bounded overflow storage preserves native Copipi hatch, combat and drop behavior under separated-view pressure; see [COOP-SPAWNS.md](COOP-SPAWNS.md). Partner-led doors, downward exits and Wily capsules retain personal equipment and run the native scene once. Native camera ownership must move with the survivor even when the two players occupy distant pages.
 
-The local mechanics and Fit replay geometry have focused qualification. Combined network, rollback and shared-engine regression gates remain open, followed by the final owner playtest. The production networking profile must remain disabled until those gates pass.
+Local mechanics, Fit replay geometry, the network profile and shared-engine behavior have focused qualification. Delayed-input pairs cover personal menus, weapon controls, Select withdrawal and fresh return, and a distant survivor's source-page handoff during resimulation followed by a real downward transition. The generic input path also retains logical seats three and four through sparse HLE gameplay and L/R corrections. The final owner playtest remains required before master integration and release.
 
 Representative inputs are in `tests/routes/coop_pair.route`, `coop_ladder.route` and `coop_unified.route`. Use `tools/qa_route.py` with the development arguments above; pass external assets as separate `--extra` arguments. Current qualification also compares the per-frame `coop` diagnostics, audits shared tile allocation, and resumes states during jump, slide, charge, combat, pickups, death and a held shoulder button. The unmodified input schedule must remain stock-identical with co-op disabled. The review profile assigns a PlayStation controller exclusively to P1, and arrows/Z/X/Enter/Right Shift/Q/E to P2; verify ownership in the running build.
 

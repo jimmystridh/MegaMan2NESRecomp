@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(MegaMan2Recomp C CXX)
-set(NESRECOMP_GAME_VERSION "0.2.1" CACHE STRING "Game release version")
+set(NESRECOMP_GAME_VERSION "0.3.0" CACHE STRING "Game release version")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
@@ -93,7 +93,7 @@ add_custom_command(TARGET MegaMan2Recomp POST_BUILD
     COMMENT "Staging the preloaded mod packages")
 
 option(MM2_ENABLE_NETPLAY "Build the shared rollback netplay and lobby" ON)
-option(MM2_NETPLAY_QUALIFIED "Enable the qualified MM2 simulation profile" OFF)
+option(MM2_NETPLAY_QUALIFIED "Enable the qualified MM2 simulation profile" ON)
 if(MM2_ENABLE_NETPLAY OR NESRECOMP_ENABLE_NET)
     nesrecomp_enable_recomp_net(MegaMan2Recomp)
     if(MM2_NETPLAY_QUALIFIED)

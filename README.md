@@ -50,7 +50,7 @@ those abilities for both characters and remain off by default. MM2's weapons, it
 boss immunities and progression remain available. The movement and charge
 implementation reuses the MM4 backports rather than claiming frame-exact MM9
 timing. The shield deflects supported small bullets; bodies, large attacks
-and terrain hazards remain dangerous. This character is currently local-only.
+and terrain hazards remain dangerous.
 
 Press Select during play to teleport between Mega Man and Proto Man, preserving
 health, weapons and progression. Switching pauses player movement briefly and
@@ -76,6 +76,25 @@ Current-build save/load is supported; older snapshots may be rejected.
 
 Fresh launcher profiles enable adaptive Fit widescreen. Existing saved display
 choices are preserved. Proto Man remains disabled until explicitly selected.
+
+## Two players
+
+Enable **Two players** under Proto Man and choose player one's character.
+The other player uses the complementary character. Assign a controller and
+keyboard, or two controllers, in Controls. Each player keeps their own HP,
+ammo, weapons and abilities; unlocks, lives and E-tanks are shared.
+
+Choose a shared screen, split screen or an individual online view. Start pauses
+the common world; independent views show each player's inventory, and only the
+original pauser resumes play. Hold Select for 1.5 seconds to withdraw, then
+release and press again on safe ground to return with the same HP and equipment.
+A fallen player returns at a checkpoint; the survivor continues, and only a
+team wipe spends a shared life.
+
+Online rooms require two occupied seats and each player's verified local
+source files. Views and control bindings remain local. See
+[co-op settings and netplay](docs/COOP-NETPLAY.md) for configuration and
+[the implementation contract](docs/COOP-PLAN.md) for mechanics and qualification.
 
 ## License
 

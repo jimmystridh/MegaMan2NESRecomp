@@ -26,9 +26,9 @@ unavailable sources or an unsupported active feature is refused. Online
 spectators are currently unsupported by this co-op profile; a dead player's
 view of the surviving partner is separate and remains available.
 
-The networking build option is `MM2_ENABLE_NETPLAY`. The co-op simulation
-profile remains local-only unless `MM2_NETPLAY_QUALIFIED` is enabled by a
-qualified build. Disposable test targets may additionally enable
+The networking build option is `MM2_ENABLE_NETPLAY`. Release builds enable
+the qualified co-op profile with `MM2_NETPLAY_QUALIFIED`; disabling that
+option keeps the gameplay modifications local-only. Disposable test targets may additionally enable
 `MM2_NETPLAY_TEST_BOOT` for exact, current-build preadmission fixtures;
 production builds never read that fixture environment variable and continue
 to reject local save-state loads during an online match.
