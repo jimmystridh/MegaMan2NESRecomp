@@ -1,0 +1,18 @@
+# Air background: the first head is visible and the next one is hidden by its
+# native palette while its tiles enter the view. Background pixel zero must
+# remain the universal sky backdrop, including in either independent view.
+# Run with --coop on --coop-view split and external character/backport assets.
+INCLUDE boot_to_select.route
+850 HOLD 002A 01
+860 START
+861 HOLD 002A 01
+866 -
+886 UNHOLD 002A
+1540 HOLD 004B FF
+1540 HOLD 06C0 1C
+1540 HOLD 04A0 40
+1540 RIGHT
+1700 SAVESTATE coop_air_before_hidden_head
+1736 SAVESTATE coop_air_hidden_head_edge
+1770 SAVESTATE coop_air_visible_head
+1791 -

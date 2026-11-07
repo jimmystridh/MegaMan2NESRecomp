@@ -129,7 +129,8 @@ static void scene(uint32_t *out,int seat,int W) {
             uint16_t a=(uint16_t)(cyc_render_line_bg_table(y)+tile*16+(y&7));int bit=7-(wx&7);
             v=((cyc_render_chr(a)>>bit)&1)|(((cyc_render_chr(a+8)>>bit)&1)<<1);
         }
-        out[y*W+x]=cyc_render_color(pal*4+v);s_opaque[y*W+x]=(uint8_t)(v!=0);
+        /* A zero background pixel always uses the universal backdrop. */
+        out[y*W+x]=cyc_render_color(v?pal*4+v:0);s_opaque[y*W+x]=(uint8_t)(v!=0);
     }
     for(int i=f->count-1;i>=0;i--) {
         const Mm2Part *p=&f->parts[i];if(p->flags&MM2_PART_HUD)continue;
