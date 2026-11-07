@@ -8,7 +8,15 @@ ROOT=Path(__file__).resolve().parent.parent
 BEGIN='# BEGIN co-op hook sites (tools/coop_hook_sites.py)'
 END='# END co-op hook sites'
 SITES=[('death',0xC10B,15,'native blocking death entry'),
-       ('restart',0x80AB,14,'native stage retry initialization')]
+       ('restart',0x80AB,14,'native stage retry initialization'),
+       ('boss-contact',0xA52D,11,'shared boss contact against personal players'),
+       ('weapon-enemy',0xE5EC,15,'personal weapons against the shared enemy'),
+       ('weapon-boss',0xA59D,11,'personal weapons against the shared boss'),
+       ('pickup',0x82D5,14,'nonblocking ordinary pickup amounts and caps'),
+       ('scroll-start',0x8EDD,14,'native section transition toward the previous run'),
+       ('scroll-end',0x8F39,14,'native section transition toward the next run'),
+       ('boss-ai-begin',0xC5A9,15,'project a living combat target for the shared boss AI'),
+       ('boss-ai-end',0xC5BA,15,'restore the controller owner before stage progression')]
 
 def content(rom):
     assert zlib.crc32(rom[16:])==0x0FCFC04D,'Expected stock USA payload'

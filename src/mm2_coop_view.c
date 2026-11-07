@@ -116,7 +116,7 @@ static void scene(uint32_t *out,int seat,int W) {
         int left=mm2_run_left(f->comp_left),right=mm2_run_right(f->comp_right);
         if(f->cam<left)left=f->cam;
         if(f->cam+256>right)right=f->cam+256;
-        cam=mm2_view_left(f->cam,W,left,right,NULL);
+        cam=mm2_coop_shared_left(mm2_view_left(f->cam,W,left,right,NULL),W,left,right);
     } else {
         int left=f->run_start*256,right=(f->run_end+1)*256-256;
         if(cam<left)cam=left;if(cam>right)cam=right;

@@ -15,7 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MAX_PERSONAL = 768, NATIVE_DEATH = 0xC10B, NATIVE_EXPLOSION = 0xC393, CHECKPOINT_MAPSETS = 0xBB06 };
+enum { MAX_PERSONAL = 768, NATIVE_DEATH = 0xC10B, NATIVE_EXPLOSION = 0xC393, CHECKPOINT_MAPSETS = 0xBB06,
+       CONTACT_ENEMY=0xE55A, CONTACT_BOSS=0xA52D, WEAPON_ENEMY=0xE5EC, WEAPON_BOSS=0xA59D, PICKUP=0x82D5 };
 typedef struct {
     uint8_t ram[MAX_PERSONAL], held, previous;
     uint8_t chr[256];
@@ -24,10 +25,14 @@ typedef struct {
 typedef struct {
     char magic[4];
     uint8_t initialized, stage, current, pad;
-    uint8_t roster, anchor, wiping, restarting, checkpoint, revive_pending, reserved[2];
+    uint8_t roster, anchor, wiping, restarting, checkpoint, revive_pending, transport, arrive_pending;
+    uint8_t ai_active,ai_seat,ai_z2d,ai_depth;
+    uint8_t ai_stack[33];
     Player players[2];
     uint64_t updates, failures;
     uint64_t deaths[2], revivals[2], handoffs, wipes;
+    uint64_t contacts[2], hits[2], pickups[2], kills[2];
+    uint64_t arrivals[2];
 } Coop;
 static Coop C;
 static int s_on, s_inside, s_player_call;
@@ -36,7 +41,9 @@ static int s_roster;
 static uint16_t s_addr[MAX_PERSONAL];
 static int s_count;
 static uint16_t s_index[2048];
-static int s_drawn;
+/* Bounded QA preconditions for personal RAM, like the host's scheduled POKE. */
+static struct {uint32_t frame;uint16_t addr;uint8_t seat,value;} s_test_pokes[32];
+static int s_test_poke_count;
 typedef struct {const char *id;int enabled;} HookSetting;
 static HookSetting *s_hook_settings;
 static int s_hook_capacity;
@@ -49,10 +56,23 @@ int mm2_coop_enabled(void) { return s_on; }
 int mm2_coop_seat(void) { return s_on ? C.current : 0; }
 int mm2_coop_character(int seat) { return s_roster ^ (seat&1); }
 int mm2_coop_camera_seat(int seat) {
-    return C.initialized && C.players[seat].dead && !C.players[seat^1].dead?(seat^1):seat;
+    return C.initialized && (C.players[seat].dead || (C.transport&(1u<<seat))) && !C.players[seat^1].dead?(seat^1):seat;
 }
 static int personal(const Player *p,int addr) {return p->ram[s_index[addr]-1];}
 static void personal_set(Player *p,int addr,int value) {p->ram[s_index[addr]-1]=(uint8_t)value;}
+int mm2_coop_shared_left(int fallback,int width,int left,int right) {
+    if(!s_on || s_view || !C.initialized)return fallback;
+    int min=0x7FFFFFFF,max=-1;
+    for(int seat=0;seat<2;seat++) {
+        if(C.players[seat].dead || (C.transport&(1u<<seat)))continue;
+        int x=(personal(&C.players[seat],A_obj_screen)<<8)|personal(&C.players[seat],A_obj_x);
+        if(x<min)min=x;if(x>max)max=x;
+    }
+    if(max<0)return fallback;
+    int view=(min+max-width)/2;
+    if(right-left<width)return left+(right-left-width)/2;
+    if(view<left)view=left;if(view>right-width)view=right-width;return view;
+}
 static void addresses(void) {
     if (s_count) return;
     /* Named player fields only: camera, RNG, stage, checkpoints, unlocks,
@@ -60,7 +80,7 @@ static void addresses(void) {
     static const uint8_t zp[] = {0x23,0x25,0x27,0x2C,0x30,0x31,0x35,0x36,
         0x3B,0x3C,0x3D,0x3E,0x3F,0x40,0x42,0x43,0x44,0x45,0x46,0x4B,
         0x4F,0x50,0x9C,0x9D,0x9E,0x9F,0xA0,0xA1,0xA2,0xA3,0xA4,0xA5,0xA6,
-        0xA9,0xAB,0xAC,0xF9,0xFB};
+        0xA9,0xAB,0xAC,0xAD,0xF9,0xFB};
     for (int i=0;i<sizeof zp;i++) s_addr[s_count++]=zp[i];
     for (int base=0x400;base<=0x6E0;base+=0x20) {
         if (base>=0x500 && base<0x600) continue;
@@ -95,18 +115,75 @@ static void capture(Player *p) {
 static void project(const Player *p) {
     for (int i=0;i<s_count;i++) POKE(s_addr[i],p->ram[i]);
 }
+int mm2_coop_busy(void) {return s_on && C.ai_active;}
+void mm2_coop_enemy_begin(int slot) {
+    if(!s_on || cyc_mod_isolated() || slot<1 || slot>=32)return;
+    CycModRegs regs;cyc_mod_regs(&regs);
+    if(C.ai_active){if(C.ai_depth<32)C.ai_stack[++C.ai_depth]=regs.s;return;}
+    if(!C.initialized || C.wiping)return;
+    capture(&C.players[C.anchor]);
+    int tx=(RAM((uint16_t)(A_obj_screen+slot))<<8)|RAM((uint16_t)(A_obj_x+slot));
+    int ty=RAM((uint16_t)(A_obj_y+slot)),chosen=-1,best=0x7FFFFFFF;
+    for(int seat=0;seat<2;seat++) {
+        Player *p=&C.players[seat];if(p->dead || (C.transport&(1u<<seat)))continue;
+        int x=(personal(p,A_obj_screen)<<8)|personal(p,A_obj_x),y=personal(p,A_obj_y);
+        int score=abs(tx-x)+abs(ty-y);
+        if(score<best){best=score;chosen=seat;}
+    }
+    if(chosen<0)return;
+    C.ai_active=1;C.ai_seat=C.current=(uint8_t)chosen;C.ai_z2d=RAM(0x2D);
+    C.ai_stack[0]=regs.s;
+    project(&C.players[chosen]);mm2_slide_select_context();
+    int cam=(RAM(Z_screen_id)<<8)|RAM(Z_scroll_x);
+    POKE(0x2D,(uint8_t)(((RAM(A_obj_screen)<<8)|RAM(A_obj_x))-cam));
+}
+void mm2_coop_enemy_end(void) {
+    if(!s_on || !C.ai_active || cyc_mod_isolated())return;
+    CycModRegs regs;cyc_mod_regs(&regs);
+    /* Empty enemy slots also pass the common next-slot hook. Only the
+     * matching native call depth may close a projected AI invocation. */
+    if(regs.s!=C.ai_stack[C.ai_depth])return;
+    if(C.ai_depth){C.ai_depth--;return;}
+    capture(&C.players[C.current]);POKE(0x2D,C.ai_z2d);
+    C.ai_active=0;C.current=C.anchor;project(&C.players[C.anchor]);mm2_slide_select_context();
+}
+static void reaction_owner(int seat) {
+    if(!C.ai_active || C.current==seat)return;
+    C.current=C.ai_seat=(uint8_t)seat;project(&C.players[seat]);mm2_slide_select_context();
+}
+static void limit_shared_player(int seat) {
+    if(!s_on || s_view || !C.initialized || C.wiping || C.transport ||
+       C.players[seat].dead || C.players[seat^1].dead || RAM(Z_scroll_dir))return;
+    int width=cyc_video_width(),span=width-48;if(span<96)span=96;
+    Player *peer=&C.players[seat^1];
+    int other=(personal(peer,A_obj_screen)<<8)|personal(peer,A_obj_x);
+    int before=(RAM(A_obj_screen)<<8)|RAM(A_obj_x),x=before;
+    if(x<other-span)x=other-span;if(x>other+span)x=other+span;
+    if(x!=before){POKE(A_obj_screen,(uint8_t)(x>>8));POKE(A_obj_x,(uint8_t)x);POKE(A_obj_xfrac,0);}
+    int y=RAM(A_obj_y)+(int8_t)RAM(Z_out_of_screen)*256,visible=y;
+    if(visible<16)visible=16;if(visible>224)visible=224;
+    if(visible!=y) {
+        POKE(A_obj_y,(uint8_t)visible);POKE(A_obj_yfrac,0);POKE(Z_out_of_screen,0);
+        POKE(A_yspd,0);POKE(A_yspd_frac,0);
+    }
+}
+void mm2_coop_after_run(void) {
+    if(!s_on || !C.initialized || C.wiping || C.ai_active || s_inside || cyc_mod_isolated() || C.players[C.anchor].dead)return;
+    limit_shared_player(C.anchor);capture(&C.players[C.anchor]);
+}
 static void capture_chr(Player *p) {
     for(int i=0;i<256;i++)p->chr[i]=mm2_tp_native_byte((uint16_t)(0x900+i));
 }
 static void clear_combat(int seat) {
     mm2_slide_reset_seat(seat);mm2_charge_reset_seat(seat);
+    mm2_weapons_clear_pending(seat);
     for(int slot=2;slot<16;slot++)POKE((uint16_t)(A_obj_flag+slot),0);
     for(int a=0x5A0;a<0x5A6;a++)POKE((uint16_t)a,0);
     POKE(Z_hit_type,0);POKE(Z_timer,0);POKE(0xAB,0);POKE(0xAC,0);
 }
 static void begin_wipe(void) {
     if(C.wiping)return;
-    C.wiping=1;C.revive_pending=0;C.wipes++;
+    C.wiping=1;C.revive_pending=C.transport=C.arrive_pending=0;C.wipes++;
     C.players[0].blast=C.players[1].blast=0;
 }
 static int death_hook(uint16_t addr) {
@@ -138,6 +215,7 @@ static int restart_hook(uint16_t addr) {
     (void)addr;
     if(s_on && C.initialized && C.wiping && !cyc_mod_isolated()) {
         C.initialized=0;C.restarting=1;C.anchor=C.current=0;
+        C.ai_active=C.ai_depth=0;
         mm2_slide_select_context();mm2_coop_view_reset();
     }
     return 0;
@@ -189,7 +267,8 @@ static void initialize_players(void) {
     }
     C.current=0;project(&C.players[0]);mm2_slide_select_context();
     C.initialized=1;C.stage=RAM(Z_stage);C.checkpoint=RAM(0xB0);
-    C.wiping=C.restarting=C.revive_pending=0;mm2_coop_view_reset();
+    C.wiping=C.restarting=C.revive_pending=C.transport=C.arrive_pending=0;mm2_coop_view_reset();
+    C.ai_active=C.ai_depth=0;C.ai_seat=0;
 }
 static uint8_t reverse(uint8_t x) {
     x=(uint8_t)((x>>4)|(x<<4));x=(uint8_t)(((x&0xCC)>>2)|((x&0x33)<<2));
@@ -222,6 +301,11 @@ static int private_pit(void) {
     if(cam==RAM(0x15) && (mm2_world_prg_byte(bank,(uint16_t)(0xB400+index))&0x40))return 0;
     return 1;
 }
+static int collision_hook_allowed(const char *id,int mode) {
+    if(!strcmp(id,"mm2.coop.death"))return 1;
+    return mode==2 && (!strncmp(id,"mm2.proto.damage-",17) || !strcmp(id,"mm2.proto.recoil") ||
+        !strcmp(id,"mm2.proto.shield") || !strcmp(id,"mm2.bp.contact") || !strncmp(id,"mm2.bp.hit-",11));
+}
 static int controller_hooks(int enable) {
     int count=nes_mod_function_hook_count();
     if(enable) {
@@ -230,20 +314,20 @@ static int controller_hooks(int enable) {
             if(!next)return 0;
             s_hook_settings=next;s_hook_capacity=count;
         }
-        /* Isolated calls normally suppress all hooks. Permit only the death
-         * boundary here; controller/graphics hooks already ran explicitly,
-         * and speculative world callbacks must not mutate shared host state. */
+        /* Controller calls permit the death boundary. Collision calls also
+         * retain the selected character's shield, recoil and shot damage.
+         * Shared world/graphics observers must never run speculatively. */
         for(int i=0;i<count;i++) {
             HookSetting *s=&s_hook_settings[i];
             nes_mod_function_hook_at(i,&s->id,NULL,&s->enabled,NULL);
-            if(s->enabled && strcmp(s->id,"mm2.coop.death"))nes_mod_set_function_hook_enabled(s->id,0);
+            if(s->enabled && !collision_hook_allowed(s->id,enable))nes_mod_set_function_hook_enabled(s->id,0);
         }
         cyc_mod_allow_isolated_hooks(true);
     } else {
         cyc_mod_allow_isolated_hooks(false);
         for(int i=0;i<count;i++) {
             HookSetting *s=&s_hook_settings[i];
-            if(s->enabled && strcmp(s->id,"mm2.coop.death"))nes_mod_set_function_hook_enabled(s->id,1);
+            nes_mod_set_function_hook_enabled(s->id,s->enabled);
         }
     }
     return 1;
@@ -286,8 +370,171 @@ static int player_call(uint16_t routine,CycModRegs *regs,int projectile_view) {
     }
     return ok;
 }
+static void queue_sound(int sound) {
+    int n=RAM(0x66);if(n<16){POKE((uint16_t)(0x580+n),(uint8_t)sound);POKE(0x66,(uint8_t)(n+1));}
+}
+static int collect_pickup(void) {
+    int type=RAM(0xAD),seat=C.current;
+    if(type<0x76 || type>0x7B)return 0;
+    POKE(0xAD,0);C.pickups[seat]++;
+    if(type<=0x79) {
+        int addr=A_obj_hp,amount=(type&1)?2:10;
+        if(type>=0x78) {
+            int weapon=RAM(Z_weapon);if(!weapon || weapon>11)return 1;
+            addr=0x9B+weapon;
+        }
+        int before=RAM((uint16_t)addr),after=before+amount;if(after>28)after=28;
+        if(after>before){POKE((uint16_t)addr,(uint8_t)after);queue_sound(0x28);}
+    } else if(type==0x7A) {
+        if(RAM(0xA7)<4)POKE(0xA7,(uint8_t)(RAM(0xA7)+1));queue_sound(0x42);
+    } else if(RAM(0xA8)<99) {
+        POKE(0xA8,(uint8_t)(RAM(0xA8)+1));queue_sound(0x42);
+    }
+    return 1;
+}
+static int combat_world_field(int a) {
+    if((a>=0x100 && a<0x160) || a==0x66 || (a>=0x580 && a<0x590) ||
+       a==0xA7 || a==0xA8 || a==0xB4)return 1;
+    if(a>=0x400 && a<0x700 && !(a>=0x500 && a<0x600)) {
+        int slot=a&31;return slot==1 || slot>=16;
+    }
+    return 0;
+}
+static int world_x(int slot) {return (RAM((uint16_t)(A_obj_screen+slot))<<8)|RAM((uint16_t)(A_obj_x+slot));}
+/* The native enemy/boss AI still runs exactly once. Its collision entry
+ * checks each personal context and commits only the shared actor, respawn,
+ * hit-immunity and sound fields; CPU/device/RNG/stack state stays isolated. */
+static int combat_call(int seat,int target,uint16_t routine,CycModRegs *r,int *contact,uint8_t scratch[16]) {
+    if(!cyc_mod_isolate_begin())return 0;
+    int owner=C.current,before_hp=RAM((uint16_t)(A_obj_hp+target));
+    uint8_t before[MAX_PERSONAL];memcpy(before,C.players[seat].ram,sizeof before);
+    int player_hp_before=personal(&C.players[seat],A_obj_hp);
+    C.current=(uint8_t)seat;project(&C.players[seat]);mm2_slide_select_context();
+    int weapon=routine==WEAPON_ENEMY || routine==WEAPON_BOSS,boss=target==1;
+    int target_x=world_x(target),dx=world_x(0)-target_x;
+    uint8_t cx[10],flags[10],masked[10]={0};
+    for(int s=2;s<10;s++) {
+        cx[s]=RAM((uint16_t)(A_coll_x+s));flags[s]=RAM((uint16_t)(A_obj_flag+s));
+        int d=world_x(s)-target_x;
+        if(d<=-128 || d>=128) {masked[s]=1;POKE((uint16_t)(A_obj_flag+s),(uint8_t)(flags[s]&~1));}
+        POKE((uint16_t)(A_coll_x+s),(uint8_t)((boss?RAM(A_obj_x+1):128)+d));
+    }
+    if(!boss){POKE(0x2D,(uint8_t)(128+dx));POKE(0x2E,128);POKE(0x2F,0);}
+    POKE(Z_sprite_slot,(uint8_t)target);
+    if(!weapon)POKE(1,0);if(weapon && boss)POKE(2,0);
+    int ok=1,old_call=s_player_call;s_player_call=1;
+    if(weapon || (dx>-128 && dx<128)) {
+        ok=controller_hooks(2);
+        if(ok){ok=cyc_mod_call(routine,r);controller_hooks(0);}
+    }
+    s_player_call=old_call;
+    if(ok) {
+        if(C.players[seat].dead){POKE(Z_status,0);POKE(A_obj_hp,0);POKE(A_obj_flag,0);POKE(Z_invincible,255);}
+        if(!weapon)collect_pickup();
+        for(int s=2;s<10;s++) {
+            POKE((uint16_t)(A_coll_x+s),cx[s]);
+            if(masked[s])POKE((uint16_t)(A_obj_flag+s),flags[s]);
+        }
+        capture(&C.players[seat]);
+        if(contact)*contact=weapon?(boss?RAM(2):(before_hp!=RAM((uint16_t)(A_obj_hp+target)) || memcmp(before,C.players[seat].ram,sizeof before)!=0)):
+            (RAM(1) || RAM(A_obj_hp)<player_hp_before);
+        if(scratch)memcpy(scratch,mm2_bp_ram,16);
+    }
+    uint8_t result[2048];if(ok)memcpy(result,mm2_bp_ram,sizeof result);
+    cyc_mod_isolate_end();
+    if(ok) {
+        for(int a=0;a<2048;a++)if(combat_world_field(a) && RAM((uint16_t)a)!=result[a])POKE((uint16_t)a,result[a]);
+    } else C.failures++;
+    C.current=(uint8_t)owner;project(&C.players[owner]);mm2_slide_select_context();
+    return ok;
+}
+static int contact_pair(uint16_t routine) {
+    if(!s_on || !C.initialized || C.wiping || s_inside || cyc_mod_isolated())return 0;
+    CycModRegs original,r;cyc_mod_regs(&original);r=original;
+    int target=routine==CONTACT_BOSS?1:original.x;
+    if(target!=1 && (target<16 || target>31))return 0;
+    int owner=C.current,response=owner,touched=0;
+    uint8_t response_scratch[16];int have_response=0;
+    CycModRegs response_regs=original;
+    capture(&C.players[owner]);s_inside=1;
+    int kind=RAM((uint16_t)(A_obj_ptr+target));
+    int ballistic=target>=16 && (kind==0x35 || kind==0x5A || kind==0x6E || kind==0x6F);
+    for(int order=0;order<2;order++) {
+        int seat=ballistic?(owner^order):order;
+        if(C.players[seat].dead || (C.transport&(1u<<seat)) || !(RAM((uint16_t)(A_obj_flag+target))&OBJ_EXISTS))continue;
+        /* Scripted Wily capsules use the native scene path until group
+         * transport is installed; ordinary pickups are personal immediately. */
+        if(target!=1 && RAM((uint16_t)(A_obj_ptr+target))>=0x7C && seat!=C.anchor)continue;
+        r=original;int hit=0,hp=personal(&C.players[seat],A_obj_hp);uint8_t scratch[16];
+        int flag=RAM((uint16_t)(A_obj_flag+target)),xs=RAM((uint16_t)(A_xspd+target)),ys=RAM((uint16_t)(A_yspd+target));
+        if(combat_call(seat,target,routine,&r,&hit,scratch)) {
+            C.contacts[seat]++;
+            if(hit) {response=seat;touched|=hit;memcpy(response_scratch,scratch,16);response_regs=r;have_response=1;}
+            if(personal(&C.players[seat],A_obj_hp)<hp)C.hits[seat]++;
+            /* A small bullet's native handler reacts once to its first
+             * body hit or shield reflection, including overlapping players. */
+            if(ballistic && (hit || flag!=RAM((uint16_t)(A_obj_flag+target)) ||
+                xs!=RAM((uint16_t)(A_xspd+target)) || ys!=RAM((uint16_t)(A_yspd+target))))break;
+        }
+    }
+    s_inside=0;
+    if(C.players[0].dead && C.players[1].dead) {
+        begin_wipe();POKE(A_obj_hp,0);POKE(Z_status,C.players[C.anchor].cause);
+        original.pc=NATIVE_DEATH;cyc_mod_set_regs(&original);return 0;
+    }
+    if(have_response) {
+        if(C.ai_active)reaction_owner(response);
+        else if(response!=owner)touched=0;
+        for(int i=0;i<16;i++)POKE((uint16_t)i,response_scratch[i]);r=response_regs;
+    }
+    r.pc=original.pc;r.s=original.s;r.x=(uint8_t)target;
+    POKE(1,(uint8_t)touched);cyc_mod_set_regs(&r);return 1;
+}
+int mm2_coop_contact(void) {return contact_pair(CONTACT_ENEMY);}
+static int boss_contact(uint16_t addr) {return contact_pair(addr);}
+static int boss_ai_begin(uint16_t addr) {
+    (void)addr;if(RAM(Z_boss_ai))mm2_coop_enemy_begin(1);return 0;
+}
+static int boss_ai_end(uint16_t addr) {(void)addr;mm2_coop_enemy_end();return 0;}
+static int weapon_collision(uint16_t addr) {
+    if(!s_on || !C.initialized || C.wiping || s_inside || cyc_mod_isolated())return 0;
+    CycModRegs original,r;cyc_mod_regs(&original);r=original;
+    int boss=addr==WEAPON_BOSS,target=boss?1:original.x;
+    if(target!=1 && (target<16 || target>31))return 0;
+    capture(&C.players[C.current]);s_inside=1;
+    uint8_t result[16]={0};int handled=0,shooter=-1;
+    for(int seat=0;seat<2;seat++) {
+        if(C.players[seat].dead || (C.transport&(1u<<seat)))continue;
+        int hp=RAM((uint16_t)(A_obj_hp+target)),hit=0;r=original;
+        if(combat_call(seat,target,addr,&r,&hit,result)) {
+            handled=1;
+            if(RAM((uint16_t)(A_obj_hp+target))<hp && !RAM((uint16_t)(A_obj_hp+target)))C.kills[seat]++;
+            if((r.p&1) || hit){shooter=seat;break;}
+        }
+    }
+    s_inside=0;if(!handled){cyc_mod_set_regs(&original);return 0;}
+    if(shooter>=0)reaction_owner(shooter);
+    for(int i=0;i<16;i++)POKE((uint16_t)i,result[i]);
+    r.pc=original.pc;r.s=original.s;if(!boss)r.x=(uint8_t)target;
+    cyc_mod_set_regs(&r);return 1;
+}
+static int transition_begin(uint16_t addr) {
+    (void)addr;
+    if(!s_on || !C.initialized || C.wiping || cyc_mod_isolated())return 0;
+    int other=C.anchor^1;if(C.players[other].dead || (C.transport&(1u<<other)))return 0;
+    uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);
+    C.current=(uint8_t)other;project(&C.players[other]);clear_combat(other);
+    POKE(A_obj_flag,(uint8_t)(RAM(A_obj_flag)&~OBJ_EXISTS));capture(&C.players[other]);
+    restore_ram(saved,0);C.current=C.anchor;mm2_slide_select_context();
+    C.transport|=(uint8_t)(1u<<other);return 0;
+}
+static int pickup_hook(uint16_t addr) {
+    (void)addr;if(!s_on || !C.initialized || cyc_mod_isolated())return 0;
+    if(RAM(0xAD)>=0x7C)transition_begin(addr);
+    int handled=collect_pickup();if(handled)capture(&C.players[C.anchor]);return handled;
+}
 int mm2_coop_dispatch(void) {
-    if (!s_on || s_inside || cyc_mod_isolated()) return 0;
+    if (!s_on || C.ai_active || s_inside || cyc_mod_isolated()) return 0;
     addresses();
     if(C.wiping && !C.restarting)return 0;
     int minimum=C.initialized?2:3;
@@ -296,6 +543,7 @@ int mm2_coop_dispatch(void) {
     if (!C.initialized || C.stage!=RAM(Z_stage)) {
         initialize_players();
     }
+    if(C.transport)C.arrive_pending|=C.transport;
     int other=C.anchor^1;Player *p=&C.players[other];
     uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);
     CycModRegs regs,original;cyc_mod_regs(&original);regs=original;
@@ -303,7 +551,7 @@ int mm2_coop_dispatch(void) {
     project(p);controls(p);
     mm2_slide_select_context();
     int ok=1;
-    if(!p->dead) {
+    if(!p->dead && !(C.transport&(1u<<other))) {
     mm2_weapons_dispatch();
     if(mm2_bp_player_feature(1))mm2_charge_dispatch();
     int handled=mm2_bp_player_feature(0)?mm2_slide_dispatch():0;
@@ -316,9 +564,10 @@ int mm2_coop_dispatch(void) {
             POKE((uint16_t)(A_obj_y+s),(uint8_t)(RAM((uint16_t)(A_obj_y+s))+3));
     if(mm2_bp_player_feature(0))mm2_slide_after_run();
     if(mm2_bp_player_feature(1))mm2_charge_after_run();
+    limit_shared_player(other);
     }
     /* Run only the personal projectile pool, not enemies or the frame loop. */
-    if(ok && (!p->dead || p->ticks) && (mm2_world_ready() || mm2_world_init())) {
+    if(ok && !(C.transport&(1u<<other)) && (!p->dead || p->ticks) && (mm2_world_ready() || mm2_world_init())) {
         uint16_t trajectory=(uint16_t)(mm2_world_prg_byte(14,0x8188)|(mm2_world_prg_byte(14,0x8189)<<8));
         ok=player_call(trajectory,&regs,1);
     }
@@ -336,30 +585,48 @@ static void input(void *ctx,uint8_t b[2]) {
     (void)ctx;
     for(int i=0;i<2;i++)C.players[i].held=reverse(nes_input_seat(i+1));
     if(s_on) {
-        C.current=(uint8_t)(C.anchor^1);const CycHostExtras *w=mm2_weapons_extras();w->input(w->ctx,b);C.current=C.anchor;
+        int previous=C.current;
+        for(int seat=0;seat<2;seat++) {
+            C.current=(uint8_t)seat;int status=mm2_coop_read(seat,Z_status);
+            int blocked=!C.initialized || C.wiping || C.transport || C.players[seat].dead ||
+                status<3 || status>10 || RAM(Z_scroll_dir) || RAM(Z_time_stopper) ||
+                RAM(Z_boss_ai)==1 || mm2_scene_get()!=MM2_SCENE_STAGE;
+            mm2_weapons_read_input(blocked);
+        }
+        C.current=(uint8_t)previous;
         b[0]=C.wiping?(uint8_t)(nes_input_seat(1)|nes_input_seat(2)):nes_input_seat(C.anchor+1);
     }
 }
 static void frame_begin(void *ctx) {
-    (void)ctx;s_drawn=0;
-    if(s_on && C.initialized && C.stage!=RAM(Z_stage)) {C.initialized=0;mm2_coop_view_reset();}
+    (void)ctx;
+    if(s_on && C.initialized && C.stage!=RAM(Z_stage)) {
+        C.initialized=C.ai_active=C.ai_depth=0;C.current=C.anchor;mm2_coop_view_reset();
+    }
     if(s_on && s_view)cyc_video_request_width(s_view==1?640:320);
+    if(s_on && C.initialized)for(int i=0;i<s_test_poke_count;i++) {
+        if(s_test_pokes[i].frame!=mm2_bp_frame())continue;
+        int seat=s_test_pokes[i].seat,addr=s_test_pokes[i].addr,value=s_test_pokes[i].value;
+        if(!s_index[addr])continue;
+        personal_set(&C.players[seat],addr,value);
+        if(C.current==seat)POKE((uint16_t)addr,(uint8_t)value);
+    }
 }
 void mm2_coop_draw(void) {
-    if(!s_on || !C.initialized || s_drawn || s_inside || cyc_mod_isolated())return;
-    s_drawn=1;s_inside=1;
+    if(!s_on || !C.initialized || s_inside || cyc_mod_isolated())return;
+    s_inside=1;int native=C.current;
     uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);
     CycModRegs original;cyc_mod_regs(&original);
-    if(!C.players[C.anchor].dead || C.wiping)capture(&C.players[C.anchor]);
-    capture_chr(&C.players[C.anchor]);
+    if(!C.players[native].dead || C.wiping)capture(&C.players[native]);
+    if(native==C.anchor)capture_chr(&C.players[native]);
     for(int seat=0;seat<2;seat++) {
     Player *p=&C.players[seat];C.current=(uint8_t)seat;
+    if(C.transport&(1u<<seat))continue;
     if(p->blast && !C.wiping) {
         project(p);CycModRegs r=original;
         if(player_call(NATIVE_EXPLOSION,&r,0)) {p->blast=0;p->ticks=160;capture(p);}
         else {p->blast=0;C.failures++;}
     }
-    if((seat==C.anchor && (!p->dead || C.wiping)) || (p->dead && !p->ticks))continue;
+    if((seat==native && (!p->dead || C.wiping)) || (p->dead && !p->ticks))continue;
     project(p);
     for(int obj=0;obj<16;obj++) {
         if(obj==1)continue; /* the native boss slot is shared */
@@ -390,8 +657,8 @@ void mm2_coop_draw(void) {
     }
     capture(p);
     }
-    restore_ram(saved,0);C.current=C.anchor;
-    if(!C.players[C.anchor].dead || C.wiping)capture(&C.players[C.anchor]);
+    restore_ram(saved,0);C.current=(uint8_t)native;
+    if(!C.players[native].dead || C.wiping)capture(&C.players[native]);
     mm2_coop_hud_capture();s_inside=0;
     mm2_slide_select_context();cyc_mod_set_regs(&original);
 }
@@ -402,7 +669,7 @@ static void change_anchor(int next) {
     for(int i=0;i<256;i++)mm2_tp_native_poke((uint16_t)(0x900+i),C.players[next].chr[i]);
     mm2_slide_select_context();C.handoffs++;
 }
-static void revive_player(int seat,int x,int y) {
+static void revive_player(int seat,int x,int y,int heal) {
     uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);
     Player old=C.players[seat];
     C.current=(uint8_t)seat;
@@ -411,16 +678,18 @@ static void revive_player(int seat,int x,int y) {
     POKE(A_obj_screen,(uint8_t)(x>>8));POKE(A_obj_x,(uint8_t)x);POKE(A_obj_y,(uint8_t)y);
     POKE(A_obj_xfrac,0);POKE(A_obj_yfrac,0);POKE(A_anim_lo,0);POKE(A_anim_hi,0);
     POKE(A_xspd,0);POKE(A_xspd_frac,0);POKE(A_yspd,0);POKE(A_yspd_frac,0);
-    POKE(Z_status,3);POKE(Z_ladder,0);POKE(Z_out_of_screen,0);POKE(Z_invincible,60);POKE(A_obj_hp,28);
+    POKE(Z_status,3);POKE(Z_ladder,0);POKE(Z_out_of_screen,0);POKE(Z_invincible,60);
+    POKE(A_obj_hp,(uint8_t)(heal?28:personal(&old,A_obj_hp)));
     POKE(Z_weapon,(uint8_t)personal(&old,Z_weapon));
     for(int a=0x9C;a<=0xA6;a++)POKE((uint16_t)a,(uint8_t)personal(&old,a));
     mm2_weapons_refresh_graphics();
     Player *p=&C.players[seat];p->dead=p->blast=p->ticks=p->cause=0;p->previous=p->held;
     capture(p);restore_ram(saved,0);C.current=C.anchor;mm2_slide_select_context();
-    C.revivals[seat]++;C.revive_pending&=(uint8_t)~(1u<<seat);
+    if(heal){C.revivals[seat]++;C.revive_pending&=(uint8_t)~(1u<<seat);}
+    else {C.arrivals[seat]++;C.transport&=(uint8_t)~(1u<<seat);C.arrive_pending&=(uint8_t)~(1u<<seat);}
 }
 void mm2_coop_tick(void) {
-    if(!s_on || !C.initialized)return;
+    if(!s_on || !C.initialized || C.ai_active)return;
     for(int seat=0;seat<2;seat++)if(C.players[seat].ticks && !--C.players[seat].ticks)
         for(int slot=2;slot<16;slot++)personal_set(&C.players[seat],A_obj_flag+slot,0);
     if(C.wiping)return;
@@ -444,8 +713,12 @@ void mm2_coop_tick(void) {
         for(int seat=0;seat<2;seat++)if(C.players[seat].dead)C.revive_pending|=(uint8_t)(1u<<seat);
     }
     int x=0,y=0;
-    if(C.revive_pending && safe_position(&x,&y))
-        for(int seat=0;seat<2;seat++)if((C.revive_pending&(1u<<seat)) && C.players[seat].dead)revive_player(seat,x,y);
+    if((C.revive_pending || C.arrive_pending) && safe_position(&x,&y)) {
+        for(int seat=0;seat<2;seat++) {
+            if((C.revive_pending&(1u<<seat)) && C.players[seat].dead)revive_player(seat,x,y,1);
+            else if((C.arrive_pending&(1u<<seat)) && !C.players[seat].dead)revive_player(seat,x,y,0);
+        }
+    }
 }
 static void state_loaded(void *ctx) {
     (void)ctx;
@@ -455,6 +728,14 @@ static void state_loaded(void *ctx) {
 static void power(void *ctx) {(void)ctx;memset(&C,0,sizeof C);addresses();mm2_coop_view_reset();state_loaded(NULL);}
 static bool option(void *ctx,const char *name,const char *value) {
     (void)ctx;
+    if(!strcmp(name,"--coop-test-poke")) {
+        unsigned frame,addr,byte;int player,n=0;
+        if(s_test_poke_count>=32 || sscanf(value,"%u:%d:%x:%x%n",&frame,&player,&addr,&byte,&n)!=4 || value[n] ||
+           player<1 || player>2 || addr>=2048 || byte>255)return false;
+        addresses();if(!s_index[addr])return false;
+        int i=s_test_poke_count++;s_test_pokes[i].frame=frame;s_test_pokes[i].seat=(uint8_t)(player-1);
+        s_test_pokes[i].addr=(uint16_t)addr;s_test_pokes[i].value=(uint8_t)byte;return true;
+    }
     if(!strcmp(name,"--coop-p1")) {s_roster=!strcmp(value,"protoman");return true;}
     if(!strcmp(name,"--coop-view")) {
         s_view=!strcmp(value,"split")?1:!strcmp(value,"p1")?2:!strcmp(value,"p2")?3:0;
@@ -465,6 +746,14 @@ static bool option(void *ctx,const char *name,const char *value) {
     nes_mod_set_local_only("Two-player development",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.death",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.restart",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.boss-contact",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.weapon-enemy",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.weapon-boss",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.pickup",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.scroll-start",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.scroll-end",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.boss-ai-begin",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.boss-ai-end",s_on);
     mm2_bp_refresh_hooks();mm2_ws_refresh();return true;
 }
 int mm2_coop_json(char *out,int cap) {
@@ -474,43 +763,74 @@ int mm2_coop_json(char *out,int cap) {
         if(a==A_obj_x)x|=v;if(a==A_obj_screen)x|=v<<8;
         if(a==A_obj_y)y=v;if(a==A_obj_hp)hp=v;if(a==Z_status)status=v;
     }
-    int shots=0;for(int i=2;i<16;i++)shots+=(mm2_coop_read(1,(uint16_t)(A_obj_flag+i))&OBJ_EXISTS)!=0;
+    int shots=0,shot=0;for(int i=2;i<16;i++) {
+        int flag=mm2_coop_read(1,(uint16_t)(A_obj_flag+i));shots+=(flag&OBJ_EXISTS)!=0;
+        if(i<10 && (flag&OBJ_EXISTS))shot=i;
+    }
     int w0=mm2_coop_read(0,Z_weapon),w1=mm2_coop_read(1,Z_weapon);
     int e0=w0>0&&w0<12?mm2_coop_read(0,(uint16_t)(0x9B+w0)):0;
     int e1=w1>0&&w1<12?mm2_coop_read(1,(uint16_t)(0x9B+w1)):0;
-    return snprintf(out,cap,"\"coop\":{\"on\":%d,\"updates\":%llu,\"failures\":%llu,\"p2\":[%d,%d,%d,%d],\"charge\":%d,\"shots\":%d,\"weapon\":%d,\"palette\":[%d,%d,%d],\"anchor\":%d,\"alive\":[%d,%d],\"hp\":[%d,%d],\"weapons\":[%d,%d],\"ammo\":[%d,%d],\"held\":[%d,%d],\"charges\":[%d,%d],\"checkpoint\":%d,\"wiping\":%d,\"deaths\":[%llu,%llu],\"revivals\":[%llu,%llu],\"handoffs\":%llu,\"wipes\":%llu}",
+    int n=snprintf(out,cap,"\"coop\":{\"on\":%d,\"updates\":%llu,\"failures\":%llu,\"p2\":[%d,%d,%d,%d],\"charge\":%d,\"shots\":%d,\"weapon\":%d,\"palette\":[%d,%d,%d],\"anchor\":%d,\"alive\":[%d,%d],\"hp\":[%d,%d],\"weapons\":[%d,%d],\"ammo\":[%d,%d],\"held\":[%d,%d],\"charges\":[%d,%d],\"checkpoint\":%d,\"wiping\":%d,\"deaths\":[%llu,%llu],\"revivals\":[%llu,%llu],\"handoffs\":%llu,\"wipes\":%llu,\"contacts\":[%llu,%llu],\"hits\":[%llu,%llu],\"pickups\":[%llu,%llu],\"kills\":[%llu,%llu],\"p2_shot\":[%d,%d,%d,%d],\"transport\":%d,\"arrivals\":[%llu,%llu]}",
         s_on,(unsigned long long)C.updates,(unsigned long long)C.failures,x,y,hp,status,mm2_charge_counter_for(1),shots,
         w1,mm2_coop_read(1,A_palette+0x11),mm2_coop_read(1,A_palette+0x12),mm2_coop_read(1,A_palette+0x13),
         C.anchor,C.initialized&&!C.players[0].dead,C.initialized&&!C.players[1].dead,
         mm2_coop_read(0,A_obj_hp),mm2_coop_read(1,A_obj_hp),w0,w1,e0,e1,C.players[0].held,C.players[1].held,
         mm2_charge_counter_for(0),mm2_charge_counter_for(1),C.checkpoint,C.wiping,
         (unsigned long long)C.deaths[0],(unsigned long long)C.deaths[1],(unsigned long long)C.revivals[0],(unsigned long long)C.revivals[1],
-        (unsigned long long)C.handoffs,(unsigned long long)C.wipes);
+        (unsigned long long)C.handoffs,(unsigned long long)C.wipes,
+        (unsigned long long)C.contacts[0],(unsigned long long)C.contacts[1],(unsigned long long)C.hits[0],(unsigned long long)C.hits[1],
+        (unsigned long long)C.pickups[0],(unsigned long long)C.pickups[1],(unsigned long long)C.kills[0],(unsigned long long)C.kills[1],
+        shot?mm2_coop_read(1,(uint16_t)(A_obj_flag+shot)):0,shot?((mm2_coop_read(1,(uint16_t)(A_obj_screen+shot))<<8)|mm2_coop_read(1,(uint16_t)(A_obj_x+shot))):0,
+        shot?mm2_coop_read(1,(uint16_t)(A_obj_y+shot)):0,shot?mm2_coop_read(1,(uint16_t)(A_wcoll_index+shot)):0,
+        C.transport,(unsigned long long)C.arrivals[0],(unsigned long long)C.arrivals[1]);
+    if(n<=0 || n>=cap)return n;
+    return n-1+snprintf(out+n-1,cap-n+1,",\"positions\":[[%d,%d],[%d,%d]],\"ai\":[%d,%d,%d]}",
+        (mm2_coop_read(0,A_obj_screen)<<8)|mm2_coop_read(0,A_obj_x),mm2_coop_read(0,A_obj_y),
+        (mm2_coop_read(1,A_obj_screen)<<8)|mm2_coop_read(1,A_obj_x),mm2_coop_read(1,A_obj_y),C.ai_active,C.ai_seat,C.ai_depth);
 }
-static int get(uint8_t *out,int cap) {if(cap<sizeof C)return -1;memcpy(C.magic,"CO04",4);C.pad=(uint8_t)s_on;C.roster=(uint8_t)s_roster;memcpy(out,&C,sizeof C);return sizeof C;}
+static int get(uint8_t *out,int cap) {if(cap<sizeof C)return -1;memcpy(C.magic,"CO08",4);C.pad=(uint8_t)s_on;C.roster=(uint8_t)s_roster;memcpy(out,&C,sizeof C);return sizeof C;}
 static int valid(const uint8_t *in,int len) {
     if(!len)return !s_on;
     if(!in || len!=sizeof C)return 0;
     Coop next;memcpy(&next,in,sizeof next);
-    if(memcmp(next.magic,"CO04",4)||next.initialized>1||next.anchor>1||next.current!=next.anchor||next.pad!=s_on||next.roster!=s_roster||
-       next.wiping>1||next.restarting>1||next.checkpoint>5||next.revive_pending>3)return 0;
+    if(memcmp(next.magic,"CO08",4)||next.initialized>1||next.anchor>1||next.ai_active>1||next.ai_seat>1||next.ai_depth>32||
+       (!next.ai_active && next.ai_depth)||
+       next.current!=(next.ai_active?next.ai_seat:next.anchor)||next.pad!=s_on||next.roster!=s_roster||
+       next.wiping>1||next.restarting>1||next.checkpoint>5||next.revive_pending>3||next.transport>3||next.arrive_pending>3)return 0;
     for(int i=0;i<2;i++)if(next.players[i].dead>1 || next.players[i].blast>1 || next.players[i].ticks>160)return 0;
     return 1;
 }
 static int set(const uint8_t *in,int len) {if(!valid(in,len))return 0;if(len)memcpy(&C,in,sizeof C);else memset(&C,0,sizeof C);mm2_slide_select_context();return 1;}
 void mm2_coop_register(void) {
     if(!nes_mod_register_function_entry_plugin("mm2.coop.death",NATIVE_DEATH,death_hook) ||
-       !nes_mod_register_function_entry_plugin("mm2.coop.restart",0x80AB,restart_hook)) {
+       !nes_mod_register_function_entry_plugin("mm2.coop.restart",0x80AB,restart_hook) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.boss-contact",CONTACT_BOSS,boss_contact) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.weapon-enemy",WEAPON_ENEMY,weapon_collision) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.weapon-boss",WEAPON_BOSS,weapon_collision) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.pickup",PICKUP,pickup_hook) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.scroll-start",0x8EDD,transition_begin) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.scroll-end",0x8F39,transition_begin) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.boss-ai-begin",0xC5A9,boss_ai_begin) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.boss-ai-end",0xC5BA,boss_ai_end)) {
         fputs("Co-op hook registration failed\n",stderr);exit(1);
     }
     nes_mod_set_function_hook_enabled("mm2.coop.death",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.restart",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.boss-contact",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.weapon-enemy",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.weapon-boss",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.pickup",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.scroll-start",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.scroll-end",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.boss-ai-begin",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.boss-ai-end",s_on);
     nes_mod_register_savestate_hook("mm2.coop",get,set);nes_mod_register_savestate_validator("mm2.coop",valid);
     mm2_coop_view_register();
 }
 const CycHostExtras *mm2_coop_extras(void) {
     static const CycHostOption opts[]={{"--coop",true,"on|off: simultaneous two-player development"},
         {"--coop-view",true,"shared|split|p1|p2: co-op display"},
-        {"--coop-p1",true,"megaman|protoman: player one's character"}};
-    static const CycHostExtras e={.power_on=power,.frame_begin=frame_begin,.state_loaded=state_loaded,.input=input,.option=option,.options=opts,.option_count=3};return &e;
+        {"--coop-p1",true,"megaman|protoman: player one's character"},
+        {"--coop-test-poke",true,"QA FRAME:PLAYER:ADDR_HEX:BYTE_HEX: set one personal RAM field"}};
+    static const CycHostExtras e={.power_on=power,.frame_begin=frame_begin,.state_loaded=state_loaded,.input=input,.option=option,.options=opts,.option_count=4};return &e;
 }

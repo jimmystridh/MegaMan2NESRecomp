@@ -129,8 +129,8 @@ void mm2_bp_reset_features(void) {
 
 /* ---- the mods' savestate record ---- */
 
-/* BP03: header and three length-prefixed blobs: slide, charge, tile allocator.
- * The expanded character tile keys use a different allocator layout. Older
+/* BP04: header and three length-prefixed blobs: slide, charge, tile allocator.
+ * The allocator includes mutable personal weapon tile definitions. Older
  * snapshots are rejected; save states are specific to a build. */
 static int put_blob(uint8_t *buf, int cap, int n, int len) {
     (void)cap;
@@ -142,7 +142,7 @@ static int put_blob(uint8_t *buf, int cap, int n, int len) {
 static int record_get(uint8_t *buf, int cap) {
     int n = 8, k;
     if (cap < 8) return -1;
-    memcpy(buf, "BP03", 4);
+    memcpy(buf, "BP04", 4);
     buf[4] = (uint8_t)g_bp.slide;
     buf[5] = (uint8_t)g_bp.charge;
     buf[6] = buf[7] = 0;
@@ -156,7 +156,7 @@ static int record_get(uint8_t *buf, int cap) {
 
 static int record_valid(const uint8_t *buf, int len) {
     if (!buf || len == 0) return 1;                  /* a state from before the mods: nothing to restore */
-    if (len < 12 || memcmp(buf, "BP03", 4)) return 0;
+    if (len < 12 || memcmp(buf, "BP04", 4)) return 0;
     /* a state saved with a feature on needs it on now: its hooks drive guest state */
     if (buf[4] != (uint8_t)g_bp.slide || buf[5] != (uint8_t)g_bp.charge) return 0;
     return 1;
@@ -227,8 +227,10 @@ static void x_frame_end(void *ctx) {
     (void)ctx;
     s_frame++;
     toggles_apply();
-    if (g_bp.slide) mm2_slide_frame_end();
-    if (g_bp.charge) mm2_charge_frame_end();
+    if (!mm2_coop_busy()) {
+        if (g_bp.slide) mm2_slide_frame_end();
+        if (g_bp.charge) mm2_charge_frame_end();
+    }
     mm2_coop_tick();
     if (g_bp.slide || g_bp.charge || mm2_proto_composing()) mm2_tp_frame_end(); /* the final page */
     s_pass_done = 0;
@@ -372,7 +374,7 @@ static void log_state(void) {
 #ifdef CYC_WITH_SDL
 static void tcp_state(int id, const char *line) {
     (void)line;
-    char f[2048];
+    char f[4096];
     int n = snprintf(f, sizeof f, "\"slide_on\":%d,\"charge_on\":%d,\"player\":[%u,%u],", g_bp.slide, g_bp.charge,RAM(A_obj_x),RAM(A_obj_y));
     n += mm2_slide_json(f + n, (int)sizeof f - n);
     f[n++] = ',';
@@ -430,6 +432,7 @@ static int h_after_run(uint16_t a) {
     s_hits[1]++;
     if (s_requested[0] || (s_character[0] && mm2_proto_enabled())) mm2_slide_after_run();
     if (s_requested[1] || (s_character[1] && mm2_proto_enabled())) mm2_charge_after_run();
+    mm2_coop_after_run();
     return 0;
 }
 static int h_object_begin(uint16_t a) {
@@ -460,9 +463,9 @@ static int h_hit_restore(uint16_t a) { count_hit(a); return g_bp.charge ? mm2_ch
 
 static const Site SITES[] = {
     { "mm2.bp.dispatch",     0x84F9, h_dispatch,     USE_SLIDE | USE_CHARGE | USE_CHARACTER | USE_WEAPONS },
-    { "mm2.bp.after-run",    0x8187, h_after_run,    USE_SLIDE | USE_CHARGE },
-    { "mm2.bp.after-run-b",  0x823C, h_after_run,    USE_SLIDE | USE_CHARGE },
-    { "mm2.bp.after-run-c",  0xC822, h_after_run,    USE_SLIDE | USE_CHARGE },
+    { "mm2.bp.after-run",    0x8187, h_after_run,    USE_SLIDE | USE_CHARGE | USE_CHARACTER },
+    { "mm2.bp.after-run-b",  0x823C, h_after_run,    USE_SLIDE | USE_CHARGE | USE_CHARACTER },
+    { "mm2.bp.after-run-c",  0xC822, h_after_run,    USE_SLIDE | USE_CHARGE | USE_CHARACTER },
     { "mm2.bp.object-begin", 0xCE69, h_object_begin, USE_SLIDE | USE_CHARGE | USE_CHARACTER },
     { "mm2.bp.sprites-done", 0xCCE5, h_sprites_done, USE_SLIDE | USE_CHARGE | USE_CHARACTER },
     { "mm2.bp.contact",      0xE58A, h_contact,      USE_SLIDE },

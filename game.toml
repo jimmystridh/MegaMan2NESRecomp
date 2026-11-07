@@ -402,4 +402,52 @@ id = "mm2.coop.restart" # native stage retry initialization
 addr = 0x80AB
 length = 8
 crc32 = 0x49550912
+
+[[mod_function_hook]]
+id = "mm2.coop.boss-contact" # shared boss contact against personal players
+addr = 0xA52D
+length = 8
+crc32 = 0x2FB5CCE0
+
+[[mod_function_hook]]
+id = "mm2.coop.weapon-enemy" # personal weapons against the shared enemy
+addr = 0xE5EC
+length = 8
+crc32 = 0xF776891F
+
+[[mod_function_hook]]
+id = "mm2.coop.weapon-boss" # personal weapons against the shared boss
+addr = 0xA59D
+length = 8
+crc32 = 0xDED4FF9F
+
+[[mod_function_hook]]
+id = "mm2.coop.pickup" # nonblocking ordinary pickup amounts and caps
+addr = 0x82D5
+length = 8
+crc32 = 0x402538CE
+
+[[mod_function_hook]]
+id = "mm2.coop.scroll-start" # native section transition toward the previous run
+addr = 0x8EDD
+length = 8
+crc32 = 0xBF6751A5
+
+[[mod_function_hook]]
+id = "mm2.coop.scroll-end" # native section transition toward the next run
+addr = 0x8F39
+length = 8
+crc32 = 0x857DC60B
+
+[[mod_function_hook]]
+id = "mm2.coop.boss-ai-begin" # project a living combat target for the shared boss AI
+addr = 0xC5A9
+length = 8
+crc32 = 0xA2FED4D9
+
+[[mod_function_hook]]
+id = "mm2.coop.boss-ai-end" # restore the controller owner before stage progression
+addr = 0xC5BA
+length = 8
+crc32 = 0xB5BFD689
 # END co-op hook sites

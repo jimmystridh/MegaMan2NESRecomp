@@ -8,6 +8,7 @@
  * horizontal run (the screens a section scrolls through: $14-$15), so a
  * shaft or a boss room never spawns what lies beside it in the map. */
 #include "mm2_ws.h"
+#include "mm2_coop.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,6 +82,12 @@ void mm2_game_view(int *left, int *right) {
     int w = g_mm2_view_width;
     int run_left = mm2_run_left(RAM(RAM_zstart_scrolling_mapset));
     int run_right = mm2_run_right(RAM(RAM_zend_scrolling_mapset));
+    if(mm2_coop_enabled() && !mm2_coop_view_mode()) {
+        int vl=mm2_coop_shared_left(cam,w,run_left,run_right);
+        *left=vl<run_left?run_left:vl;*right=vl+w-1;
+        if(*right>=run_right)*right=run_right-1;
+        return;
+    }
     if (w <= 256 || cam < run_left || cam + 256 > run_right) {
         *left = cam;
         *right = cam + 255;
@@ -269,6 +276,7 @@ static int enemy_begin_hook(uint16_t addr) {
     CycModRegs r;
     cyc_mod_regs(&r);
     int slot = r.x & 0x1F;
+    mm2_coop_enemy_begin(slot);
     if (slot < 0x10 || !s_enabled || g_mm2_view_width <= 256) return 0;
     int e = obj16(slot), rel = e - camera16(), native = rel >= 0 && rel < 256;
     int tag = slot_tag(slot);
@@ -333,11 +341,13 @@ static int enemy_dispatch_hook(uint16_t addr) {
 
 static int enemy_next_hook(uint16_t addr) {
     (void)addr;
-    if (!s_e.active) return 0;
-    if (s_e.cam_set) { POKE(RAM_zscreen_xcoord, s_e.cam_lo); POKE(RAM_zscreen_id, s_e.cam_hi); s_e.cam_set = 0; }
-    POKE(0x2D, s_e.z2d);
-    for (int k = 2; k <= 9; k++) POKE(WEAPON_CX + k, s_e.cx[k]);
-    s_e.active = 0;
+    if (s_e.active) {
+        if (s_e.cam_set) { POKE(RAM_zscreen_xcoord, s_e.cam_lo); POKE(RAM_zscreen_id, s_e.cam_hi); s_e.cam_set = 0; }
+        POKE(0x2D, s_e.z2d);
+        for (int k = 2; k <= 9; k++) POKE(WEAPON_CX + k, s_e.cx[k]);
+        s_e.active = 0;
+    }
+    mm2_coop_enemy_end();
     return 0;
 }
 
@@ -509,7 +519,7 @@ static const char *SITES[] = {
  * beyond the original window are drawn host side, mm2_ws_preview.c).  The scene and sprite observers are on in both. */
 static int s_sites_on = -1;
 static void sync_sites(void) {
-    int on = s_enabled && g_mm2_spawns == MM2_SPAWN_WIDENED;
+    int on = (s_enabled && g_mm2_spawns == MM2_SPAWN_WIDENED) || mm2_coop_enabled();
     if (on == s_sites_on) return;
     s_sites_on = on;
     s_e.active = s_w.active = s_s.active = 0;

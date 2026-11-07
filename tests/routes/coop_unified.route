@@ -1,0 +1,16 @@
+# Unified 256-pixel view: hold opposing directions at Air's safe final checkpoint.
+# Run with --coop on --protoman on --widescreen off, external character assets.
+# From frame 1581 onward both players stay alive and their X span is <=208.
+INCLUDE boot_to_select.route
+850 HOLD 002A 01
+850 HOLD 00B0 02
+860 START
+861 HOLD 002A 01
+866 -
+886 UNHOLD 002A
+1550 UNHOLD 00B0
+1580 LEFT
+1580 2:RIGHT
+1800 SAVESTATE coop_unified_limit
+1900 -
+1900 2:-

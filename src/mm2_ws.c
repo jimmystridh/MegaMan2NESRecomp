@@ -208,13 +208,14 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     (void)user;
     (void)native_x0;
     if(mm2_coop_view(out,W,H))return 1;
-    if (W <= 256) return render_stock(out, W, H, native);
+    int shared=mm2_coop_enabled() && !mm2_coop_view_mode();
+    if (W <= 256 && !shared) return render_stock(out, W, H, native);
     const Mm2Frame *f = &g_mm2_frame;
     int reason = R_WIDE, vertical = 0;
     /* the pause menu over a stage: its window is drawn into the nametables, the stage is frozen, and the camera
      * the frame carries is the one the stage was paused at (mm2_ws_sprites.c) */
     int menu = f->stage_on == MM2_SCENE_MENU;
-    if (!g_mm2_enabled || !mm2_world_ready()) reason = R_DISABLED;
+    if ((!g_mm2_enabled && !shared) || !mm2_world_ready()) reason = R_DISABLED;
     else if (!f->valid) reason = R_NOFRAME;
     else if (!(cyc_render_line_mask(PLAYFIELD_LINE) & 0x08)) reason = R_BG_OFF;
     else if (!menu && vertical_scroll()) {
@@ -335,6 +336,9 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     s_nx0_valid = 1;
     s_nx0_w = W;
     int vl = cam - nx0;
+    if(!vertical && !menu && mm2_coop_enabled() && !mm2_coop_view_mode()) {
+        vl=mm2_coop_shared_left(vl,W,run_left,run_right);nx0=cam-vl;
+    }
     s_c.cam = cam;
     s_c.view_left = vl;
     s_c.native_x0 = nx0;

@@ -265,9 +265,14 @@ uint64_t mm2_tp_clashes(void) { return s_stat[ST_CLASH]; }
 int mm2_tp_held_count(void) { int n = 0; for (int i = 0; i < 256; i++) n += T.held[i] != 0; return n; }
 
 int mm2_tp_state_get(uint8_t *buf, int cap) {
-    if ((size_t)cap < sizeof T) return -1;
+    size_t size=sizeof T+sizeof s_pix+sizeof s_def;
+    if ((size_t)cap < size) return -1;
     memcpy(buf, &T, sizeof T);
-    return (int)sizeof T;
+    /* Personal weapon tiles change while playing. A held key may be released
+     * before it is drawn again after loading, so its exact pixels are state. */
+    memcpy(buf+sizeof T,s_pix,sizeof s_pix);
+    memcpy(buf+sizeof T+sizeof s_pix,s_def,sizeof s_def);
+    return (int)size;
 }
 void mm2_tp_native_poke(uint16_t offset, uint8_t value) {
     if(mm2_coop_native_chr(offset,value))return;
@@ -282,7 +287,7 @@ uint8_t mm2_tp_native_byte(uint16_t offset) {
     size_t n=0;const uint8_t *chr=cyc_chr_ram(&n);return chr && offset<n?chr[offset]:0;
 }
 int mm2_tp_state_set(const uint8_t *buf, int len) {
-    if (len != (int)sizeof T) return 0;
+    if (len != (int)(sizeof T+sizeof s_pix+sizeof s_def)) return 0;
     Tp next;
     memcpy(&next, buf, sizeof next);
     if (next.nent > MAX_ENT) return 0;
@@ -292,7 +297,11 @@ int mm2_tp_state_set(const uint8_t *buf, int len) {
     for (int i = 0; i < 256; i++) if (next.held[i] > MM2_TP_KEYS) return 0;
     for (int k = 0; k < MM2_TP_KEYS; k++)
         if (next.has[k] > 1 || (next.has[k] && next.held[next.id[k]] != k + 1)) return 0;
+    const uint8_t *defined=buf+sizeof T+sizeof s_pix;
+    for(int k=0;k<MM2_TP_KEYS;k++)if(defined[k]>1)return 0;
     memcpy(&T, &next, sizeof T);
+    memcpy(s_pix,buf+sizeof T,sizeof s_pix);
+    memcpy(s_def,defined,sizeof s_def);
     return 1;
 }
 

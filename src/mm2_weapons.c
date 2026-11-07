@@ -3,6 +3,7 @@
 #include "mm2_coop.h"
 #include "mm2_bp.h"
 #include "mm2_proto.h"
+#include "mm2_ws.h"
 #include "cyc_input.h"
 #include "cyc_host_extras.h"
 #include "logical_input.h"
@@ -69,13 +70,24 @@ void mm2_weapons_dispatch(void) {
     if (q < 16) { POKE((uint16_t)(0x580 + q), 0x2F); POKE(0x66, (uint8_t)(q + 1)); }
     W.changes++;
 }
-static void input(void *ctx, uint8_t buttons[2]) {
-    (void)ctx; (void)buttons;
+void mm2_weapons_read_input(int blocked) {
     unsigned held = nes_input_game_buttons(mm2_coop_seat()+1) & (CYC_GAME_L | CYC_GAME_R);
-    W.pending = s_on && held != (CYC_GAME_L | CYC_GAME_R) ? (uint8_t)(held & ~W.previous) : 0;
+    unsigned fresh=held & ~W.previous;
+    if(!s_on || blocked || held==(CYC_GAME_L|CYC_GAME_R))W.pending=0;
+    else if(mm2_coop_enabled())W.pending|=(uint8_t)fresh;
+    else W.pending=(uint8_t)fresh;
     W.previous = (uint8_t)held;
 }
-static void frame_end(void *ctx) { (void)ctx; W.pending = 0; }
+void mm2_weapons_clear_pending(int seat) {if(seat>=0 && seat<2)s_players[seat].pending=0;}
+static void input(void *ctx, uint8_t buttons[2]) {
+    (void)ctx;(void)buttons;
+    if(!mm2_coop_enabled())mm2_weapons_read_input(0);
+}
+static void frame_end(void *ctx) {
+    (void)ctx;
+    if(!mm2_coop_enabled())W.pending=0;
+    else if(mm2_scene_get()!=MM2_SCENE_STAGE)for(int seat=0;seat<2;seat++)mm2_weapons_clear_pending(seat);
+}
 static void power_on(void *ctx) { (void)ctx; memset(s_players, 0, sizeof s_players); }
 static int get(uint8_t *out, int cap) {
     if (cap < sizeof s_players) return -1;

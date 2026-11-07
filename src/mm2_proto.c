@@ -355,6 +355,7 @@ static int muzzle_hook(uint16_t addr) {
 
 static int shield_hook(uint16_t addr) {
     (void)addr;
+    if(mm2_coop_contact())return 1;
     if (s_on && S.teleport) { POKE(0x01, 0); return 1; }
     if (!shield_up()) return 0;
     CycModRegs r; cyc_mod_regs(&r);
