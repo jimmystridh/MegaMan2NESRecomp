@@ -4,9 +4,9 @@ Implementation branch: `feat/two-player`. Baseline: v0.2.0. Co-op is opt-in.
 
 ## Current preview slice
 
-Implemented: isolated second player controller and projectile movement, personal slide/charge/weapon contexts, private weapon graphics and palettes, shared/split HUD presentation, complementary character assignments, and current-build serialization. Development activation uses `--coop on --protoman on`, an external `--proto-sheet` and `--mm4-rom`, plus `--coop-view shared|split` and `--coop-p1 megaman|protoman`.
+Implemented: isolated second player controller and projectile movement, personal slide/charge/weapon contexts, private weapon graphics and palettes, transparent shared/split HUD presentation, complementary character assignments, and current-build serialization. Individual death preserves the survivor's control and equipment; only a team wipe enters the native restart and spends a shared life. A fallen seat follows the survivor's camera while retaining its own HUD, and returns on safe ground at a new authored checkpoint with full HP and its remaining ammo/selection. Development activation uses `--coop on --protoman on`, an external `--proto-sheet` and `--mm4-rom`, plus `--coop-view shared|split` and `--coop-p1 megaman|protoman`.
 
-This is the first movement/abilities/HUD preview, not the complete co-op mode. Combat ownership, personal pause menus, nonblocking pickups, withdrawal, survivor/checkpoint handling, union-of-views enemy lifetimes, scene transitions, replay geometry and network transport remain unimplemented. The preview must stay local-only. Keep these gates open until their behavior is implemented and qualified.
+This is a movement/abilities/HUD and survivor-handling preview, not the complete co-op mode. Combat ownership, personal pause menus, nonblocking pickups, withdrawal, union-of-views enemy lifetimes, synchronized scenes with two living players, replay geometry and network transport remain unimplemented. The preview must stay local-only. Keep these gates open until their behavior is implemented and qualified.
 
 Representative inputs are in `tests/routes/coop_pair.route` and `coop_ladder.route`. Use `tools/qa_route.py` with the development arguments above; pass external assets as separate `--extra` arguments. Current qualification also compares the per-frame `coop` diagnostics, audits shared tile allocation, and resumes states during jump, slide, charge and a held shoulder button. The unmodified input schedule must remain stock-identical with co-op disabled.
 
@@ -14,7 +14,7 @@ Representative inputs are in `tests/routes/coop_pair.route` and `coop_ladder.rou
 
 - Complementary Mega Man / Proto Man pair; choose character assignments before starting.
 - Three display modes in the first release: shared camera, independent side-by-side 4:3 views, and an independent local view per netplay peer.
-- Shared view: two compact health/ammo pairs stacked left, P1/P2 labels and character portraits; boss health separately right.
+- Shared view: two compact health/ammo pairs stacked left, with P1/P2 alone above each pair. Transparent surroundings, no panel backing, portraits or lower weapon letters. Boss health separately right.
 - Independent views: only the assigned seat's HUD from the first visible frame, including spawn, checkpoint return and pause exit. Never borrow the other seat's HUD during camera/scene handoff.
 - Pause freezes the common world. Shared view displays and controls only the pauser's inventory. Independent views each display/control their own inventory. The original pauser resumes everyone.
 - Personal HP, ammo, weapon selection, charge, invulnerability and abilities. Shared unlocks, progression, lives and E-tanks. An E-tank heals only its user; shared stock cannot be duplicated by simultaneous requests.

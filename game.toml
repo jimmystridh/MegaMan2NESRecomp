@@ -389,3 +389,17 @@ addr = 0xE55A
 length = 8
 crc32 = 0x5104B05D
 # END Proto Man hook sites
+
+# BEGIN co-op hook sites (tools/coop_hook_sites.py)
+[[mod_function_hook]]
+id = "mm2.coop.death" # native blocking death entry
+addr = 0xC10B
+length = 8
+crc32 = 0x382DEB1D
+
+[[mod_function_hook]]
+id = "mm2.coop.restart" # native stage retry initialization
+addr = 0x80AB
+length = 8
+crc32 = 0x49550912
+# END co-op hook sites

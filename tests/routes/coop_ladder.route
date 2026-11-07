@@ -1,4 +1,4 @@
-# Wood-stage ladder fixture, approached without changing the result flags.
+# Crash Man ladder fixture, approached without changing the result flags.
 INCLUDE boot_to_select.route
 850 HOLD 002A 01
 860 START

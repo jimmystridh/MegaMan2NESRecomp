@@ -1,4 +1,5 @@
 #pragma once
+int mm2_weapons_refresh_graphics(void);
 int mm2_weapons_enabled(void);
 void mm2_weapons_set(int enabled);
 void mm2_weapons_register(void);

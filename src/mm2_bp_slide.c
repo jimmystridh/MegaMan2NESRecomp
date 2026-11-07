@@ -513,6 +513,10 @@ void mm2_slide_reset(void) {
     memset(s_stat, 0, sizeof s_stat);
     overrides(0);
 }
+void mm2_slide_reset_seat(int seat) {
+    if(seat>=0 && seat<2)memset(&s_players[seat],0,sizeof s_players[seat]);
+    mm2_slide_select_context();
+}
 
 void mm2_slide_frame_end(void) {
     /* the dust's age counts frames (the tiles are the allocator's: mm2_tp_frame_end) */

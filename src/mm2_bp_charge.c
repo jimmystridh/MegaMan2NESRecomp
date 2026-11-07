@@ -416,6 +416,11 @@ void mm2_charge_reset(void) {
     memset(s_stat, 0, sizeof s_stat);
     s_last_counters[0] = s_last_counters[1] = 0;
 }
+void mm2_charge_reset_seat(int seat) {
+    if(seat<0 || seat>1)return;
+    memset(&s_players[seat],0,sizeof s_players[seat]);
+    s_last_counters[seat]=0;s_steered_frames[seat]=~0ull;
+}
 
 void mm2_charge_cancel(void) {
     for (int i = 2; i <= 4; i++) if (C.shot[i].kind)

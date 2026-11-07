@@ -24,7 +24,7 @@ def main():
         for k, n in read(m).items():
             merged[k] = merged.get(k, 0) + n
     key = lambda k: (int(k[3:5], 16), int(k[6:10], 16))
-    seeds.write_text('\n'.join(header + [f'{k} {merged[k]}' for k in sorted(merged, key=key)]) + '\n')
+    seeds.write_text('\n'.join(header + [f'{k} {merged[k]}' for k in sorted(merged, key=key)]) + '\n', newline='\n')
     print(f'{seeds}: {before} -> {len(merged)} instruction starts')
 
 

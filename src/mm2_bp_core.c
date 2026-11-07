@@ -372,7 +372,7 @@ static void log_state(void) {
 #ifdef CYC_WITH_SDL
 static void tcp_state(int id, const char *line) {
     (void)line;
-    char f[1024];
+    char f[2048];
     int n = snprintf(f, sizeof f, "\"slide_on\":%d,\"charge_on\":%d,\"player\":[%u,%u],", g_bp.slide, g_bp.charge,RAM(A_obj_x),RAM(A_obj_y));
     n += mm2_slide_json(f + n, (int)sizeof f - n);
     f[n++] = ',';
@@ -418,7 +418,8 @@ typedef struct { const char *id; uint16_t addr; int (*cb)(uint16_t); int use; } 
 static int h_dispatch(uint16_t a) {
     (void)a;
     s_hits[0]++;
-    mm2_coop_dispatch();
+    int coop=mm2_coop_dispatch();
+    if(coop)return coop==1;
     if (mm2_proto_dispatch()) return 1;
     mm2_weapons_dispatch();
     if (s_requested[1] || (s_character[1] && mm2_proto_enabled())) mm2_charge_dispatch();

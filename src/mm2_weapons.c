@@ -12,6 +12,7 @@
 #include <string.h>
 
 bool mm2_world_init(void);
+bool mm2_world_ready(void);
 uint8_t mm2_world_prg_byte(int bank, unsigned short addr);
 static int s_on;
 typedef struct {
@@ -33,6 +34,16 @@ static int acquired(int id) {
     return id <= 8 ? (RAM(0x9A) & (1u << (id - 1))) != 0 :
         (RAM(0x9B) & (1u << (id - 9))) != 0;
 }
+int mm2_weapons_refresh_graphics(void) {
+    int next=RAM(Z_weapon);
+    if(next>11 || (!mm2_world_ready() && !mm2_world_init()))return 0;
+    int high=mm2_world_prg_byte(13,(uint16_t)(0x9664+next));
+    for(int i=0;i<256;i++)
+        mm2_tp_native_poke((uint16_t)(0x900+i),mm2_world_prg_byte(next<9?5:0,(uint16_t)(high*256+i)));
+    for(int i=1;i<4;i++)
+        POKE((uint16_t)(A_palette+0x10+i),cyc_mod_peek((uint16_t)(0xD302+next*4+i)));
+    return 1;
+}
 void mm2_weapons_dispatch(void) {
     unsigned fresh = W.pending;
     W.pending = 0;
@@ -53,11 +64,7 @@ void mm2_weapons_dispatch(void) {
     POKE(Z_hit_type, 0); POKE(Z_timer, 0);
     /* The native menu reads these tables, then uploads eight 32-byte chunks
      * to $0900. Read the same data from the player's ROM, never a bundled copy. */
-    int high = mm2_world_prg_byte(13, (uint16_t)(0x9664 + next));
-    for (int i = 0; i < 256; i++)
-        mm2_tp_native_poke((uint16_t)(0x900 + i), mm2_world_prg_byte(next < 9 ? 5 : 0, (uint16_t)(high * 256 + i)));
-    for (int i = 1; i < 4; i++)
-        POKE((uint16_t)(A_palette + 0x10 + i), cyc_mod_peek((uint16_t)(0xD302 + next * 4 + i)));
+    mm2_weapons_refresh_graphics();
     int q = RAM(0x66);
     if (q < 16) { POKE((uint16_t)(0x580 + q), 0x2F); POKE(0x66, (uint8_t)(q + 1)); }
     W.changes++;
