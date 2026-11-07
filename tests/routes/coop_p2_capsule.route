@@ -1,0 +1,15 @@
+# Seat two walks into a real Wily rematch capsule. Native contact chooses the
+# script actor; native teleport, tileset and boss initialization happen once.
+INCLUDE boot_to_select.route
+850 HOLD 009A FF
+850 HOLD 009B 07
+860 START
+861 HOLD 002A 0C
+866 -
+886 UNHOLD 002A
+1990 SAVESTATE coop_capsule_before
+2000 2:LEFT
+2120 2:-
+2170 SAVESTATE coop_capsule_departed
+2350 SAVESTATE coop_capsule_boss_intro
+2749 -

@@ -2,6 +2,7 @@
 #include <stdint.h>
 int mm2_coop_enabled(void);
 int mm2_coop_seat(void);
+int mm2_coop_world_stage(void);
 int mm2_coop_character(int seat);
 int mm2_coop_camera_seat(int seat);
 int mm2_coop_dispatch(void);

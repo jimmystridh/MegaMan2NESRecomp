@@ -457,3 +457,21 @@ addr = 0xC5BA
 length = 8
 crc32 = 0xB5BFD689
 # END co-op hook sites
+
+[[mod_function_hook]]
+id = "mm2.coop.scene-frame" # native stage loop before scripted item dispatch
+addr = 0x8171
+length = 8
+crc32 = 0x77B812AD
+
+[[mod_function_hook]]
+id = "mm2.coop.scene-frame-wily" # native Wily rematch loop before scripted item dispatch
+addr = 0x8226
+length = 8
+crc32 = 0x77B812AD
+
+[[mod_function_hook]]
+id = "mm2.coop.stage-clear" # native common stage completion entry
+addr = 0xC1F0
+length = 8
+crc32 = 0xA384ACE3

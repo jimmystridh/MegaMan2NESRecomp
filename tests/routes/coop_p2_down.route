@@ -1,0 +1,16 @@
+# Native downward section exit led by seat two while seat one remains at start.
+# Pose preconditions (no result flags):
+# --coop-test-poke 1600:2:440:09 --coop-test-poke 1600:2:460:80
+# --coop-test-poke 1600:2:4A0:E6 --coop-test-poke 1600:2:640:F8
+# --coop-test-poke 1600:2:660:00 --coop-test-poke 1600:2:F9:00
+# Run with --coop on and external character/backport assets.
+INCLUDE boot_to_select.route
+850 HOLD 002A 01
+860 START
+861 HOLD 002A 01
+866 -
+886 UNHOLD 002A
+1600 SAVESTATE coop_p2_fall_departure
+1660 SAVESTATE coop_p2_vertical_scroll
+1810 SAVESTATE coop_p2_vertical_arrival
+2049 -
