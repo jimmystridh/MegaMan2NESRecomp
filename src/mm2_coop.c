@@ -32,11 +32,13 @@ typedef struct {
     uint8_t roster, anchor, wiping, restarting, checkpoint, revive_pending, transport, arrive_pending;
     uint8_t ai_active,ai_seat,ai_z2d,ai_depth;
     uint8_t ai_stack[33];
+    uint8_t withdrawn,select_hold[2],select_armed[2],select_previous[2];
     Player players[2];
     uint64_t updates, failures;
     uint64_t deaths[2], revivals[2], handoffs, wipes;
     uint64_t contacts[2], hits[2], pickups[2], kills[2];
     uint64_t arrivals[2];
+    uint64_t withdrawals[2],rejoins[2];
 } Coop;
 static Coop C;
 static int s_on, s_inside, s_player_call;
@@ -60,6 +62,7 @@ int mm2_coop_enabled(void) { return s_on; }
 int mm2_coop_seat(void) { return s_on ? C.current : 0; }
 int mm2_coop_character(int seat) { return s_roster ^ (seat&1); }
 int mm2_coop_camera_seat(int seat) {
+    if(C.initialized && C.wiping)return C.anchor;
     const Player *p=&C.players[seat];
     int absent=p->dead || ((C.transport&(1u<<seat)) && (p->teleport==TELE_NONE || p->teleport==TELE_HIDDEN));
     return C.initialized && absent && !C.players[seat^1].dead?(seat^1):seat;
@@ -200,6 +203,16 @@ static void clear_combat(int seat) {
     for(int a=0x5A0;a<0x5A6;a++)POKE((uint16_t)a,0);
     POKE(Z_hit_type,0);POKE(Z_timer,0);POKE(0xAB,0);POKE(0xAC,0);
 }
+static void reset_select(void) {
+    memset(C.select_hold,0,sizeof C.select_hold);memset(C.select_armed,0,sizeof C.select_armed);
+}
+static int team_unavailable(void) {
+    for(int seat=0;seat<2;seat++) {
+        Player *p=&C.players[seat];
+        if(!p->dead && (!(C.withdrawn&(1u<<seat)) || p->teleport==TELE_IN || p->teleport==TELE_OPEN))return 0;
+    }
+    return 1;
+}
 static void begin_wipe(void) {
     if(C.wiping)return;
     /* Death replaces the enemy's caller and eventually resets the CPU stack.
@@ -231,11 +244,11 @@ static int death_hook(uint16_t addr) {
         mm2_audio_reset(); /* The death cue takes priority on the common APU. */
     }
     POKE(A_obj_hp,0);
-    if(C.players[0].dead && C.players[1].dead && !cyc_mod_isolated()) {
+    if(team_unavailable() && !cyc_mod_isolated()) {
         begin_wipe();capture(p);
         return 0; /* Only a team wipe enters the native blocking restart. */
     }
-    if(fresh && !(C.players[0].dead && C.players[1].dead)) {
+    if(fresh && !team_unavailable()) {
         int q=RAM(0x66);
         if(q<16) {POKE((uint16_t)(0x580+q),cyc_mod_peek(NATIVE_DEATH+1));POKE(0x66,(uint8_t)(q+1));}
     }
@@ -301,6 +314,7 @@ static void initialize_players(void) {
     C.current=0;project(&C.players[0]);mm2_slide_select_context();
     C.initialized=1;C.stage=RAM(Z_stage);C.checkpoint=RAM(0xB0);
     C.wiping=C.restarting=C.revive_pending=C.transport=C.arrive_pending=0;mm2_coop_view_reset();
+    C.withdrawn=0;reset_select();memset(C.select_previous,0,sizeof C.select_previous);
     C.ai_active=C.ai_depth=0;C.ai_seat=0;
 }
 static uint8_t reverse(uint8_t x) {
@@ -517,7 +531,7 @@ static int contact_pair(uint16_t routine) {
         }
     }
     s_inside=0;
-    if(C.players[0].dead && C.players[1].dead) {
+    if(team_unavailable()) {
         begin_wipe();POKE(A_obj_hp,0);POKE(Z_status,C.players[C.anchor].cause);
         return enter_native_death(&original);
     }
@@ -557,18 +571,25 @@ static int weapon_collision(uint16_t addr) {
     r.pc=original.pc;r.s=original.s;if(!boss)r.x=(uint8_t)target;
     cyc_mod_set_regs(&r);return 1;
 }
+static void start_departure(int seat) {
+    Player *p=&C.players[seat];int owner=C.current;
+    uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);
+    C.current=(uint8_t)seat;project(p);clear_combat(seat);
+    int y=RAM(A_obj_y)+(int8_t)RAM(Z_out_of_screen)*256;
+    if(y<0 || y>239) {
+        p->teleport=TELE_HIDDEN;p->beam_y=-8;p->beam_floor=0;POKE(A_obj_flag,0);
+    } else {
+        p->teleport=TELE_OUT;p->beam_y=p->beam_floor=(int16_t)y;
+        POKE(A_obj_ptr,0x26);POKE(A_anim_lo,0);POKE(A_anim_hi,0);
+    }
+    POKE(Z_status,11);POKE(Z_invincible,0);capture(p);
+    restore_ram(saved,0);C.current=(uint8_t)owner;mm2_slide_select_context();
+    C.transport|=(uint8_t)(1u<<seat);reset_select();queue_sound(0x3A);
+}
 static int transition_begin(uint16_t addr) {
     if(!s_on || !C.initialized || C.wiping || cyc_mod_isolated())return 0;
     int other=C.anchor^1;Player *p=&C.players[other];if(p->dead)return 0;
-    if(!(C.transport&(1u<<other))) {
-        uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);
-        C.current=(uint8_t)other;project(p);clear_combat(other);
-        p->teleport=TELE_OUT;p->beam_y=p->beam_floor=RAM(A_obj_y);
-        POKE(A_obj_ptr,0x26);POKE(A_anim_lo,0);POKE(A_anim_hi,0);
-        POKE(Z_status,11);POKE(Z_invincible,0);capture(p);
-        restore_ram(saved,0);C.current=C.anchor;mm2_slide_select_context();
-        C.transport|=(uint8_t)(1u<<other);queue_sound(0x3A);
-    }
+    if(!(C.transport&(1u<<other)))start_departure(other);
     if(p->teleport!=TELE_OUT)return 0;
     /* Draw and wait using the game's normal routines, then revisit this
      * entry. The door itself begins only after the partner's beam has left.
@@ -599,7 +620,7 @@ int mm2_coop_dispatch(void) {
     if (!C.initialized || C.stage!=RAM(Z_stage)) {
         initialize_players();
     }
-    for(int seat=0;seat<2;seat++)if((C.transport&(1u<<seat)) && C.players[seat].teleport==TELE_HIDDEN)
+    for(int seat=0;seat<2;seat++)if((C.transport&(1u<<seat)) && !(C.withdrawn&(1u<<seat)) && C.players[seat].teleport==TELE_HIDDEN)
         C.arrive_pending|=(uint8_t)(1u<<seat);
     int other=C.anchor^1;Player *p=&C.players[other];
     uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);
@@ -631,7 +652,7 @@ int mm2_coop_dispatch(void) {
     if (ok) {capture(p);C.updates++;} else C.failures++;
     restore_ram(saved,1);C.current=C.anchor;s_inside=0;
     mm2_slide_select_context();cyc_mod_set_regs(&original);
-    if(C.players[0].dead && C.players[1].dead) {
+    if(team_unavailable()) {
         begin_wipe();POKE(A_obj_hp,0);POKE(Z_status,C.players[C.anchor].cause);
         return enter_native_death(&original);
     }
@@ -644,7 +665,7 @@ static void input(void *ctx,uint8_t b[2]) {
         int previous=C.current;
         for(int seat=0;seat<2;seat++) {
             C.current=(uint8_t)seat;int status=mm2_coop_read(seat,Z_status);
-            int blocked=!C.initialized || C.wiping || C.transport || C.players[seat].dead ||
+            int blocked=!C.initialized || C.wiping || (C.transport&(1u<<seat)) || C.players[seat].dead ||
                 status<3 || status>10 || RAM(Z_scroll_dir) || RAM(Z_time_stopper) ||
                 RAM(Z_boss_ai)==1 || mm2_scene_get()!=MM2_SCENE_STAGE;
             mm2_weapons_read_input(blocked);
@@ -715,7 +736,9 @@ static int teleport_step(Player *p,int seat,const CycModRegs *original) {
         if(RAM(Z_status)==3) {
             p->teleport=TELE_NONE;POKE(Z_invincible,60);p->previous=p->held;
             C.transport&=(uint8_t)~(1u<<seat);C.arrive_pending&=(uint8_t)~(1u<<seat);
-            if(!p->arrival_heal)C.arrivals[seat]++;
+            if(C.withdrawn&(1u<<seat)){C.withdrawn&=(uint8_t)~(1u<<seat);C.rejoins[seat]++;}
+            else if(!p->arrival_heal)C.arrivals[seat]++;
+            reset_select();
         }
     }
     return 1;
@@ -783,7 +806,47 @@ static void revive_player(int seat,int x,int y,int heal) {
     C.transport|=(uint8_t)(1u<<seat);
     capture(p);restore_ram(saved,0);C.current=C.anchor;mm2_slide_select_context();
     if(heal){C.revivals[seat]++;C.revive_pending&=(uint8_t)~(1u<<seat);}
-    C.arrive_pending&=(uint8_t)~(1u<<seat);
+    C.arrive_pending&=(uint8_t)~(1u<<seat);reset_select();
+}
+static int living_visible(int seat) {
+    Player *p=&C.players[seat];
+    if(p->dead || (C.transport&(1u<<seat)) || !(personal(p,A_obj_flag)&OBJ_EXISTS) || !personal(p,A_obj_hp))return 0;
+    int y=personal(p,A_obj_y)+(int8_t)personal(p,Z_out_of_screen)*256;
+    if(y+12<=0 || y-20>=240)return 0;
+    int x=(personal(p,A_obj_screen)<<8)|personal(p,A_obj_x),left,right;
+    if(!s_view)mm2_game_view(&left,&right);
+    else {
+        left=x-128;int lo=RAM(0x14)*256,hi=RAM(0x15)*256;
+        if(left<lo)left=lo;if(left>hi)left=hi;right=left+255;
+    }
+    return x+12>left && x-12<=right;
+}
+static void select_tick(void) {
+    int status=personal(&C.players[C.anchor],Z_status);
+    int gameplay=mm2_scene_get()==MM2_SCENE_STAGE && status>=2 && status<=10 &&
+        !C.wiping && !(C.transport&~C.withdrawn) && !RAM(Z_scroll_dir) &&
+        !RAM(Z_time_stopper) && !RAM(0xBD) && RAM(Z_boss_ai)!=1 && !(RAM(Z_boss_ai)&0x80);
+    for(int seat=0;seat<2;seat++) {
+        Player *p=&C.players[seat];int held=(p->held&BTN_SELECT)!=0,fresh=held&&!C.select_previous[seat];
+        C.select_previous[seat]=(uint8_t)held;
+        if(!gameplay || p->dead || (p->teleport!=TELE_NONE && p->teleport!=TELE_HIDDEN)) {
+            C.select_hold[seat]=0;continue;
+        }
+        if(!held){C.select_armed[seat]=1;C.select_hold[seat]=0;}
+        if(!living_visible(seat^1)){C.select_hold[seat]=0;continue;}
+        if(C.withdrawn&(1u<<seat)) {
+            int x,y;
+            if(fresh && C.select_armed[seat] && safe_position(&x,&y))revive_player(seat,x,y,0);
+            continue;
+        }
+        int own_status=personal(p,Z_status);
+        if(own_status<2 || own_status>10 || !personal(p,A_obj_hp)){C.select_hold[seat]=0;continue;}
+        if(held && C.select_armed[seat] && ++C.select_hold[seat]>=90) {
+            C.withdrawn|=(uint8_t)(1u<<seat);C.withdrawals[seat]++;
+            start_departure(seat);
+            if(seat==C.anchor)change_anchor(seat^1);
+        }
+    }
 }
 void mm2_coop_tick(void) {
     if(!s_on || !C.initialized || C.ai_active)return;
@@ -798,12 +861,15 @@ void mm2_coop_tick(void) {
         if(mm2_bp_player_feature(1))mm2_charge_frame_end();
     }
     capture(&C.players[other]);restore_ram(saved,1);C.current=C.anchor;mm2_slide_select_context();
+    if(mm2_bp_pass_done() && mm2_scene_get()==MM2_SCENE_STAGE) {
+        if(C.players[C.anchor].dead && !C.players[other].dead && !(C.transport&(1u<<other)))change_anchor(other);
+        if(!C.players[C.anchor].dead)capture(&C.players[C.anchor]);
+    }
+    select_tick();
     if(!mm2_bp_pass_done() || mm2_scene_get()!=MM2_SCENE_STAGE)return;
-    if(C.players[C.anchor].dead && !C.players[other].dead)change_anchor(other);
-    if(!C.players[C.anchor].dead)capture(&C.players[C.anchor]);
     if(RAM(Z_scroll_dir) || RAM(Z_time_stopper))return;
     int checkpoint=C.checkpoint;
-    for(int seat=0;seat<2;seat++)if(!C.players[seat].dead) {
+    for(int seat=0;seat<2;seat++)if(!C.players[seat].dead && !(C.transport&(1u<<seat))) {
         int pos=(personal(&C.players[seat],A_obj_screen)<<8)|personal(&C.players[seat],A_obj_x);
         int reached=checkpoint_at(pos);if(reached>checkpoint)checkpoint=reached;
     }
@@ -815,7 +881,7 @@ void mm2_coop_tick(void) {
     if((C.revive_pending || C.arrive_pending) && safe_position(&x,&y)) {
         for(int seat=0;seat<2;seat++) {
             if((C.revive_pending&(1u<<seat)) && C.players[seat].dead)revive_player(seat,x,y,1);
-            else if((C.arrive_pending&(1u<<seat)) && !C.players[seat].dead && C.players[seat].teleport==TELE_HIDDEN)revive_player(seat,x,y,0);
+            else if((C.arrive_pending&(1u<<seat)) && !(C.withdrawn&(1u<<seat)) && !C.players[seat].dead && C.players[seat].teleport==TELE_HIDDEN)revive_player(seat,x,y,0);
         }
     }
 }
@@ -883,21 +949,26 @@ int mm2_coop_json(char *out,int cap) {
         shot?mm2_coop_read(1,(uint16_t)(A_obj_y+shot)):0,shot?mm2_coop_read(1,(uint16_t)(A_wcoll_index+shot)):0,
         C.transport,(unsigned long long)C.arrivals[0],(unsigned long long)C.arrivals[1]);
     if(n<=0 || n>=cap)return n;
-    return n-1+snprintf(out+n-1,cap-n+1,",\"positions\":[[%d,%d],[%d,%d]],\"ai\":[%d,%d,%d],\"teleport\":[[%d,%d,%d],[%d,%d,%d]]}",
+    return n-1+snprintf(out+n-1,cap-n+1,",\"positions\":[[%d,%d],[%d,%d]],\"ai\":[%d,%d,%d],\"teleport\":[[%d,%d,%d],[%d,%d,%d]],\"withdrawn\":%d,\"select_hold\":[%d,%d],\"select_armed\":[%d,%d],\"withdrawals\":[%llu,%llu],\"rejoins\":[%llu,%llu],\"present\":[%d,%d]}",
         (mm2_coop_read(0,A_obj_screen)<<8)|mm2_coop_read(0,A_obj_x),mm2_coop_read(0,A_obj_y),
         (mm2_coop_read(1,A_obj_screen)<<8)|mm2_coop_read(1,A_obj_x),mm2_coop_read(1,A_obj_y),C.ai_active,C.ai_seat,C.ai_depth,
-        C.players[0].teleport,C.players[0].beam_y,C.players[0].beam_floor,C.players[1].teleport,C.players[1].beam_y,C.players[1].beam_floor);
+        C.players[0].teleport,C.players[0].beam_y,C.players[0].beam_floor,C.players[1].teleport,C.players[1].beam_y,C.players[1].beam_floor,
+        C.withdrawn,C.select_hold[0],C.select_hold[1],C.select_armed[0],C.select_armed[1],
+        (unsigned long long)C.withdrawals[0],(unsigned long long)C.withdrawals[1],(unsigned long long)C.rejoins[0],(unsigned long long)C.rejoins[1],
+        C.initialized&&!C.players[0].dead&&!(C.transport&1)&&(mm2_coop_read(0,A_obj_flag)&OBJ_EXISTS)!=0,
+        C.initialized&&!C.players[1].dead&&!(C.transport&2)&&(mm2_coop_read(1,A_obj_flag)&OBJ_EXISTS)!=0);
 }
-static int get(uint8_t *out,int cap) {if(cap<sizeof C)return -1;memcpy(C.magic,"CO09",4);C.pad=(uint8_t)s_on;C.roster=(uint8_t)s_roster;memcpy(out,&C,sizeof C);return sizeof C;}
+static int get(uint8_t *out,int cap) {if(cap<sizeof C)return -1;memcpy(C.magic,"CO10",4);C.pad=(uint8_t)s_on;C.roster=(uint8_t)s_roster;memcpy(out,&C,sizeof C);return sizeof C;}
 static int valid(const uint8_t *in,int len) {
     if(!len)return !s_on;
     if(!in || len!=sizeof C)return 0;
     Coop next;memcpy(&next,in,sizeof next);
-    if(memcmp(next.magic,"CO09",4)||next.initialized>1||next.anchor>1||next.ai_active>1||next.ai_seat>1||next.ai_depth>32||
+    if(memcmp(next.magic,"CO10",4)||next.initialized>1||next.anchor>1||next.ai_active>1||next.ai_seat>1||next.ai_depth>32||next.withdrawn>=3||
        (!next.ai_active && next.ai_depth)||
        next.current!=(next.ai_active?next.ai_seat:next.anchor)||next.pad!=s_on||next.roster!=s_roster||
        next.wiping>1||next.restarting>1||next.checkpoint>5||next.revive_pending>3||next.transport>3||next.arrive_pending>3)return 0;
     for(int i=0;i<2;i++) {
+        if(next.select_hold[i]>90 || next.select_armed[i]>1 || next.select_previous[i]>1)return 0;
         Player *p=&next.players[i];
         if(p->dead>1 || p->blast>1 || p->ticks>160 || p->teleport>TELE_OPEN || p->arrival_heal>1 ||
            p->beam_y < -8 || p->beam_y>239 || p->beam_floor<0 || p->beam_floor>239)return 0;
