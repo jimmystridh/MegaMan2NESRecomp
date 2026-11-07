@@ -1,0 +1,15 @@
+# Air: safe P2 screen9 -> P1 withdraws -> surviving anchor moves/exits down.
+# P2 --coop-test-poke at1580:0440=09,0460=80,04A0=70,0640=00,0660=00,00F9=00.
+# Keep P2 safe with04A0=28 at1600,1620,1640,1660,1680,1700,1720.
+# At1740 set the initial fields except04A0=E6,0640=F8 for the actual down exit.
+INCLUDE boot_to_select.route
+850 HOLD 002A 01
+860 START
+861 HOLD 002A 01
+866 -
+886 UNHOLD 002A
+1600 SELECT
+1695 2:RIGHT
+1700 -
+1705 2:-
+2140 -

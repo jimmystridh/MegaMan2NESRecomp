@@ -1,6 +1,6 @@
 # Mega Man 2 simultaneous co-op
 
-Implementation branch: `feat/two-player`. Baseline: v0.2.0. Co-op is opt-in.
+Implementation branch: `feat/two-player`. Baseline: v0.2.1. Co-op is opt-in.
 
 ## Current preview slice
 
@@ -14,7 +14,9 @@ The personal inventory pauses the common world through the native NMI wait. Shar
 
 Items 1–3 retain their personal native projectile pools and fuel. Either character can ride either player's active platform without equipping an Item. Item 3 receives the actual rider's contact on its owner's platform, and moving-platform direction/speed remain personal. Time Stopper has one shared world effect and one personal ammo owner, with stable seat-order arbitration for simultaneous requests. Both players can move during the ordinary effect; the non-owner can switch/fire other weapons. Native scripted player locks remain authoritative. Death, withdrawal, weapon replacement and section transport cancel the departing owner's effect without refunding ammo; the other player's departure preserves it. Boss damage uses the active owner's native context and one native timer.
 
-This remains an incomplete co-op preview. Union-of-independent-views enemy lifetimes/pool pressure, partner-led section transitions and Wily capsule initiation, complete synchronized scenes, replay geometry, rewind/rollback and network transport remain open. The preview must stay local-only. Keep these gates open until their behavior is implemented and qualified.
+Independent enemy activation uses the union of both complete views, without activating the empty gap. Authored enemies and collected items retain one shared identity. Bounded overflow storage preserves native Copipi hatch, combat and drop behavior under separated-view pressure; see [COOP-SPAWNS.md](COOP-SPAWNS.md). Partner-led doors, downward exits and Wily capsules retain personal equipment and run the native scene once. Native camera ownership must move with the survivor even when the two players occupy distant pages.
+
+The local mechanics and Fit replay geometry have focused qualification. Combined network, rollback and shared-engine regression gates remain open, followed by the final owner playtest. The production networking profile must remain disabled until those gates pass.
 
 Representative inputs are in `tests/routes/coop_pair.route`, `coop_ladder.route` and `coop_unified.route`. Use `tools/qa_route.py` with the development arguments above; pass external assets as separate `--extra` arguments. Current qualification also compares the per-frame `coop` diagnostics, audits shared tile allocation, and resumes states during jump, slide, charge, combat, pickups, death and a held shoulder button. The unmodified input schedule must remain stock-identical with co-op disabled. The review profile assigns a PlayStation controller exclusively to P1, and arrows/Z/X/Enter/Right Shift/Q/E to P2; verify ownership in the running build.
 

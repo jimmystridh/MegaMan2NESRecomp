@@ -997,6 +997,9 @@ static void change_anchor(int next) {
     /* Preserve this frame before selecting the next actor's mutable CHR. */
     mm2_ws_precompose();
     C.anchor=C.current=(uint8_t)next;project(&C.players[next]);
+    /* The survivor may be many pages from the previous owner. Native
+     * movement and _check_scroll must use its source page immediately. */
+    scene_camera(RAM(A_obj_screen));
     for(int i=0;i<256;i++)mm2_tp_native_poke((uint16_t)(0x900+i),C.players[next].chr[i]);
     mm2_slide_select_context();C.handoffs++;
 }
