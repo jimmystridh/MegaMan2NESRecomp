@@ -9,6 +9,8 @@
  * shaft or a boss room never spawns what lies beside it in the map. */
 #include "mm2_ws.h"
 #include "mm2_coop.h"
+#include "mm2_coop_spawn.h"
+#include "mm2_coop_overflow.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +35,7 @@ static uint8_t s_dstate[32];
 static uint16_t s_dtag[32];
 enum { D_NONE = 0, D_DORMANT, D_ACTIVE, D_SKIP };
 
-void mm2_game_reset(void) { memset(s_stat, 0, sizeof s_stat); memset(s_slots_hist, 0, sizeof s_slots_hist); memset(s_dstate, 0, sizeof s_dstate); }
+void mm2_game_reset(void) { memset(s_stat, 0, sizeof s_stat); memset(s_slots_hist, 0, sizeof s_slots_hist); memset(s_dstate, 0, sizeof s_dstate); mm2_coop_spawn_reset(); }
 /* Evidence for the probes: enemies the player's weapons killed (the handler's
  * kill sets the type to $06, 'killed'), by whether they stood in the native
  * picture or beyond it. */
@@ -172,7 +174,16 @@ static int find_objects_hook(uint16_t addr) {
 static int slot_full_hook(uint16_t addr) {
     (void)addr;
     s_stat[ST_SLOT_FULL]++;
+    if(mm2_coop_enabled()) {
+        CycModRegs r;cyc_mod_regs(&r);
+        unsigned short caller=(unsigned short)((RAM(0x100|(uint8_t)(r.s+1))|
+            RAM(0x100|(uint8_t)(r.s+2))<<8)+1);
+        mm2_coop_spawn_full(caller,RAM(RAM_aobject_pointer+(RAM(RAM_zsprites_pointer)&31)));
+    }
     return 0;
+}
+static int coop_find_objects_hook(uint16_t addr) {
+    (void)addr;return mm2_coop_spawn_find();
 }
 
 /* ---- objects beyond the 4:3 picture ----
@@ -206,6 +217,7 @@ static struct {
     uint8_t cam_lo, cam_hi, z2d, cam_set;
     int vcam;
     uint8_t cx[16];
+    uint8_t context_set, context_lo, context_hi;
 } s_e;                         /* the enemy handler running in its own frame */
 static struct { int active; uint8_t cam_lo, cam_hi; } s_w;
 
@@ -215,6 +227,7 @@ static inline int clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
 /* The object is inside the widened view but not deep in the native picture. */
 static int needs_frame(int slot) {
+    if(mm2_coop_enabled())return mm2_coop_sim_contains(obj16(slot));
     if (!s_enabled || g_mm2_view_width <= 256) return 0;
     int e = obj16(slot), rel = e - camera16();
     if (rel >= NEAR_LO && rel < NEAR_HI) return 0;
@@ -273,18 +286,26 @@ static int is_zone_marker(int type) {
 static int enemy_begin_hook(uint16_t addr) {
     (void)addr;
     s_e.active = 0;
+    s_e.context_set = 0;
     CycModRegs r;
     cyc_mod_regs(&r);
     int slot = r.x & 0x1F;
+    mm2_coop_overflow_actor(slot);
     mm2_coop_enemy_begin(slot);
-    if (slot < 0x10 || !s_enabled || g_mm2_view_width <= 256) return 0;
-    int e = obj16(slot), rel = e - camera16(), native = rel >= 0 && rel < 256;
+    if (slot < 0x10 || (!mm2_coop_enabled() && (!s_enabled || g_mm2_view_width <= 256))) return 0;
+    int e = obj16(slot);
+    if(mm2_coop_enabled() && mm2_coop_sim_contains(e)) {
+        s_e.context_set=1;s_e.context_lo=RAM(RAM_zscreen_xcoord);s_e.context_hi=RAM(RAM_zscreen_id);
+        set_camera(mm2_coop_sim_camera(e,camera16()));
+        POKE(0x2E,(uint8_t)(e-camera16()));POKE(0x2F,(uint8_t)((e-camera16())>>8));
+    }
+    int rel = e - camera16(), native = rel >= 0 && rel < 256;
     int tag = slot_tag(slot);
     if (s_dstate[slot] == D_NONE || s_dtag[slot] != tag) {
         /* first sight of this object: with the original spawn timing it waits,
          * drawn and frozen, until the original window would have created it */
         s_dtag[slot] = (uint16_t)tag;
-        s_dstate[slot] = (is_zone_marker(RAM(RAM_aobject_pointer + slot))) && !native ? D_DORMANT : D_ACTIVE;
+        s_dstate[slot] = !mm2_coop_enabled() && is_zone_marker(RAM(RAM_aobject_pointer + slot)) && !native ? D_DORMANT : D_ACTIVE;
         if (s_dstate[slot] == D_DORMANT) s_stat[ST_DORMANT]++;
     }
     if (s_dstate[slot] == D_DORMANT) {
@@ -301,6 +322,7 @@ static int enemy_begin_hook(uint16_t addr) {
      * left alone, because handlers do use them as screen positions (the pipi bird waits for the screen edge). */
     int mm = obj16(0), margin = !native;
     s_e.z2d = RAM(0x2D);
+    if(s_e.context_set)POKE(0x2D,(uint8_t)(mm-camera16()));
     int e8 = (e - camera16()) & 0xFF;                 /* $2E as the original computes it */
     for (int k = 2; k <= 9; k++) {
         s_e.cx[k] = RAM(WEAPON_CX + k);
@@ -330,6 +352,18 @@ static int enemy_dispatch_hook(uint16_t addr) {
     CycModRegs r;
     cyc_mod_regs(&r);
     int slot = r.x & 0x1F;
+    if(mm2_coop_overflow_wait(slot)){POKE(0x08,0x76);POKE(0x09,0xCC);return 0;}
+    /* Anko's invisible Shrink source starts its cooldown even when the child
+     * allocation fails. Keep a due release pending until there is space;
+     * ordinary countdown frames still run exactly once. No AI/RNG ran yet. */
+    if(mm2_coop_enabled() && slot>=16 && RAM(RAM_aobject_pointer+slot)==0x02 &&
+        !RAM(0x04E0+slot) && !free_enemy_slots()) {
+        int children=0;
+        for(int k=16;k<32;k++)if((RAM(RAM_aobject_flag+k)&128) && RAM(RAM_aobject_pointer+k)==1)children++;
+        /* Its original limit is two live Shrinks. At that limit no allocation
+         * is due, and the native longer cooldown must still start normally. */
+        if(children<2){POKE(0x08,0x76);POKE(0x09,0xCC);return 0;}
+    }
     if (s_enabled && g_mm2_view_width > 256 && slot >= 0x10 &&
         (s_dstate[slot] == D_DORMANT || s_dstate[slot] == D_SKIP)) {
         POKE(0x08, 0x76);
@@ -339,16 +373,22 @@ static int enemy_dispatch_hook(uint16_t addr) {
     return 0;
 }
 
-static int enemy_next_hook(uint16_t addr) {
-    (void)addr;
+void mm2_game_actor_abort(void) {
     if (s_e.active) {
         if (s_e.cam_set) { POKE(RAM_zscreen_xcoord, s_e.cam_lo); POKE(RAM_zscreen_id, s_e.cam_hi); s_e.cam_set = 0; }
+        if(s_e.context_set) {
+            POKE(RAM_zscreen_xcoord,s_e.context_lo);POKE(RAM_zscreen_id,s_e.context_hi);s_e.context_set=0;
+        }
         POKE(0x2D, s_e.z2d);
         for (int k = 2; k <= 9; k++) POKE(WEAPON_CX + k, s_e.cx[k]);
         s_e.active = 0;
     }
+    s_e.context_set=s_e.cam_set=0;
+}
+static int enemy_next_hook(uint16_t addr) {
+    mm2_game_actor_abort();
     mm2_coop_enemy_end();
-    return 0;
+    return mm2_coop_overflow_next(addr);
 }
 
 /* The mover (_run_check_object_vertical_bool_oob_move, home $EEEF) deletes an object whose X is outside
@@ -419,9 +459,9 @@ static struct { int active; uint8_t cam_lo, cam_hi; } s_s;
 
 static int stand_begin(int slot) {
     s_s.active = 0;
-    if (!s_enabled || g_mm2_view_width <= 256) return 0;
+    if (!mm2_coop_enabled() && (!s_enabled || g_mm2_view_width <= 256)) return 0;
     int p = obj16(slot), mm = obj16(0), rel = p - camera16();
-    if (rel >= 0 && rel < 256) return 0;
+    if (!mm2_coop_enabled() && rel >= 0 && rel < 256) return 0;
     s_s.cam_lo = RAM(RAM_zscreen_xcoord);
     s_s.cam_hi = RAM(RAM_zscreen_id);
     int d = p - mm;
@@ -456,6 +496,15 @@ static int stand_b_hook(uint16_t addr) {
     s_s.active = 0;
     return 0;
 }
+/* CIRAM belongs to the actual native camera, even when an AI/mover/standing
+ * test spans NMI while borrowing a temporary horizontal reference frame. */
+int mm2_coop_native_camera(void) {
+    if(s_e.active&&s_e.context_set)return (s_e.context_hi<<8)|s_e.context_lo;
+    if(s_e.active&&s_e.cam_set)return (s_e.cam_hi<<8)|s_e.cam_lo;
+    if(s_w.active)return (s_w.cam_hi<<8)|s_w.cam_lo;
+    if(s_s.active)return (s_s.cam_hi<<8)|s_s.cam_lo;
+    return camera16();
+}
 
 /* The marker's own removal (`$9652`: delete every object of type $00).  An object the original window
  * would create AFTER the marker (a later table entry going right, an earlier one going left) does not exist
@@ -465,18 +514,24 @@ static uint8_t s_zr_type[32], s_zr_n;
 static int zone_remove_begin_hook(uint16_t addr) {
     (void)addr;
     s_zr_n = 0;
-    if (!s_enabled || g_mm2_view_width <= 256) return 0;
+    if (!mm2_coop_enabled() && (!s_enabled || g_mm2_view_width <= 256)) return 0;
     CycModRegs r;
     cyc_mod_regs(&r);
     int x = r.x & 0x1F;
     if (x < 0x10) return 0;
     int mtag = RAM(0x0100 + x - 0x10), right = (RAM(RAM_ztoward) & 0x40) != 0, t = RAM(0x00);
     if (mtag == 0xFF) return 0;
+    Mm2SimRect rect[2];int nr=mm2_coop_sim_rects(rect),marker=obj16(x);
     for (int k = 0x10; k < 0x20; k++) {
         if (k == x || !(RAM(RAM_aobject_flag + k) & 0x80) || RAM(RAM_aobject_pointer + k) != t) continue;
         int tag = RAM(0x0100 + k - 0x10);
-        if (tag == 0xFF || !(right ? tag > mtag : tag < mtag)) continue;
-        s_zr_type[k] = (uint8_t)t;
+        if(mm2_coop_enabled()) {
+            int protect=0,e=obj16(k);
+            for(int v=0;v<nr;v++)if(e>=rect[v].left && e<=rect[v].right &&
+                (marker<rect[v].left || marker>rect[v].right))protect=1;
+            if(!protect)continue;
+        } else if (tag == 0xFF || !(right ? tag > mtag : tag < mtag)) continue;
+        s_zr_type[k] = (uint8_t)(t+1);
         POKE(RAM_aobject_pointer + k, 0xFF);
         s_zr_n |= 1;
         s_stat[ST_ZONE_PROTECT]++;
@@ -489,7 +544,7 @@ static int zone_remove_end_hook(uint16_t addr) {
     if (!s_zr_n) return 0;
     for (int k = 0x10; k < 0x20; k++)
         if (RAM(RAM_aobject_pointer + k) == 0xFF && s_zr_type[k] && (RAM(RAM_aobject_flag + k) & 0x80)) {
-            POKE(RAM_aobject_pointer + k, s_zr_type[k]);
+            POKE(RAM_aobject_pointer + k, (uint8_t)(s_zr_type[k]-1));
             s_zr_type[k] = 0;
         }
     s_zr_n = 0;
@@ -501,11 +556,15 @@ static int s_sim_reset;
 static int init_checkpoint_hook(uint16_t addr) {
     (void)addr;
     mm2_world_reset();
+    mm2_coop_spawn_reset();
     s_sim_reset = 1;          /* a stage start or respawn takes the window's width again */
     return 0;
 }
 
 static const char *SITES[] = {
+    "mm2.coop.enemies-loop", "mm2.coop.world-allocate", "mm2.coop.world-count",
+    "mm2.coop.world-clean",
+    "mm2.coop.find-objects",
     "mm2.widescreen.enemy-dispatch-a", "mm2.widescreen.enemy-dispatch-b", "mm2.widescreen.enemy-dispatch-c",
     "mm2.widescreen.stand-a", "mm2.widescreen.stand-b", "mm2.widescreen.stand-c", "mm2.widescreen.stand-d",
     "mm2.widescreen.slot-full", "mm2.widescreen.mover-l", "mm2.widescreen.mover-l-end", "mm2.widescreen.mover-r", "mm2.widescreen.mover-r-end",
@@ -525,14 +584,15 @@ static void sync_sites(void) {
     s_e.active = s_w.active = s_s.active = 0;
     s_zr_n = 0;
     memset(s_dstate, 0, sizeof s_dstate);
+    nes_mod_set_function_hook_enabled("mm2.widescreen.init-checkpoint",s_enabled || mm2_coop_enabled());
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++) nes_mod_set_function_hook_enabled(SITES[i], on);
 }
 
 /* The simulation width: the widest window since the stage start or respawn (see mm2_ws.h).  With 4:3 spawns the
  * simulation does not depend on it; it is only the window the previews and the view are drawn for. */
 void mm2_game_frame_begin(int window_width) {
-    if (!s_enabled) { g_mm2_view_width = 256; s_sim_reset = 0; mm2_preview_clear(); return; }
     sync_sites();
+    if (!s_enabled) { g_mm2_view_width = 256; s_sim_reset = 0; mm2_preview_clear(); return; }
     if (g_mm2_spawns == MM2_SPAWN_CLASSIC) g_mm2_view_width = window_width;
     else if (s_sim_reset || window_width > g_mm2_view_width) g_mm2_view_width = window_width;
     s_sim_reset = 0;
@@ -550,10 +610,11 @@ typedef struct {
     uint8_t  e_cam_lo, e_cam_hi, e_z2d, e_cam_set;
     int32_t  e_vcam;
     uint8_t  e_cx[16];
+    uint8_t  e_context_set, e_context_lo, e_context_hi, pad4;
     uint8_t  w_cam_lo, w_cam_hi, s_cam_lo, s_cam_hi;
     uint8_t  zr_type[32], zr_n, pad3[3];
 } GameRecord;
-enum { GAME_RECORD_VERSION = 3 };
+enum { GAME_RECORD_VERSION = 4 };
 
 static int game_save(uint8_t *data, int cap) {
     if (cap < (int)sizeof(GameRecord)) return -1;
@@ -567,6 +628,7 @@ static int game_save(uint8_t *data, int cap) {
     memcpy(g.dtag, s_dtag, sizeof g.dtag);
     g.e_active = (uint8_t)s_e.active; g.e_cam_lo = s_e.cam_lo; g.e_cam_hi = s_e.cam_hi; g.e_z2d = s_e.z2d; g.e_cam_set = s_e.cam_set; g.e_vcam = s_e.vcam;
     memcpy(g.e_cx, s_e.cx, sizeof g.e_cx);
+    g.e_context_set=s_e.context_set;g.e_context_lo=s_e.context_lo;g.e_context_hi=s_e.context_hi;
     g.w_active = (uint8_t)s_w.active; g.w_cam_lo = s_w.cam_lo; g.w_cam_hi = s_w.cam_hi;
     g.s_active = (uint8_t)s_s.active; g.s_cam_lo = s_s.cam_lo; g.s_cam_hi = s_s.cam_hi;
     memcpy(g.zr_type, s_zr_type, sizeof g.zr_type); g.zr_n = s_zr_n;
@@ -600,6 +662,7 @@ static int game_load(const uint8_t *data, int len) {
     memcpy(s_dtag, g.dtag, sizeof g.dtag);
     s_e.active = g.e_active; s_e.cam_lo = g.e_cam_lo; s_e.cam_hi = g.e_cam_hi; s_e.z2d = g.e_z2d; s_e.cam_set = g.e_cam_set; s_e.vcam = g.e_vcam;
     memcpy(s_e.cx, g.e_cx, sizeof s_e.cx);
+    s_e.context_set=g.e_context_set;s_e.context_lo=g.e_context_lo;s_e.context_hi=g.e_context_hi;
     s_w.active = g.w_active; s_w.cam_lo = g.w_cam_lo; s_w.cam_hi = g.w_cam_hi;
     s_s.active = g.s_active; s_s.cam_lo = g.s_cam_lo; s_s.cam_hi = g.s_cam_hi;
     memcpy(s_zr_type, g.zr_type, sizeof s_zr_type); s_zr_n = g.zr_n;
@@ -614,7 +677,7 @@ void mm2_game_configure(int enabled) {
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++) nes_mod_set_function_hook_enabled(SITES[i], 0);
     s_sites_on = -1;
     sync_sites();
-    nes_mod_set_function_hook_enabled("mm2.widescreen.init-checkpoint", enabled);
+    nes_mod_set_function_hook_enabled("mm2.widescreen.init-checkpoint", enabled || mm2_coop_enabled());
     if (!enabled) mm2_preview_clear();
 }
 
@@ -639,13 +702,19 @@ int mm2_game_json(char *buf, int cap) {
                      (unsigned long long)s_stat[ST_STAND_FRAMES], (unsigned long long)s_stat[ST_DAMAGE_NEAR],
                      (unsigned long long)s_stat[ST_DAMAGE_FAR]);
     n += snprintf(buf + n, (size_t)(cap - n), "\"fo\":[%d,%d,%d,%d,%d,%d,%d],", s_dbg[0], s_dbg[1], s_dbg[2], s_dbg[3], s_dbg[4], s_dbg[5], s_dbg[6]);
+    n += mm2_coop_spawn_json(buf+n,cap-n);
+    n += snprintf(buf+n,(size_t)(cap-n),",");
+    n += mm2_coop_overflow_json(buf+n,cap-n);
+    n += snprintf(buf+n,(size_t)(cap-n),",");
     return n + snprintf(buf + n, (size_t)(cap - n), "\"hits_native\":%llu,\"hits_margin\":%llu,\"weapon_margin_frames\":%llu,\"kills_native\":%llu,\"kills_margin\":%llu,\"spawn_wide\":%llu,\"spawn_classic\":%llu,\"enemy_frames\":%llu,\"weapon_frames\":%llu,\"zone_protect\":%llu,\"pv_scopes\":%llu,\"pv_entries\":%llu,\"pv_failures\":%llu,\"pv_parts\":%d",
                     (unsigned long long)s_stat[ST_HIT_NATIVE], (unsigned long long)s_stat[ST_HIT_MARGIN], (unsigned long long)s_stat[ST_WEAPON_MARGIN], (unsigned long long)s_stat[ST_KILL_NATIVE], (unsigned long long)s_stat[ST_KILL_MARGIN], (unsigned long long)s_stat[ST_SPAWN_WIDE], (unsigned long long)s_stat[ST_SPAWN_CLASSIC],
                     (unsigned long long)s_stat[ST_FRAMES_ENEMY], (unsigned long long)s_stat[ST_FRAMES_WEAPON], (unsigned long long)s_stat[ST_ZONE_PROTECT], (unsigned long long)mm2_preview_stat(0), (unsigned long long)mm2_preview_stat(1), (unsigned long long)mm2_preview_stat(2), g_mm2_previews.count);
 }
 
 void mm2_game_register(void) {
-    if (!nes_mod_register_function_entry_plugin("mm2.widescreen.find-objects", 0xD670, find_objects_hook) ||
+    mm2_coop_spawn_register();
+    if (!nes_mod_register_function_entry_plugin("mm2.coop.find-objects", 0xD658, coop_find_objects_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.widescreen.find-objects", 0xD670, find_objects_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.init-checkpoint", 0xC4CD, init_checkpoint_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-dispatch-a", 0x9296, enemy_dispatch_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-dispatch-b", 0x92D5, enemy_dispatch_hook) ||

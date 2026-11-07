@@ -13,6 +13,7 @@
 #include "mm2_ws.h"
 #include "mm2_proto.h"
 #include "mm2_coop.h"
+#include "mm2_coop_overflow.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -330,6 +331,11 @@ int mm2_sprites_character_extra(int rel, int y, int tile, int attr, int obj) {
     add_extra_part(rel, y, tile, attr, obj, MM2_PART_CHARACTER);
     return s_b.count > part ? part : -1;
 }
+int mm2_sprites_world_extra(int rel,int y,int tile,int attr) {
+    int part=s_b.count;add_extra_part(rel,y,tile,attr,31,0);
+    if(s_b.count>part)s_b.parts[part].flags=MM2_PART_EMITTED;
+    return s_b.count>part;
+}
 
 static int call_routine(uint16_t routine, int x) {
     CycModRegs r;
@@ -438,6 +444,7 @@ static int sprites_done_hook(uint16_t addr) {
                 s_ov ? s_ov_slot : -1, alive, RAM(RAM_ztime_stopper) != 0, s_b.count);
     }
     flicker_complete_page();
+    mm2_coop_overflow_draw();
     return 0;
 }
 

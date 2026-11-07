@@ -3,8 +3,13 @@
 int mm2_coop_enabled(void);
 int mm2_coop_seat(void);
 int mm2_coop_world_stage(void);
+int mm2_coop_scene_active(void);
+int mm2_coop_independent(void);
+int mm2_coop_simulation_width(void);
 int mm2_coop_character(int seat);
 int mm2_coop_camera_seat(int seat);
+int mm2_coop_native_camera(void);
+int mm2_coop_view_present(int seat);
 int mm2_coop_dispatch(void);
 int mm2_coop_contact(void);
 void mm2_coop_after_run(void);

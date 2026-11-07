@@ -75,6 +75,36 @@ length = 8
 crc32 = 0xEF06EB8E
 
 [[mod_function_hook]]
+id = "mm2.coop.find-objects"   # replace authored activation before the stage-bank switch
+addr = 0xD658
+length = 8
+crc32 = 0x0665389B
+
+[[mod_function_hook]]
+id = "mm2.coop.enemies-loop"   # establish native actor processing epoch
+addr = 0x925B
+length = 8
+crc32 = 0x1DF2E9A9
+
+[[mod_function_hook]]
+id = "mm2.coop.world-clean"   # native transition cleanup clears overflow children too
+addr = 0x9220
+length = 8
+crc32 = 0xA5B5BAB8
+
+[[mod_function_hook]]
+id = "mm2.coop.world-allocate"   # keep anonymous Copipi when the native pool fills
+addr = 0xDA43
+length = 8
+crc32 = 0xE9F51C90
+
+[[mod_function_hook]]
+id = "mm2.coop.world-count"   # native counted-existence query includes overflow Copipi
+addr = 0x96CF
+length = 8
+crc32 = 0x8175244B
+
+[[mod_function_hook]]
 id = "mm2.widescreen.init-checkpoint"   # _init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)
 addr = 0xC4CD
 length = 8

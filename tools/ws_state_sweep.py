@@ -55,7 +55,7 @@ def sweep_one(args, route, mode):
         frames = sorted(set(args.at_frame))
         if any(f < 1 or f >= total for f in frames):
             raise ValueError('Requested save frame is outside the route')
-    rom = str(ROOT / 'Mega Man 2 (USA).nes')
+    rom = args.rom
     base = [args.exe, rom, '--input', str(out / 'input.txt'), '--no-save'] + mode_args(mode) + args.extra
     cmd = base + ['--frames', str(total), '--hash-out', str(out / 'a.hash')]
     for f in frames:
@@ -87,6 +87,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('outdir'); ap.add_argument('routes', nargs='+')
     ap.add_argument('--exe', default=str(ROOT / 'build_ws' / 'MegaMan2Recomp.exe'))
+    ap.add_argument('--rom', default=str(ROOT / 'Mega Man 2 (USA).nes'))
     ap.add_argument('--states', type=int, default=6)
     ap.add_argument('--at-frame', type=int, action='append', default=[], help='explicit save frame (repeatable)')
     ap.add_argument('--window', type=int, default=300)

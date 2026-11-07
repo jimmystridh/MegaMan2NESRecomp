@@ -154,6 +154,8 @@ void mm2_sprites_reset(void);
 uint64_t mm2_sprites_stat(int which);
 void mm2_sprites_pose(int *emit, int *total, int *mism);   /* Mega Man parts written / listed, OAM slots differing from their part */
 
+int mm2_sprites_world_extra(int rel, int y, int tile, int attr);
+
 /* ---- 4:3-spawns previews (mm2_ws_preview.c) ----
  * With "4:3 spawns" the game's simulation is untouched (the hooks that change it are off).  The objects the
  * original window has not created yet are drawn from the stage's spawn tables, host side: the game's own
@@ -175,6 +177,7 @@ uint64_t mm2_preview_stat(int which);    /* 0 isolated scopes, 1 entries drawn, 
 void mm2_game_configure(int enabled);
 void mm2_game_reset(void);
 void mm2_game_frame_end(void);
+void mm2_game_actor_abort(void);
 /* The live view window in world X: [left, left + width) for the current frame. */
 void mm2_game_view(int *left, int *right);
 extern int g_mm2_view_width;   /* the SIMULATION width: spawning, culling and the object frames use it.  It is the

@@ -2,6 +2,7 @@
 #include "mm2_coop.h"
 #include "mm2_coop_menu.h"
 #include "mm2_coop_weapons.h"
+#include "mm2_coop_overflow.h"
 #include "mm2_bp.h"
 #include "mm2_proto.h"
 #include "mm2_ws.h"
@@ -50,6 +51,7 @@ static int s_view;
 static int s_roster;
 static uint16_t s_addr[MAX_PERSONAL];
 static int s_count;
+static uint16_t s_stand_triggers;
 static uint16_t s_index[2048];
 /* Bounded QA preconditions for personal RAM, like the host's scheduled POKE. */
 static struct {uint32_t frame;uint16_t addr;uint8_t seat,value;} s_test_pokes[32];
@@ -66,7 +68,17 @@ static void change_anchor(int next);
 int mm2_coop_enabled(void) { return s_on; }
 int mm2_coop_seat(void) { return s_on ? C.current : 0; }
 int mm2_coop_world_stage(void) {return s_on && C.initialized && C.scene_active?C.stage:RAM(Z_stage);}
+int mm2_coop_scene_active(void) {return s_on && C.scene_active;}
+int mm2_coop_independent(void) {return s_on && s_view!=0;}
+int mm2_coop_simulation_width(void) {return mm2_coop_independent()?256:cyc_video_width();}
 int mm2_coop_character(int seat) { return s_roster ^ (seat&1); }
+int mm2_coop_view_present(int seat) {
+    if(!s_on || !C.initialized || seat<0 || seat>1)return 0;
+    const Player *p=&C.players[seat];
+    if(p->dead || p->teleport==TELE_HIDDEN)return 0;
+    if(p->teleport==TELE_OUT || p->teleport==TELE_IN || p->teleport==TELE_OPEN)return 1;
+    return !((C.transport|C.withdrawn)&(1u<<seat)) && (mm2_coop_read(seat,A_obj_flag)&OBJ_EXISTS)!=0;
+}
 int mm2_coop_camera_seat(int seat) {
     if(C.initialized && C.wiping)return C.anchor;
     const Player *p=&C.players[seat];
@@ -225,6 +237,8 @@ static int team_unavailable(void) {
 }
 static void begin_wipe(void) {
     if(C.wiping)return;
+    mm2_coop_overflow_abort();
+    mm2_game_actor_abort();
     /* Death replaces the enemy's caller and eventually resets the CPU stack.
      * Its AI projection must not later restore a pre-death player/timer. */
     C.anchor=C.current;C.ai_active=C.ai_depth=0;
@@ -410,6 +424,7 @@ static int private_pit(void) {
 static int collision_hook_allowed(const char *id,int mode) {
     if(!strcmp(id,"mm2.coop.death"))return 1;
     if(!strcmp(id,"mm2.coop.item-ride"))return mode==1;
+    if(mode==1 && !strncmp(id,"mm2.widescreen.stand-",21))return 1;
     return mode==2 && (!strncmp(id,"mm2.proto.damage-",17) || !strcmp(id,"mm2.proto.recoil") ||
         !strcmp(id,"mm2.proto.shield") || !strcmp(id,"mm2.bp.contact") || !strncmp(id,"mm2.bp.hit-",11));
 }
@@ -441,6 +456,8 @@ static int controller_hooks(int enable) {
 }
 static int player_call(uint16_t routine,CycModRegs *regs,int projectile_view,uint8_t *scroll) {
     if(scroll)*scroll=0;
+    uint8_t stand_before[16];
+    for(int k=0;k<16;k++)stand_before[k]=RAM((uint16_t)(A_obj_temp+16+k));
     if(!cyc_mod_isolate_begin())return 0;
     if(projectile_view) {
         int x=(RAM(A_obj_screen)<<8)|RAM(A_obj_x),cam=x-128;
@@ -472,6 +489,11 @@ static int player_call(uint16_t routine,CycModRegs *regs,int projectile_view,uin
     if(ok) {
         for(int i=0;i<s_count;i++)result[i]=RAM(s_addr[i]);
         count=RAM(0x66);memcpy(sound,mm2_bp_ram+0x580,16);
+        if(routine==0x84F9)for(int k=0;k<16;k++) {
+            int slot=16+k;
+            if((RAM((uint16_t)(A_obj_flag+slot))&OBJ_EXISTS) && RAM((uint16_t)(A_obj_ptr+slot))==0x13 &&
+                RAM((uint16_t)(A_obj_temp+slot))==(uint8_t)(stand_before[k]+1))s_stand_triggers|=(uint16_t)(1u<<k);
+        }
     }
     cyc_mod_isolate_end();
     /* Native terrain queries switch MMC1 banks. Their device effects remain
@@ -790,6 +812,7 @@ int mm2_coop_dispatch(void) {
     int other=C.anchor^1;Player *p=&C.players[other];
     uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);
     CycModRegs regs,original;cyc_mod_regs(&original);regs=original;
+    s_stand_triggers=0;
     s_inside=1;C.current=(uint8_t)other;
     project(p);controls(p);
     mm2_coop_stop_controller();
@@ -818,7 +841,16 @@ int mm2_coop_dispatch(void) {
         ok=player_call(trajectory,&regs,1,NULL);
     }
     if (ok) {capture(p);C.updates++;} else C.failures++;
-    restore_ram(saved,1);C.current=C.anchor;s_inside=0;
+    restore_ram(saved,1);
+    /* The native standing test increments a drop platform's trigger. Keep
+     * that shared result from the personal controller, without committing
+     * its speculative terrain/camera/stack writes. */
+    for(int k=0;k<16;k++)if(s_stand_triggers&(1u<<k)) {
+        int slot=16+k;
+        if((RAM((uint16_t)(A_obj_flag+slot))&OBJ_EXISTS) && RAM((uint16_t)(A_obj_ptr+slot))==0x13)
+            POKE((uint16_t)(A_obj_temp+slot),(uint8_t)(RAM((uint16_t)(A_obj_temp+slot))+1));
+    }
+    s_stand_triggers=0;C.current=C.anchor;s_inside=0;
     for(int slot=2;slot<=4;slot++)if(s_item_contacts&(1u<<slot))
         POKE((uint16_t)(A_obj_temp+slot),(uint8_t)(RAM((uint16_t)(A_obj_temp+slot))|0x80));
     s_item_contacts=0;

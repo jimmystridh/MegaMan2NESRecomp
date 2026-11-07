@@ -1,0 +1,22 @@
+# Authored Bubble drop platforms beyond the native anchor viewport.
+# Split view; --coop-test-poke=1580:2:0440:03 and :0460:20, :04A0:50,
+# :004B:FF place P2 above record4. Observe landing, trigger and native fall.
+INCLUDE boot_to_select.route
+850 HOLD 002A 01
+860 START
+861 HOLD 002A 03
+866 -
+886 UNHOLD 002A
+886 HOLD 00A8 09
+1540 -
+1580 HOLD 0014 00
+1580 HOLD 0015 04
+1580 HOLD 0038 00
+1580 HOLD 001F 00
+1580 HOLD 0020 01
+1580 HOLD 0440 01
+1580 HOLD 0460 80
+1580 HOLD 04A0 80
+1580 HOLD 004B FF
+1580 HOLD 06C0 1C
+1620 -

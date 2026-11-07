@@ -1,0 +1,24 @@
+# Natural Air Goblin/Pipi encounter through two complete egg-hatch cycles.
+# Split view. P2 personal pokes at1580:0440=07,0460=90,04A0=80,004B=FF.
+# Set P2 04A0=28 every20 frames from1600 through2040 to keep the observer alive.
+INCLUDE boot_to_select.route
+850 HOLD 002A 01
+860 START
+861 HOLD 002A 01
+866 -
+886 UNHOLD 002A
+886 HOLD 00A8 09
+1540 -
+1580 HOLD 0014 00
+1580 HOLD 0015 09
+1580 HOLD 0038 00
+1580 HOLD 001F 40
+1580 HOLD 0020 01
+1580 HOLD 0440 01
+1580 HOLD 0460 C0
+1580 HOLD 04A0 80
+1580 HOLD 004B FF
+1580 HOLD 06C0 1C
+1645 SAVESTATE coop_hatch_pending
+1646 SAVESTATE coop_hatch_updated
+2060 -

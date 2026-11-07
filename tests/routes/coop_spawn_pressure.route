@@ -1,0 +1,22 @@
+# Two separated Anko encounters in the same authored Bubble section.
+# Split view; additionally set P2 personal 0440=0D,0460=F0,04A0=80,004B=FF
+# at frame1580 with --coop-test-poke. The live native AI creates the children.
+INCLUDE boot_to_select.route
+850 HOLD 002A 01
+860 START
+861 HOLD 002A 03
+866 -
+886 UNHOLD 002A
+886 HOLD 00A8 09
+1540 -
+1580 HOLD 0014 08
+1580 HOLD 0015 0E
+1580 HOLD 0038 04
+1580 HOLD 001F E0
+1580 HOLD 0020 08
+1580 HOLD 0440 09
+1580 HOLD 0460 60
+1580 HOLD 04A0 80
+1580 HOLD 004B FF
+1580 HOLD 06C0 1C
+1620 -

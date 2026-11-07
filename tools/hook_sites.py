@@ -32,6 +32,11 @@ SITES = [
     ('mm2.widescreen.sprites-done', 0xCCE5, '_draw_sprites_done: the game has built its OAM page ($06 = next free index)'),
     ('mm2.widescreen.oam-dma', 0xD019, 'nmi: STA OAM_DMA, the OAM page is final (latch the wide list)'),
     ('mm2.widescreen.find-objects', 0xD670, '_find_objects: spawn window computed in $08-$0B (widen it)'),
+    ('mm2.coop.find-objects', 0xD658, 'co-op authored activation before the stage-bank switch'),
+    ('mm2.coop.enemies-loop', 0x925B, 'native actor processing epoch'),
+    ('mm2.coop.world-clean', 0x9220, 'native transition cleanup also clears overflow children'),
+    ('mm2.coop.world-allocate', 0xDA43, 'preserve anonymous Copipi when the native pool fills'),
+    ('mm2.coop.world-count', 0x96CF, 'count overflow Copipi in native generator limits'),
     ('mm2.widescreen.init-checkpoint', 0xC4CD, '_init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)'),
     # a hook runs BEFORE its instruction: these two are the LDY/LDA after `STA $2F`, so $2E/$2F are final
     ('mm2.widescreen.enemy-a', 0x9283, '_run_enemies_ai: after STA $2F, slot X is about to dispatch ($2E/$2F computed from the camera)'),
