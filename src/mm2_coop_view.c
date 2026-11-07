@@ -6,9 +6,13 @@
 #include "cyc_render.h"
 #include "mod_savestate.h"
 #include <string.h>
+#include <stdio.h>
 
 static uint8_t s_meters[2][2][8*56],s_heads[2][24*16],s_boss[8*56];
 static int s_hud_valid,s_boss_on;
+int mm2_coop_view_json(char *out,int cap) {
+    return snprintf(out,cap,"\"coop_view\":{\"hud_valid\":%d}",s_hud_valid);
+}
 static uint32_t s_panel[2][256*240];
 static uint8_t s_opaque[256*240];
 void mm2_coop_view_reset(void) {s_hud_valid=s_boss_on=0;}
@@ -105,7 +109,7 @@ static void pixel(uint32_t *out,int W,int H,int x,int y,uint32_t color) {
 }
 static void glyph(uint32_t *out,int W,int H,int x,int y,char c,uint32_t color) {
     static const char chars[]="P12H A W B Q F M C3";
-    static const uint16_t bits[]={0x7B6C,0x2492,0x73E7,0x5BED,0,0x7BED,0,0x5BFD,0,0x6BAE,0,0x7BE3,0,0x79A4,0,0x5FED,0,0x7927,0x73CF};
+    static const uint16_t bits[]={0x7BE4,0x2C97,0x73E7,0x5BED,0,0x7BED,0,0x5BFD,0,0x6BAE,0,0x7BE3,0,0x79A4,0,0x5FED,0,0x7927,0x73CF};
     const char *p=strchr(chars,c);if(!p)return;unsigned mask=bits[p-chars];
     for(int r=0;r<5;r++)for(int col=0;col<3;col++)if(mask&(1u<<(14-r*3-col)))pixel(out,W,H,x+col,y+r,color);
 }
@@ -116,7 +120,8 @@ void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
         if(own>=0&&seat!=own)continue;
         int top=8+(own<0?seat*88:0);
         uint32_t accent=seat?0xFFFF5050:0xFF50A8FF;
-        for(int y=0;y<9;y++)for(int x=0;x<24;x++)pixel(out,W,H,6+x,top+y,0xFF000000);
+        /* Keep native white meter tiles and the portrait distinct from terrain. */
+        for(int y=0;y<86;y++)for(int x=0;x<32;x++)pixel(out,W,H,4+x,top+y,0xFF000000);
         glyph(out,W,H,9,top+2,'P',accent);glyph(out,W,H,15,top+2,seat?'2':'1',0xFFFFFFFF);
         for(int meter=0;meter<2;meter++)for(int y=0;y<56;y++)for(int x=0;x<8;x++) {
             int v=s_meters[seat][meter][y*8+x];

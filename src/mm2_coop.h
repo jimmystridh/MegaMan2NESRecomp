@@ -16,5 +16,6 @@ int mm2_coop_view_mode(void);
 void mm2_coop_view_register(void);
 void mm2_coop_view_reset(void);
 int mm2_coop_json(char *out, int cap);
+int mm2_coop_view_json(char *out, int cap);
 void mm2_coop_register(void);
 const struct CycHostExtras *mm2_coop_extras(void);

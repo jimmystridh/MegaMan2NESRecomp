@@ -373,10 +373,16 @@ static void log_state(void) {
 static void tcp_state(int id, const char *line) {
     (void)line;
     char f[1024];
-    int n = snprintf(f, sizeof f, "\"slide_on\":%d,\"charge_on\":%d,", g_bp.slide, g_bp.charge);
+    int n = snprintf(f, sizeof f, "\"slide_on\":%d,\"charge_on\":%d,\"player\":[%u,%u],", g_bp.slide, g_bp.charge,RAM(A_obj_x),RAM(A_obj_y));
     n += mm2_slide_json(f + n, (int)sizeof f - n);
     f[n++] = ',';
     n += mm2_charge_json(f + n, (int)sizeof f - n);
+    f[n++] = ',';
+    n += mm2_coop_json(f + n, (int)sizeof f - n);
+    f[n++] = ',';
+    n += mm2_weapons_json(f + n, (int)sizeof f - n);
+    f[n++] = ',';
+    n += mm2_coop_view_json(f + n, (int)sizeof f - n);
     f[n] = 0;
     cyc_tcp_ok(id, f);
 }
