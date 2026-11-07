@@ -1,3 +1,8 @@
+#include "mm2_net.h"
+#ifdef NESRECOMP_NET
+#include "cyc_net.h"
+#include "nes_netplay.h"
+#endif
 /*
  * mm2_bp_core.c - the backports' configuration, host callbacks and records.
  *
@@ -109,12 +114,14 @@ static void features_apply(void) {
 }
 
 void mm2_bp_set_feature(int which, int enabled) {
+    if(mm2_net_locked())return;
     if (which < 0 || which > 1) return;
     s_requested[which] = enabled != 0;
     features_apply();
 }
 
 void mm2_bp_reset_features(void) {
+    if(mm2_net_locked())return;
     memset(s_requested, 0, sizeof s_requested);
     mm2_slide_configure(0);
     mm2_charge_configure(0);
@@ -340,6 +347,9 @@ static void log_state(void) {
     char buf[8192];
     int n = snprintf(buf, sizeof buf, "{\"frame\":%llu,\"status\":%u,\"x\":%u,\"y\":%u,\"flag\":%u,\"hp\":%u,\"bhp\":%u,\"ai\":%u,\"scr\":%u,\"sx\":%u,\"lad\":%u,", (unsigned long long)s_frame,
                      RAM(Z_status), RAM(A_obj_x), RAM(A_obj_y), RAM(A_obj_flag), RAM(A_obj_hp), RAM(A_obj_hp + 1), RAM(Z_boss_ai), RAM(A_obj_screen), (unsigned)((RAM(A_obj_x) - RAM(Z_scroll_x)) & 255), RAM(Z_ladder));
+#ifdef NESRECOMP_NET
+    n += snprintf(buf+n,(size_t)sizeof buf-n,"\"net\":[%u,%d],",nes_netplay_sim_tick(),(int)cyc_net_replaying());
+#endif
     n += mm2_slide_json(buf + n, (int)sizeof buf - n);
     buf[n++] = ',';
     n += mm2_charge_json(buf + n, (int)sizeof buf - n);

@@ -11,6 +11,7 @@
 #include "mm2_coop.h"
 #include "mm2_coop_spawn.h"
 #include "mm2_coop_overflow.h"
+#include "mm2_net.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,7 +85,7 @@ void mm2_game_view(int *left, int *right) {
     int w = g_mm2_view_width;
     int run_left = mm2_run_left(RAM(RAM_zstart_scrolling_mapset));
     int run_right = mm2_run_right(RAM(RAM_zend_scrolling_mapset));
-    if(mm2_coop_enabled() && !mm2_coop_view_mode()) {
+    if(mm2_coop_enabled() && !mm2_coop_independent()) {
         int vl=mm2_coop_shared_left(cam,w,run_left,run_right);
         *left=vl<run_left?run_left:vl;*right=vl+w-1;
         if(*right>=run_right)*right=run_right-1;
@@ -593,6 +594,7 @@ static void sync_sites(void) {
 void mm2_game_frame_begin(int window_width) {
     sync_sites();
     if (!s_enabled) { g_mm2_view_width = 256; s_sim_reset = 0; mm2_preview_clear(); return; }
+    if(mm2_net_sealed()){g_mm2_view_width=mm2_coop_simulation_width();s_sim_reset=0;mm2_preview_update();return;}
     if (g_mm2_spawns == MM2_SPAWN_CLASSIC) g_mm2_view_width = window_width;
     else if (s_sim_reset || window_width > g_mm2_view_width) g_mm2_view_width = window_width;
     s_sim_reset = 0;

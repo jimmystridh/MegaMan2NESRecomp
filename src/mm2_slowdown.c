@@ -1,3 +1,4 @@
+#include "mm2_net.h"
 /*
  * mm2_slowdown.c - the slowdown reduction (extra CPU time per frame) and the lag meter.
  *
@@ -70,6 +71,7 @@ static void apply(void) {
 }
 
 void mm2_slowdown_set(unsigned lines) {
+    if(mm2_net_locked())return;
     s_lines = lines > 262 ? 262 : lines;
     apply();
 }
@@ -128,8 +130,7 @@ static bool x_option(void *ctx, const char *name, const char *value) {
             if (*value == 0 || *end || v < 0 || v > 262) return false;
             n = (unsigned)v;
         }
-        s_lines = n;
-        apply();
+        mm2_slowdown_set(n);
         return true;
     }
     if (!strcmp(name, "--mm2-lag-log")) {
@@ -151,6 +152,7 @@ static bool x_option(void *ctx, const char *name, const char *value) {
 static void tcp_slowdown(int id, const char *line) {
     bool enabled;
     if (cyc_tcp_bool(line, "enabled", &enabled)) {
+        if(mm2_net_locked()){cyc_tcp_err(id,"session profile is sealed");return;}
         if (!cyc_set_extra_scanlines(enabled ? MM2_SLOWDOWN_LINES : 0u)) { cyc_tcp_err(id, "CPU budget enhancement unavailable"); return; }
         s_lines = enabled ? MM2_SLOWDOWN_LINES : 0u;
     }

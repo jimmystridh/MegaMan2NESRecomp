@@ -1,3 +1,4 @@
+#include "mm2_net.h"
 /* Host L/R actions select acquired weapons through the game's mod adapter. */
 #include "mm2_weapons.h"
 #include "mm2_coop.h"
@@ -26,6 +27,7 @@ static WeaponState s_players[2];
 #define W (s_players[mm2_coop_seat()])
 int mm2_weapons_enabled(void) { return s_on; }
 void mm2_weapons_set(int enabled) {
+    if(mm2_net_locked())return;
     s_on = enabled != 0;
     W.pending = W.previous = 0;
     nes_mod_set_local_only("Quick weapon switching", s_on);

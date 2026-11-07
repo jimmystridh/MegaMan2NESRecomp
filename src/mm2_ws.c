@@ -5,6 +5,8 @@
 #include "mm2_ws.h"
 #include "mm2_proto.h"
 #include "mm2_coop.h"
+#include "mm2_coop_menu.h"
+#include "mm2_net.h"
 
 #include "cyc_host_extras.h"
 #include "cyc_render.h"
@@ -345,7 +347,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     s_c.run_left = run_left;
     s_c.run_right = run_right;
     cyc_render_set_native_origin(nx0);
-    if (!vertical && !menu) mm2_world_sync(f->stage, cam);     /* the menu's window must not be remembered as terrain */
+    if (!vertical && !menu && !mm2_coop_enabled()) mm2_world_sync(f->stage, cam);     /* the menu's window must not be remembered as terrain */
 
     uint32_t colors[4][4];
     uint32_t backdrop = cyc_render_color(0);
@@ -450,11 +452,13 @@ static void apply(void) {
 void mm2_ws_refresh(void) { apply(); }
 
 void mm2_noflicker_set(int enabled) {
+    if(mm2_net_locked())return;
     g_mm2_flicker_free = enabled != 0;
     apply();
 }
 
 void mm2_ws_set_mod_enabled(int enabled) {
+    if(mm2_net_locked())return;
     g_mm2_enabled = enabled != 0;
     if (!g_mm2_enabled) {
         s_aspect = NES_VIDEO_FIT;
@@ -465,6 +469,7 @@ void mm2_ws_set_mod_enabled(int enabled) {
 }
 
 void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud) {
+    if(mm2_net_locked())return;
     int value;
     if (aspect && nes_video_geometry_parse(aspect, &value) && value != NES_VIDEO_STOCK) s_aspect = value;
     g_mm2_spawns = spawns && !strcmp(spawns, "classic") ? MM2_SPAWN_CLASSIC : MM2_SPAWN_WIDENED;
@@ -523,6 +528,7 @@ static void x_power_on(void *ctx) {
     (void)ctx;
     mm2_ram = cyc_cpu_ram();
     mm2_world_init();
+    mm2_world_reset();
     mm2_sprites_reset();
     mm2_game_reset();
     memset(&s_c, 0, sizeof s_c);
@@ -533,7 +539,7 @@ static void x_power_on(void *ctx) {
 
 static void x_frame_begin(void *ctx) {
     (void)ctx;
-    mm2_game_frame_begin(g_mm2_enabled ? cyc_video_width() : 256);
+    mm2_game_frame_begin(mm2_net_sealed()?mm2_coop_simulation_width():(g_mm2_enabled ? cyc_video_width() : 256));
 }
 
 static void dump_parts(void) {
@@ -550,6 +556,9 @@ static void dump_parts(void) {
 
 static void x_frame_end(void *ctx) {
     (void)ctx;
+    if(mm2_coop_enabled() && g_mm2_frame.valid && g_mm2_frame.stage_on==MM2_SCENE_STAGE &&
+       !mm2_coop_menu_active() && !(g_mm2_frame.scroll_direction&1))
+        mm2_world_sync(g_mm2_frame.stage,mm2_coop_native_camera());
     dump_parts();
     if (g_mm2_enabled) mm2_game_frame_end();
     census_frame();
@@ -562,7 +571,7 @@ static void x_frame_end(void *ctx) {
 
 static void x_state_loaded(void *ctx) {
     (void)ctx;
-    mm2_world_reset();
+    if(mm2_coop_enabled())mm2_world_invalidate_presentation();else mm2_world_reset();
 }
 
 static const CycHostOption OPTIONS[] = {
@@ -672,6 +681,7 @@ static void tcp_state(int id, const char *line) {
 
 /* Test fixture: write CPU RAM (never a player feature). */
 static void tcp_poke(int id, const char *line) {
+    if(mm2_net_locked()){cyc_tcp_err(id,"session profile is sealed");return;}
     long addr = -1, value = -1;
     if (!cyc_tcp_long(line, "addr", &addr) || !cyc_tcp_long(line, "value", &value) || value < 0 || value > 255 ||
         !cyc_mod_poke((uint16_t)addr, (uint8_t)value)) {
@@ -713,6 +723,7 @@ void mm2_ws_precompose(void) {
 const CycHostExtras *mm2_ws_extras(void) { return &EXTRAS; }
 
 void mm2_ws_register(void) {
+    mm2_world_register_state();
     mm2_sprites_register();
     mm2_game_register();
 }

@@ -2,6 +2,10 @@
  * pixels and palettes are decoded from the player's selected PNG at launch. */
 #include "mm2_proto.h"
 #include "mm2_coop.h"
+#include "mm2_net.h"
+#ifdef NESRECOMP_NET
+#include "nes_netplay_identity.h"
+#endif
 #include "mm2_bp.h"
 #include "cyc_host_extras.h"
 #include "cyc_render.h"
@@ -44,6 +48,9 @@ typedef struct {
     uint64_t blocked, damage_hits, shot_limit;
 } ProtoState;
 static ProtoState S;
+static uint8_t s_source_hash[32];
+void mm2_proto_settings(uint8_t out[5]) {out[0]=(uint8_t)s_on;memcpy(out+1,&s_config,4);}
+int mm2_proto_source_hash(uint8_t out[32]) {if(!s_loaded)return 0;memcpy(out,s_source_hash,32);return 1;}
 static unsigned s_last_hit[6], s_last_recoil[2]; /* diagnostics, never simulation input */
 int mm2_scene_get(void);
 
@@ -130,6 +137,9 @@ int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap) 
     if (!ok || s_ncolors != 6) { snprintf(why, cap, "Unsupported character sheet palette or layout"); return 0; }
     if (!mm4_donor_load(donor, why, cap)) return 0;
     for (int i = 0; i < s_ntiles; i++) mm2_tp_define(MM2_TK_CHARACTER + i, s_tiles[i]);
+#ifdef NESRECOMP_NET
+    nes_sha256(encoded,bytes,s_source_hash);
+#endif
     s_loaded = 1;
     return 1;
 }
@@ -401,6 +411,7 @@ static const Site SITES[] = {
 };
 
 void mm2_proto_set(int enabled, int shield, int damage, int recoil, int shots) {
+    if(mm2_net_locked())return;
     if (enabled && !s_on) S.selected = 1;
     if (!enabled && s_on && S.teleport) { S.teleport = 0; POKE(Z_invincible, S.invincible); }
     if (!enabled && s_on) mm2_tp_release_range(MM2_TK_CHARACTER, MM2_TP_KEYS - MM2_TK_CHARACTER);

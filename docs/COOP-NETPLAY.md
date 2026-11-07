@@ -1,0 +1,34 @@
+# Co-op settings and netplay
+
+Enable **Play as Proto Man**, provide its existing external sprite-sheet
+and Mega Man 4 sources, then enable **Two players**. No second asset prompt
+or bundled artwork is needed. Player one may be Mega Man or Proto Man.
+The feature remains off by default.
+
+Shared screen uses one simulation rectangle. Independent mode uses two
+fixed 256-pixel rectangles; split screen, player-one view and player-two
+view are local presentation choices. Each peer keeps its own view. Online
+shared width is fixed by the host before the first frame, so local resizing
+does not change enemy activation or shared-screen movement limits.
+
+**Online controls** chooses **Player 1 bindings** or **Player 2 bindings**
+from Controls. Its default follows the local seat: host uses player one's
+bindings and guest uses player two's bindings. Assign the controller and
+keyboard to those rows in Controls. This
+local choice is fixed before the match and never combines players' inputs.
+Offline controller/keyboard assignment is unchanged.
+
+The host seals character/stats, slide/charge, weapon switching, widescreen
+simulation options, flicker removal, CPU timing and exact source hashes.
+Peers read their own selected files; no ROM, artwork or local path is sent.
+The room requires exactly two occupied player seats. A room with co-op off,
+unavailable sources or an unsupported active feature is refused. Online
+spectators are currently unsupported by this co-op profile; a dead player's
+view of the surviving partner is separate and remains available.
+
+The networking build option is `MM2_ENABLE_NETPLAY`. The co-op simulation
+profile remains local-only unless `MM2_NETPLAY_QUALIFIED` is enabled by a
+qualified build. Disposable test targets may additionally enable
+`MM2_NETPLAY_TEST_BOOT` for exact, current-build preadmission fixtures;
+production builds never read that fixture environment variable and continue
+to reject local save-state loads during an online match.

@@ -41,6 +41,7 @@ endif()
 
 # Host-side sources of the mods (each mod's own files; merged by src/mm2_host.c).
 set(MM2_HOST_EXTRAS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_net.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_coop.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_coop_menu.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/mm2_coop_weapons.c"
@@ -90,3 +91,18 @@ add_custom_command(TARGET MegaMan2Recomp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded" "$<TARGET_FILE_DIR:MegaMan2Recomp>/mods"
     COMMENT "Staging the preloaded mod packages")
+
+option(MM2_ENABLE_NETPLAY "Build the shared rollback netplay and lobby" ON)
+option(MM2_NETPLAY_QUALIFIED "Enable the qualified MM2 simulation profile" OFF)
+if(MM2_ENABLE_NETPLAY OR NESRECOMP_ENABLE_NET)
+    nesrecomp_enable_recomp_net(MegaMan2Recomp)
+    if(MM2_NETPLAY_QUALIFIED)
+        target_compile_definitions(MegaMan2Recomp PRIVATE MM2_NETPLAY_QUALIFIED=1)
+    endif()
+endif()
+
+# Disposable rollback fixtures never enter a production build.
+option(MM2_NETPLAY_TEST_BOOT "Allow exact current-build preadmission QA fixtures" OFF)
+if(MM2_NETPLAY_TEST_BOOT)
+    set_property(SOURCE "${NESRECOMP_ROOT}/runner/cyc/cyc_net.c" APPEND PROPERTY COMPILE_DEFINITIONS NESRECOMP_NET_TEST_BOOT=1)
+endif()

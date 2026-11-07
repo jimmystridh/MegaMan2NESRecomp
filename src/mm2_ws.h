@@ -72,6 +72,8 @@ bool mm2_world_init(void);
 bool mm2_world_ready(void);
 /* The remembered native picture (see mm2_ws_world.c): sync from the window, read with the shadow. */
 void mm2_world_reset(void);
+void mm2_world_invalidate_presentation(void);
+void mm2_world_register_state(void);
 uint64_t mm2_world_generation(void);
 void mm2_world_sync(int stage, int cam);
 bool mm2_world_shadow_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette);

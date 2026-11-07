@@ -78,3 +78,59 @@ type = "integer"
 default = 2
 min = 1
 max = 3
+
+[[option]]
+feature = "protoman"
+id = "two-player"
+label = "Two players"
+type = "boolean"
+default = false
+description = "Play together as Mega Man and Proto Man. Hold Select for 1.5 seconds to teleport out; press Select to return when safe. Assign each player's controller or keyboard in Controls."
+
+[[option]]
+feature = "protoman"
+id = "coop-view"
+label = "Two-player view"
+type = "choice"
+default = "shared"
+[[option.choice]]
+value = "shared"
+label = "Shared screen"
+[[option.choice]]
+value = "split"
+label = "Independent split screen"
+[[option.choice]]
+value = "p1"
+label = "Independent: player one"
+[[option.choice]]
+value = "p2"
+label = "Independent: player two"
+
+[[option]]
+feature = "protoman"
+id = "player-one"
+label = "Player one character"
+type = "choice"
+default = "megaman"
+[[option.choice]]
+value = "megaman"
+label = "Mega Man"
+[[option.choice]]
+value = "protoman"
+label = "Proto Man"
+[[option]]
+feature = "protoman"
+id = "online-input"
+label = "Online controls"
+type = "choice"
+default = "seat"
+description = "Choose the local binding row in Controls. The default follows your room seat; configure controller or keyboard bindings in Controls."
+[[option.choice]]
+value = "seat"
+label = "My seat's bindings"
+[[option.choice]]
+value = "device1"
+label = "Player 1 bindings"
+[[option.choice]]
+value = "device2"
+label = "Player 2 bindings"

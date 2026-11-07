@@ -11,6 +11,7 @@
 #include "mm2_proto.h"
 #include "mm2_weapons.h"
 #include "mm2_coop.h"
+#include "mm2_net.h"
 #include "mm2_coop_menu.h"
 
 #include <stdlib.h>
@@ -61,7 +62,7 @@ static void m_input(void *ctx, uint8_t b[2]) { (void)ctx; EACH(if (s_part[i]->in
 static void m_event(void *ctx, const void *e, int p) { (void)ctx; EACH(if (s_part[i]->event) s_part[i]->event(s_part[i]->ctx, e, p)) }
 
 static bool m_option(void *ctx, const char *name, const char *value) {
-    (void)ctx;
+    (void)ctx;mm2_net_note_option(name);
     for (int i = 0; i < s_parts; i++) {
         const CycHostExtras *x = s_part[i];
         if (!x->option) continue;

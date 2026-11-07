@@ -1,3 +1,4 @@
+#include "mm2_coop.h"
 /* mm2_ws_world.c - the stage map as the game streams it, and the visible window.
  *
  * Each stage lives in the switchable bank (stage & 7): 256 32x32 blocks of four
@@ -10,6 +11,7 @@
  * for any world column so the margins show what the camera will reach. */
 #include "mm2_ws.h"
 #include "cyc_render.h"
+#include "mod_savestate.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -47,10 +49,13 @@ static int     s_sh_stage = -1;
 
 static uint64_t s_gen;
 uint64_t mm2_world_generation(void) { return s_gen; }
+void mm2_world_invalidate_presentation(void){s_gen++;}
 
 void mm2_world_reset(void) {
     s_gen++;
     memset(s_sh_seen, 0, sizeof s_sh_seen);
+    memset(s_sh_tile, 0, sizeof s_sh_tile);
+    memset(s_sh_pal, 0, sizeof s_sh_pal);
     s_sh_stage = -1;
 }
 
@@ -183,4 +188,33 @@ int mm2_view_left(int cam, int width, int run_left, int run_right, int *native_x
     if (x0 > width - 256) { left = cam - (width - 256); x0 = width - 256; }
     if (native_x0) *native_x0 = x0;
     return left;
+}
+
+typedef struct {
+    char magic[4];int32_t stage;
+    uint8_t tile[SH_COLS][30],pal[SH_COLS][30],seen[SH_COLS];
+} WorldRecord;
+static int world_get(uint8_t *out,int cap) {
+    if(cap<sizeof(WorldRecord))return -1;
+    static WorldRecord r;memset(&r,0,sizeof r);memcpy(r.magic,"WT01",4);r.stage=-1;
+    if(mm2_coop_enabled()){r.stage=s_sh_stage;memcpy(r.tile,s_sh_tile,sizeof s_sh_tile);memcpy(r.pal,s_sh_pal,sizeof s_sh_pal);memcpy(r.seen,s_sh_seen,sizeof s_sh_seen);}
+    memcpy(out,&r,sizeof r);return sizeof r;
+}
+static int world_valid(const uint8_t *in,int len) {
+    if(!in||len!=sizeof(WorldRecord))return 0;
+    static WorldRecord copy;memcpy(&copy,in,sizeof copy);const WorldRecord *r=&copy;
+    if(memcmp(r->magic,"WT01",4)||r->stage < -1||r->stage>15)return 0;
+    for(int c=0;c<SH_COLS;c++) {
+        if(r->seen[c]>1||(r->stage<0&&r->seen[c]))return 0;
+        for(int y=0;y<30;y++)if(r->pal[c][y]>3)return 0;
+    }
+    return 1;
+}
+static int world_set(const uint8_t *in,int len) {
+    if(!world_valid(in,len))return 0;static WorldRecord copy;memcpy(&copy,in,sizeof copy);const WorldRecord *r=&copy;
+    s_sh_stage=r->stage;memcpy(s_sh_tile,r->tile,sizeof s_sh_tile);memcpy(s_sh_pal,r->pal,sizeof s_sh_pal);memcpy(s_sh_seen,r->seen,sizeof s_sh_seen);return 1;
+}
+void mm2_world_register_state(void) {
+    nes_mod_register_savestate_hook("mm2.world",world_get,world_set);
+    nes_mod_register_savestate_validator("mm2.world",world_valid);
 }

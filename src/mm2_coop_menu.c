@@ -53,7 +53,7 @@ static int menu_hook(uint16_t addr) {
         int resume=(M.held[M.owner]&~M.previous[M.owner]&BTN_START)!=0,changed=0;
         for(int seat=0;seat<2;seat++) {
             uint8_t held=M.held[seat],fresh=(uint8_t)(held&~M.previous[seat]);
-            int allowed=(mm2_coop_view_mode()!=0 || seat==M.owner) && mm2_coop_menu_ready(seat);
+            int allowed=(mm2_coop_independent() || seat==M.owner) && mm2_coop_menu_ready(seat);
             if(allowed && !resume) {
                 int direction=(held&BTN_UP)?-1:(held&BTN_DOWN)?1:0;
                 if((held&(BTN_UP|BTN_DOWN))==(BTN_UP|BTN_DOWN))direction=0;
