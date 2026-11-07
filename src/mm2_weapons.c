@@ -55,7 +55,7 @@ void mm2_weapons_dispatch(void) {
     for (int i = 0; i < 256; i++)
         mm2_tp_native_poke((uint16_t)(0x900 + i), mm2_world_prg_byte(next < 9 ? 5 : 0, (uint16_t)(high * 256 + i)));
     for (int i = 1; i < 4; i++)
-        POKE((uint16_t)(A_palette + 0x10 + i), mm2_world_prg_byte(15, (uint16_t)(0xD302 + next * 4 + i)));
+        POKE((uint16_t)(A_palette + 0x10 + i), cyc_mod_peek((uint16_t)(0xD302 + next * 4 + i)));
     int q = RAM(0x66);
     if (q < 16) { POKE((uint16_t)(0x580 + q), 0x2F); POKE(0x66, (uint8_t)(q + 1)); }
     W.changes++;
@@ -88,8 +88,8 @@ void mm2_weapons_register(void) {
     nes_mod_register_savestate_validator("mm2.weapons", valid);
 }
 int mm2_weapons_json(char *out, int cap) {
-    return snprintf(out, (size_t)cap, "\"weapons\":{\"on\":%d,\"id\":%u,\"held\":%u,\"changes\":%llu}",
-        s_on, RAM(Z_weapon), W.previous, (unsigned long long)W.changes);
+    return snprintf(out, (size_t)cap, "\"weapons\":{\"on\":%d,\"id\":%u,\"held\":%u,\"changes\":%llu,\"palette\":[%u,%u,%u]}",
+        s_on, RAM(Z_weapon), W.previous, (unsigned long long)W.changes,RAM(A_palette+0x11),RAM(A_palette+0x12),RAM(A_palette+0x13));
 }
 static bool option(void *ctx, const char *name, const char *value) {
     (void)ctx;
