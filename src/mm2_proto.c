@@ -42,6 +42,7 @@ static Pose s_poses[POSES];
 static uint32_t s_colors[6];
 static uint8_t s_tiles[MM2_TP_KEYS - MM2_TK_CHARACTER][16];
 static int s_ncolors, s_ntiles, s_loaded, s_on;
+static int s_start = 1;
 static struct { uint8_t shield, damage, recoil, shots; } s_config = {1,2,2,2};
 typedef struct {
     uint8_t magic[4], enabled, shield, damage, recoil, shots, pad;
@@ -56,6 +57,7 @@ static unsigned s_last_hit[6], s_last_recoil[2]; /* diagnostics, never simulatio
 int mm2_scene_get(void);
 
 int mm2_proto_available(void) { return s_on; }
+void mm2_proto_start_as(int proto) { s_start = proto != 0; }
 int mm2_proto_enabled(void) { return s_on && (mm2_coop_enabled() ? mm2_coop_character(mm2_coop_seat()) : S.selected); }
 int mm2_proto_composing(void) { return s_on && (mm2_coop_enabled() ? mm2_coop_character(mm2_coop_seat()) : (S.selected || S.teleport)); }
 int mm2_proto_teleporting(void) { return s_on && S.teleport; }
@@ -416,7 +418,7 @@ static const Site SITES[] = {
 
 void mm2_proto_set(int enabled, int shield, int damage, int recoil, int shots) {
     if(mm2_net_locked())return;
-    if (enabled && !s_on) S.selected = 1;
+    if (enabled && !s_on) S.selected = (uint8_t)s_start;
     if (!enabled && s_on && S.teleport) { S.teleport = 0; POKE(Z_invincible, S.invincible); }
     if (!enabled && s_on) mm2_tp_release_range(MM2_TK_CHARACTER, MM2_TP_KEYS - MM2_TK_CHARACTER);
     s_on = enabled && s_loaded;
@@ -450,7 +452,7 @@ static int record_set(const uint8_t *buf, int len) {
 }
 static void power_on(void *ctx) {
     (void)ctx; memset(&S, 0, sizeof S);
-    S.selected = s_on != 0;
+    S.selected = s_on && (mm2_coop_enabled() || s_start);
     memset(s_last_hit, 0, sizeof s_last_hit); memset(s_last_recoil, 0, sizeof s_last_recoil);
 }
 static void state_loaded(void *ctx) { (void)ctx; mm2_ws_refresh(); }
@@ -466,6 +468,10 @@ static const char *s_sheet;
 static bool option(void *ctx, const char *name, const char *value) {
     (void)ctx;
     if (!strcmp(name, "--proto-sheet")) { s_sheet = value; return 1; }
+    if (!strcmp(name, "--proto-start")) {
+        if (strcmp(value, "megaman") && strcmp(value, "protoman")) return 0;
+        mm2_proto_start_as(!strcmp(value, "protoman")); return 1;
+    }
     if (!strcmp(name, "--protoman")) {
         int on = strcmp(value, "off") && strcmp(value, "0");
         char why[160];
@@ -478,6 +484,7 @@ static bool option(void *ctx, const char *name, const char *value) {
 }
 static const CycHostOption OPTIONS[] = {
     {"--proto-sheet", true, "FILE: optional supported Proto Man PNG override (bundled by default)"},
+    {"--proto-start", true, "megaman|protoman: solo starting character; Select still swaps"},
     {"--protoman", true, "on|off: MM9-style Proto Man with bundled graphics"},
 };
 const CycHostExtras *mm2_proto_extras(void) {

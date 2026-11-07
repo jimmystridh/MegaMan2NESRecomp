@@ -1,7 +1,7 @@
 format_version = 1
 id = "mega-man-2-usa.character.protoman"
 version = "1.0.0"
-name = "Proto Man (Experimental)"
+name = "Proto Man"
 author = "NESRecomp; sprite sheet: Mister Man"
 description = "Play as Proto Man with an airborne shield, two buster shots, and double incoming damage and recoil. Character graphics are included. Select swaps characters in solo play; in co-op, hold Select to leave and press again to return safely. Sprite sheet ripped/edited by Mister Man (The Spriters Resource); original character graphics by Capcom. Only the separate slide and charged-buster mods require a Mega Man 4 ROM; their switches apply to both characters."
 license = "MIT (code); third-party artwork credited in assets/CREDITS.txt"
@@ -14,7 +14,7 @@ rom_crc32 = "0fcfc04d"
 
 [[feature]]
 id = "protoman"
-name = "Play as Proto Man"
+name = "Proto Man"
 description = "MM9-style abilities and drawbacks. MM2 weapons, items and progression remain available."
 group = "Gameplay"
 default_enabled = false
@@ -23,6 +23,20 @@ experimental = true
 [[plugin]]
 feature = "protoman"
 id = "mega-man-2-usa.character.protoman"
+
+[[option]]
+feature = "protoman"
+id = "start"
+label = "Starting character"
+description = "Choose who begins solo play. Select still teleports between both characters. Co-op chooses its roster separately."
+type = "choice"
+default = "protoman"
+[[option.choice]]
+value = "megaman"
+label = "Mega Man"
+[[option.choice]]
+value = "protoman"
+label = "Proto Man"
 
 [[option]]
 feature = "protoman"
@@ -57,59 +71,3 @@ type = "integer"
 default = 2
 min = 1
 max = 3
-
-[[option]]
-feature = "protoman"
-id = "two-player"
-label = "Two players"
-type = "boolean"
-default = false
-description = "Play together as Mega Man and Proto Man. Hold Select for 1.5 seconds to teleport out; press Select to return when safe. Assign each player's controller or keyboard in Controls."
-
-[[option]]
-feature = "protoman"
-id = "coop-view"
-label = "Two-player view"
-type = "choice"
-default = "shared"
-[[option.choice]]
-value = "shared"
-label = "Shared screen"
-[[option.choice]]
-value = "split"
-label = "Independent split screen"
-[[option.choice]]
-value = "p1"
-label = "Independent: player one"
-[[option.choice]]
-value = "p2"
-label = "Independent: player two"
-
-[[option]]
-feature = "protoman"
-id = "player-one"
-label = "Player one character"
-type = "choice"
-default = "megaman"
-[[option.choice]]
-value = "megaman"
-label = "Mega Man"
-[[option.choice]]
-value = "protoman"
-label = "Proto Man"
-[[option]]
-feature = "protoman"
-id = "online-input"
-label = "Online controls"
-type = "choice"
-default = "seat"
-description = "Choose the local binding row in Controls. The default follows your room seat; configure controller or keyboard bindings in Controls."
-[[option.choice]]
-value = "seat"
-label = "My seat's bindings"
-[[option.choice]]
-value = "device1"
-label = "Player 1 bindings"
-[[option.choice]]
-value = "device2"
-label = "Player 2 bindings"

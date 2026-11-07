@@ -1,0 +1,17 @@
+#include "mm2_coop.h"
+#include "mod_runtime.h"
+#include <stdio.h>
+#include <string.h>
+
+static const char PACKAGE[] = "mega-man-2-usa.coop";
+static void activate(void) {
+    char view[16]="shared",p1[16]="megaman";
+    nes_mod_option_value(PACKAGE,"coop","coop-view",view,sizeof view);
+    nes_mod_option_value(PACKAGE,"coop","player-one",p1,sizeof p1);
+    int mode=!strcmp(view,"split")?1:!strcmp(view,"p1")?2:!strcmp(view,"p2")?3:0;
+    mm2_coop_configure(1,mode!=0,!strcmp(p1,"protoman"),mode);
+}
+NES_MOD_CONSTRUCTOR(register_mm2_coop_mod) {
+    if (!nes_mod_register_activation_plugin("mega-man-2-usa.coop",activate))
+        fprintf(stderr,"[Mods] Failed to register Co-op\n");
+}

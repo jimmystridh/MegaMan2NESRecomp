@@ -4,6 +4,7 @@
 
 int mm2_proto_enabled(void);
 int mm2_proto_available(void);
+void mm2_proto_start_as(int proto);
 void mm2_proto_settings(uint8_t out[5]);
 int mm2_proto_source_hash(uint8_t out[32]);
 int mm2_proto_composing(void);

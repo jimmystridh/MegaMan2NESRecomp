@@ -1,0 +1,74 @@
+format_version = 1
+id = "mega-man-2-usa.coop"
+version = "1.0.0"
+name = "Co-op"
+author = "NESRecomp"
+description = "Play together as Mega Man and Proto Man with separate health, ammo and inventory menus. Automatically enables Proto Man for character support and bundled artwork."
+license = "MIT"
+resolver = "declarative"
+save_compatibility = "requires-same-mods"
+
+[[target]]
+game_id = "mega-man-2-usa"
+rom_crc32 = "0fcfc04d"
+
+[[feature]]
+id = "coop"
+name = "Co-op"
+description = "Cooperative play for two simultaneous players. Hold Select for 1.5 seconds to leave and press again to return safely. Assign each controller or keyboard in Controls."
+group = "Gameplay"
+default_enabled = false
+requires = ["mega-man-2-usa.character.protoman/protoman"]
+migrate_from_option = "mega-man-2-usa.character.protoman/protoman/two-player"
+
+[[plugin]]
+feature = "coop"
+id = "mega-man-2-usa.coop"
+
+[[option]]
+feature = "coop"
+id = "coop-view"
+label = "Two-player view"
+type = "choice"
+default = "shared"
+[[option.choice]]
+value = "shared"
+label = "Shared screen"
+[[option.choice]]
+value = "split"
+label = "Independent split screen"
+[[option.choice]]
+value = "p1"
+label = "Independent: player one"
+[[option.choice]]
+value = "p2"
+label = "Independent: player two"
+
+[[option]]
+feature = "coop"
+id = "player-one"
+label = "Player one character"
+type = "choice"
+default = "megaman"
+[[option.choice]]
+value = "megaman"
+label = "Mega Man"
+[[option.choice]]
+value = "protoman"
+label = "Proto Man"
+[[option]]
+feature = "coop"
+id = "online-input"
+label = "Online controls"
+type = "choice"
+default = "seat"
+description = "Choose the local binding row in Controls. The default follows your room seat; configure controller or keyboard bindings in Controls."
+[[option.choice]]
+value = "seat"
+label = "My seat's bindings"
+[[option.choice]]
+value = "device1"
+label = "Player 1 bindings"
+[[option.choice]]
+value = "device2"
+label = "Player 2 bindings"

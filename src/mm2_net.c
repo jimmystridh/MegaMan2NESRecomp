@@ -44,6 +44,7 @@ typedef struct {
 static Settings s_offer,s_offline;
 static int s_saved;
 static const char PROTO[]="mega-man-2-usa.character.protoman";
+static const char COOP[]="mega-man-2-usa.coop";
 static int selected(const char *p,const char *f){return nes_mod_feature_selected(p,f)!=0;}
 static int option_int(const char *p,const char *f,const char *key,int def){return nes_mod_get_option_int(p,f,key,def);}
 static int option_is(const char *p,const char *f,const char *key,const char *want,const char *def) {
@@ -62,9 +63,9 @@ static Settings offer(void) {
         c.damage=option_int(PROTO,"protoman","damage",2);c.recoil=option_int(PROTO,"protoman","recoil",2);c.shots=option_int(PROTO,"protoman","shots",2);
     }
     if(!(s_cli&1)) {
-        c.coop=c.proto&&option_is(PROTO,"protoman","two-player","true","false");
-        c.independent=!option_is(PROTO,"protoman","coop-view","shared","shared");
-        c.roster=option_is(PROTO,"protoman","player-one","protoman","megaman");
+        c.coop=selected(COOP,"coop");
+        c.independent=!option_is(COOP,"coop","coop-view","shared","shared");
+        c.roster=option_is(COOP,"coop","player-one","protoman","megaman");
     }
     if(!(s_cli&4)){c.slide=selected("mega-man-2-usa.backport.mm4","slide");c.charge=selected("mega-man-2-usa.backport.mm4","charge");}
     if(!(s_cli&8))c.weapons=selected("mega-man-2-usa.enhancement.weapons","weapons");
@@ -83,7 +84,7 @@ static int catalog_supported(void) {
     const RecompLauncherCModProvider *p=nes_mod_runtime_launcher_provider_c();
     if(!p||!p->feature_count||!p->feature_get)return 0;
     static const char *known[][2]={
-        {"mega-man-2-usa.character.protoman","protoman"},{"mega-man-2-usa.backport.mm4","slide"},{"mega-man-2-usa.backport.mm4","charge"},
+        {"mega-man-2-usa.coop","coop"},{"mega-man-2-usa.character.protoman","protoman"},{"mega-man-2-usa.backport.mm4","slide"},{"mega-man-2-usa.backport.mm4","charge"},
         {"mega-man-2-usa.enhancement.weapons","weapons"},{"mega-man-2-usa.enhancement.widescreen","widescreen"},
         {"mega-man-2-usa.enhancement.noflicker","noflicker"},{"mega-man-2-usa.enhancement.slowdown","slowdown"},{"nesrecomp.developer.replay","replay-capture"}};
     for(int i=0;i<p->feature_count(p->ctx);i++) {
@@ -126,7 +127,7 @@ static void apply(Settings c) {
     mm2_noflicker_set(c.flicker);mm2_slowdown_set((unsigned)c.lines);
     int view=mm2_coop_view_mode();
     if(cyc_session_mods_enabled() && !(s_cli&1)) {
-        char v[16];if(nes_mod_option_value(PROTO,"protoman","coop-view",v,sizeof v))
+        char v[16];if(nes_mod_option_value(COOP,"coop","coop-view",v,sizeof v))
             view=!strcmp(v,"split")?1:!strcmp(v,"p1")?2:!strcmp(v,"p2")?3:0;
     }
     if(c.independent&&!view)view=nes_netplay_local_slot()==1?3:2;
@@ -146,9 +147,10 @@ static int settings_apply(const char *value) {
     if(!c.coop){fprintf(stderr,"[netplay] enable two-player co-op before opening an MM2 room\n");return 0;}
     if(!s_saved){s_offline=current();s_saved=1;}
     if(!getenv("NES_NET_INPUT_PLAYER")) {
-        char input[16]="seat";if(cyc_session_mods_enabled())nes_mod_option_value(PROTO,"protoman","online-input",input,sizeof input);
+        char input[16]="seat";if(cyc_session_mods_enabled())nes_mod_option_value(COOP,"coop","online-input",input,sizeof input);
         nes_netplay_set_input_player(!strcmp(input,"device1")?0:!strcmp(input,"device2")?1:nes_netplay_local_slot());
     }
+    mm2_proto_start_as(1); /* Solo starting choice is not an online simulation input. */
     apply(c);s_sealed=1;nes_netplay_require_capabilities(c.coop);nes_netplay_require_player_count(2);
 #if MM2_NETPLAY_QUALIFIED
     nes_mod_set_local_only("MM2 unqualified simulation profile",0);

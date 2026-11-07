@@ -39,7 +39,7 @@ weapon switching starts unbound. See [weapon controls](docs/WEAPONS.md).
 
 ## Proto Man
 
-The opt-in **Play as Proto Man** package includes its credited sprite sheet.
+The opt-in **Proto Man** package includes its credited sprite sheet.
 Proto Man and co-op need no additional source files. The separate slide and
 charge mods still require your own Mega Man 4 ROM for their graphics, tables
 and sounds. Shield, incoming damage, recoil and the buster shot limit are
@@ -52,7 +52,8 @@ implementation reuses the MM4 backports rather than claiming frame-exact MM9
 timing. The shield deflects supported small bullets; bodies, large attacks
 and terrain hazards remain dangerous.
 
-Press Select during play to teleport between Mega Man and Proto Man, preserving
+Choose **Starting character** in Proto Man's settings. The default remains
+Proto Man. Press Select during solo play to teleport between Mega Man and Proto Man, preserving
 health, weapons and progression. Switching pauses player movement briefly and
 cancels a pending charge. A slide under a low ceiling must clear before switching.
 Proto Man's damage settings follow the selected character. Slide and charge
@@ -81,7 +82,11 @@ choices are preserved. Proto Man remains disabled until explicitly selected.
 
 ## Two players
 
-Enable **Two players** under Proto Man and choose player one's character.
+Enable the separate **Co-op** mod and choose player one's character there.
+It automatically enables **Proto Man** as a dependency; no second toggle or
+character-file prompt is required. Proto Man's starting-character option applies
+to solo play, while Co-op owns its roster, view and online controls. Existing
+settings from the former Two players option migrate to the new Co-op entry.
 The other player uses the complementary character. Assign a controller and
 keyboard, or two controllers, in Controls. Each player keeps their own HP,
 ammo, weapons and abilities; unlocks, lives and E-tanks are shared.
