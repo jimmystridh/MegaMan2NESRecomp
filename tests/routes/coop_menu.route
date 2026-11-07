@@ -34,7 +34,8 @@ INCLUDE boot_to_select.route
 1680 2:LEFT+B
 1686 -
 1686 2:-
-# Buster -> E-tank wraps upward. Both request the last shared tank together.
+# Atomic Fire -> Buster -> NEXT -> E-tank follows the retail first page.
+# Both request the last shared tank together.
 1700 UP
 1700 2:UP
 1702 -
@@ -43,8 +44,12 @@ INCLUDE boot_to_select.route
 1710 2:UP
 1712 -
 1712 2:-
-1720 A
-1720 2:A
+1715 UP
+1715 2:UP
+1717 -
+1717 2:-
+1720 A+START
+1720 2:A+START
 1722 -
 1722 2:-
 1730 SAVESTATE coop_menu_tank
@@ -53,6 +58,19 @@ INCLUDE boot_to_select.route
 1740 2:A
 1742 -
 1742 2:-
+# Retail Start on a weapon confirms and closes; return from E to Atomic Fire.
+1750 DOWN
+1750 2:DOWN
+1751 -
+1751 2:-
+1753 DOWN
+1753 2:DOWN
+1754 -
+1754 2:-
+1756 DOWN
+1756 2:DOWN
+1757 -
+1757 2:-
 1760 2:START
 1762 2:-
 # The other seat can initiate the next pause and is its sole resume owner.

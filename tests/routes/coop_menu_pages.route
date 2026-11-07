@@ -1,0 +1,51 @@
+# Personal retail pages/NEXT, independent selection and original pauser resume.
+INCLUDE coop_equipment_setup.route
+1600 START
+1602 -
+1620 UP
+1620 2:UP
+1622 -
+1622 2:-
+1630 A
+1630 2:A
+1632 -
+1632 2:-
+1640 DOWN
+1640 2:DOWN
+1642 -
+1642 2:-
+1645 2:DOWN
+1647 2:-
+# P1 leaves the highlight unconfirmed until the original pauser presses Start.
+1650 2:A
+1652 -
+1652 2:-
+1660 SAVESTATE coop_menu_second_page
+1670 2:START
+1672 2:-
+1680 START
+1682 -
+1800 2:START
+1802 2:-
+1820 UP
+1820 2:UP
+1822 -
+1822 2:-
+1830 2:UP
+1832 2:-
+1840 A
+1840 2:A
+1842 -
+1842 2:-
+1850 DOWN
+1850 2:DOWN
+1852 -
+1852 2:-
+1860 A
+1860 2:A
+1862 -
+1862 2:-
+1870 SAVESTATE coop_menu_first_page
+1890 2:START
+1892 2:-
+1920 -

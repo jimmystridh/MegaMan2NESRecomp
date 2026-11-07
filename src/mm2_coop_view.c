@@ -87,7 +87,9 @@ static void pixel(uint32_t *out,int W,int H,int x,int y,uint32_t color) {
     if(x>=0&&x<W&&y>=0&&y<H)out[y*W+x]=color;
 }
 void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
-    if(!mm2_coop_enabled() || !s_hud_valid)return;
+    if(!mm2_coop_enabled())return;
+    if(mm2_coop_menu_active()){mm2_coop_menu_draw(out,W,H,own);return;}
+    if(!s_hud_valid)return;
     for(int seat=0;seat<2;seat++) {
         if(own>=0&&seat!=own)continue;
         int top=8+(own<0?seat*76:0);
@@ -130,9 +132,11 @@ static void scene(uint32_t *out,int seat,int W) {
             v=((cyc_render_chr(a)>>bit)&1)|(((cyc_render_chr(a+8)>>bit)&1)<<1);
         }
         /* A zero background pixel always uses the universal backdrop. */
-        out[y*W+x]=cyc_render_color(v?pal*4+v:0);s_opaque[y*W+x]=(uint8_t)(v!=0);
+        int entry=v?pal*4+v:0;
+        out[y*W+x]=mm2_coop_menu_active()?mm2_coop_menu_bg_color(entry):cyc_render_color(entry);
+        s_opaque[y*W+x]=(uint8_t)(v!=0);
     }
-    for(int i=f->count-1;i>=0;i--) {
+    if(!mm2_coop_menu_active())for(int i=f->count-1;i>=0;i--) {
         const Mm2Part *p=&f->parts[i];if(p->flags&MM2_PART_HUD)continue;
         int sx=p->rel+f->cam-cam;
         for(int y=0;y<8;y++)for(int x=0;x<8;x++) {

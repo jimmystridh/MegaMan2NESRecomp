@@ -210,6 +210,7 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     (void)user;
     (void)native_x0;
     if(mm2_coop_view(out,W,H))return 1;
+    if(mm2_coop_menu_active()&&mm2_coop_shared_fallback(out,W,H))return 1;
     int shared=mm2_coop_enabled() && !mm2_coop_view_mode();
     if (W <= 256 && !shared) return render_stock(out, W, H, native);
     const Mm2Frame *f = &g_mm2_frame;
