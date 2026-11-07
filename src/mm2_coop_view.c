@@ -16,6 +16,7 @@ int mm2_coop_view_json(char *out,int cap) {
     return snprintf(out,cap,"\"coop_view\":{\"hud_valid\":%d}",s_hud_valid);
 }
 static uint32_t s_panel[2][256*240];
+static uint32_t s_transition_bg[256*240];
 static uint8_t s_opaque[CYC_VIDEO_MAX_WIDTH*240];
 void mm2_coop_view_reset(void) {s_hud_valid=s_boss_on=0;}
 typedef struct {
@@ -124,16 +125,34 @@ static void scene(uint32_t *out,int seat,int W) {
         int left=f->run_start*256,right=(f->run_end+1)*256-256;
         if(cam<left)cam=left;if(cam>right)cam=right;
     }
+    /* A native room script owns the camera until the partner returns. Its
+     * rasterized nametables contain the moving door/vertical scroll; the
+     * ordinary independent world camera must not clamp that motion away. */
+    int transition=f->scroll_direction && !mm2_coop_menu_active();
+    int captured=transition && W==256 && cyc_render_background(s_transition_bg);
+    if(transition)cam=f->cam;
     for(int y=0;y<240;y++)for(int x=0;x<W;x++) {
         uint8_t tile=0,pal=0;int wx=cam+x;
         int ok=mm2_world_shadow_tile(f->stage,wx,y,&tile,&pal),v=0;
+        int row=y&7,bit=7-(wx&7);
+        if(transition && W==256) {
+            int nx=(cyc_render_line_scroll_x(y)+x)&511,ny=cyc_render_line_scroll_y(y);
+            uint16_t nt=(uint16_t)(0x2000+(nx/256)*0x400+(ny/240)*0x800);
+            int tx=(nx&255)/8,ty=(ny%240)/8;
+            tile=cyc_render_nametable((uint16_t)(nt+ty*32+tx));
+            int shift=((ty&2)<<1)|(tx&2);
+            pal=(uint8_t)((cyc_render_nametable((uint16_t)(nt+0x3C0+(ty/4)*8+tx/4))>>shift)&3);
+            row=ny&7;bit=7-(nx&7);ok=(cyc_render_line_mask(y)&8)!=0;
+            if(x<8 && !(cyc_render_line_mask(y)&2))ok=0;
+        }
         if(ok) {
-            uint16_t a=(uint16_t)(cyc_render_line_bg_table(y)+tile*16+(y&7));int bit=7-(wx&7);
+            uint16_t a=(uint16_t)(cyc_render_line_bg_table(y)+tile*16+row);
             v=((cyc_render_chr(a)>>bit)&1)|(((cyc_render_chr(a+8)>>bit)&1)<<1);
         }
         /* A zero background pixel always uses the universal backdrop. */
         int entry=v?pal*4+v:0;
         out[y*W+x]=mm2_coop_menu_active()?mm2_coop_menu_bg_color(entry):cyc_render_color(entry);
+        if(captured)out[y*W+x]=s_transition_bg[y*256+x];
         s_opaque[y*W+x]=(uint8_t)(v!=0);
     }
     if(!mm2_coop_menu_active())for(int i=f->count-1;i>=0;i--) {

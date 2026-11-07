@@ -1,0 +1,29 @@
+# Stationary and airborne firing in each direction, then a full charge.
+INCLUDE ../boot_to_select.route
+850 HOLD 002A 01
+860 START
+861 HOLD 002A 00
+866 -
+886 UNHOLD 002A
+1580 SAVESTATE proto_pose_idle
+1590 B
+1591 -
+1594 SAVESTATE proto_pose_fire_right
+1620 LEFT
+1621 -
+1630 B
+1631 -
+1634 SAVESTATE proto_pose_fire_left
+1660 A+B
+1661 -
+1666 SAVESTATE proto_pose_jump_fire_left
+1720 RIGHT
+1721 -
+1730 A+B
+1731 -
+1736 SAVESTATE proto_pose_jump_fire_right
+1800 B
+1860 SAVESTATE proto_pose_charge
+1900 -
+1903 SAVESTATE proto_pose_full_shot
+1950 -

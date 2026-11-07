@@ -26,17 +26,18 @@ typedef struct { int n, width, height; Piece pieces[40]; } Pose;
 enum { IDLE0, IDLE1, IDLE2, IDLE3, JUMP_GUARD, HURT,
     RUN0, RUN1, RUN2, JUMP_FIRE, FIRE_RUN0, FIRE_RUN1, FIRE_RUN2,
     FIRE_IDLE0, FIRE_IDLE1, JUMP_OPEN, LADDER0, LADDER1, LADDER_FIRE0, LADDER_FIRE1,
-    SLIDE, TELEPORT, TELEPORT_PARTIAL, TELEPORT_FULL, POSES };
-typedef struct { int x, y, w, h; } Rect;
+    SLIDE, TELEPORT, TELEPORT_PARTIAL, TELEPORT_FULL, LADDER_TOP0, LADDER_TOP1, POSES };
+typedef struct { int x, y, w, h, origin_x; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32}, {85,270,24,32}, {110,270,24,32}, {135,270,24,32},
     {160,270,32,32}, {51,336,32,32},
-    {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32},
+    {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32,20},
     {350,270,32,32}, {383,278,32,24}, {416,270,32,32},
-    {284,270,32,32}, {284,270,32,32}, {67,303,24,32},
-    {354,311,29,24}, {383,311,29,24}, {412,311,25,24}, {437,311,25,24},
+    {284,270,32,32,22}, {284,270,32,32,22}, {67,303,24,32},
+    {354,303,29,32,11}, {383,303,29,32,11}, {99,303,26,32,19}, {132,303,26,32,19},
     {1,311,32,24}, {2,270,6,32},
     {35,270,24,32}, {9,270,25,32},
+    {334,336,22,32,11}, {357,336,22,32,11},
 };
 static Pose s_poses[POSES];
 static uint32_t s_colors[6];
@@ -134,7 +135,9 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
                     if (pose->n == 40 || key >= MM2_TP_KEYS - MM2_TK_CHARACTER) { ok = 0; break; }
                     if (key == s_ntiles) { memcpy(s_tiles[key], tile, 16); s_ntiles++; }
                     Piece *part = &pose->pieces[pose->n++];
-                    part->x = (int16_t)(tx - r->w / 2);
+                    /* The cannon extends the crop on its left. Anchor the
+                     * body, rather than recentering its expanded rectangle. */
+                    part->x = (int16_t)(tx - (r->origin_x ? r->origin_x : r->w / 2));
                     part->y = (int16_t)(ty - r->h + 11); /* OAM stores the displayed Y minus one */
                     part->palette = (uint8_t)layer;
                     part->key = (uint16_t)(MM2_TK_CHARACTER + key);
@@ -164,8 +167,21 @@ uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint
         if (r == g && g == b && r > 32 && r < 240) return light;
         if (r > 64 && r > g + b) return accent;
     }
-    if (s_on && charge >= 32 && (charge & 2) && (c & 0xFFFFFFu))
-        c = 0xFF000000u | (((c & 0xFEFEFEu) >> 1) + 0x7F7F7Fu);
+    if (s_on && weapon == 0 && g_bp.charge_flash && charge >= 32) {
+        /* Proto Buster changes the outline to purple while charging; a full
+         * charge also cycles through gold/yellow armor. Skin, scarf and the
+         * white highlights retain their own colors throughout. */
+        static const uint8_t full_phase[] = {0,1,2,1};
+        int phase=charge>=92?full_phase[(charge>>1)&3]:(charge>>1)&1;
+        unsigned r=(c>>16)&255,g=(c>>8)&255,b=c&255;
+        if(!(c&0xFFFFFFu)) {
+            if(phase==1)c=cyc_render_color_value(0x04);
+            else if(phase==2)c=cyc_render_color_value(0x18);
+        } else if(phase==2) {
+            if(r>64 && r>g+b)c=cyc_render_color_value(0x28);
+            else if(r==g && g==b && r>32 && r<240)c=cyc_render_color_value(0x39);
+        }
+    }
     return c;
 }
 void mm2_proto_head(uint8_t pixels[384]) {
@@ -259,7 +275,10 @@ static int body_pose(void) {
     if (st == 0 || st == 1) return TELEPORT;
     if (st == 2) return HURT;
     if (g_bp.slide && mm2_slide_active()) return SLIDE;
-    if (st == 9 || st == 10) return (firing ? LADDER_FIRE0 : LADDER0) + (RAM(A_anim_hi) & 1);
+    if (st == 9 || st == 10) {
+        if(firing)return RAM(Z_hit_type)==3?LADDER_FIRE1:LADDER_FIRE0;
+        return (st==10?LADDER_TOP0:LADDER0)+((RAM(0x1C)>>3)&1);
+    }
     if (st == 6) return firing ? JUMP_FIRE : shield_up() ? JUMP_GUARD : JUMP_OPEN;
     if (st == 4 || st == 5) {
         static const int run[4] = {0,1,2,1};
@@ -269,6 +288,14 @@ static int body_pose(void) {
     return IDLE0 + ((RAM(0x1C) >> 3) & 3);
 }
 
+static int facing_right(void) {
+    /* Climbing alternates arms/legs by mirroring the same back-facing pose.
+     * Facing left/right only selects the cannon side while firing. */
+    if((RAM(Z_status)==9 || RAM(Z_status)==10) && !RAM(Z_hit_type))
+        return RAM(A_anim_hi)&1;
+    return (RAM(A_obj_flag)&OBJ_FACING_RIGHT)!=0;
+}
+
 int mm2_proto_draw(void) {
     if (!mm2_proto_composing() || !s_loaded || mm2_scene_get() != 1) return 0;
     int obj = RAM(Z_sprite_slot);
@@ -276,8 +303,11 @@ int mm2_proto_draw(void) {
     int pose_id = body_pose();
     const Pose *pose = &s_poses[pose_id];
     int x = bp_rel_x((int)RAM((uint16_t)(A_obj_screen + obj)) << 8 | RAM((uint16_t)(A_obj_x + obj)));
+    /* Room scripts bump the logical page before the native OAM position has
+     * crossed it. Keep the replacing body at that same native column. */
+    if(RAM(Z_scroll_dir))x&=255;
     int y = RAM((uint16_t)(A_obj_y + obj)) + (obj == 0 ? beam_offset() : 0);
-    int right = (RAM((uint16_t)(A_obj_flag + obj)) & OBJ_FACING_RIGHT) != 0;
+    int right = facing_right();
     int next = RAM(0x06), priority = next >> 2;
     CycModRegs regs;
     cyc_mod_regs(&regs);
@@ -316,7 +346,7 @@ int mm2_proto_extra(int obj, int rel) {
     if (obj != 0) return mm2_charge_extra(obj, rel);
     const Pose *pose = &s_poses[body_pose()];
     int y = RAM((uint16_t)(A_obj_y + obj)) + (obj == 0 ? beam_offset() : 0);
-    int right = (RAM((uint16_t)(A_obj_flag + obj)) & OBJ_FACING_RIGHT) != 0;
+    int right = facing_right();
     for (int i = 0; i < pose->n; i++) {
         const Piece *p = &pose->pieces[i];
         int px = rel + (right ? -p->x - 8 : p->x), py = y + p->y;
