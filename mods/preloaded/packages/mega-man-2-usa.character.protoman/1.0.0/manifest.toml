@@ -3,8 +3,8 @@ id = "mega-man-2-usa.character.protoman"
 version = "1.0.0"
 name = "Proto Man (Experimental)"
 author = "NESRecomp; sprite sheet: Mister Man"
-description = "Play as Proto Man with an airborne shield, two buster shots, and double incoming damage and recoil. The shared slide and charged-buster mods control those abilities for both characters. Select swaps characters in solo play; in co-op, hold Select to leave and press again to return safely. Sprite sheet ripped/edited by Mister Man (The Spriters Resource); original character graphics by Capcom. Requires your own character sheet and Mega Man 4 ROM."
-license = "MIT"
+description = "Play as Proto Man with an airborne shield, two buster shots, and double incoming damage and recoil. Character graphics are included. Select swaps characters in solo play; in co-op, hold Select to leave and press again to return safely. Sprite sheet ripped/edited by Mister Man (The Spriters Resource); original character graphics by Capcom. Only the separate slide and charged-buster mods require a Mega Man 4 ROM; their switches apply to both characters."
+license = "MIT (code); third-party artwork credited in assets/CREDITS.txt"
 resolver = "declarative"
 save_compatibility = "requires-same-mods"
 
@@ -23,27 +23,6 @@ experimental = true
 [[plugin]]
 feature = "protoman"
 id = "mega-man-2-usa.character.protoman"
-
-[[external_rom]]
-feature = "protoman"
-id = "character-sheet"
-label = "Proto Man sprite sheet"
-description = "Select the supported PNG. Pixels and palettes are read locally; no artwork is included in this package."
-format = "raw"
-identity = "Supported Proto Man character sheet"
-size = 44372
-normalized_sha1 = "d13e3aacf062f89aa28b46412fb6c889959b81c9"
-
-[[external_rom]]
-feature = "protoman"
-id = "mm4-usa"
-label = "Mega Man 4 ROM"
-description = "Source data for the shared slide and charge implementation and sound effects."
-format = "nes"
-identity = "Mega Man 4 (USA)"
-size = 524288
-shared = true
-normalized_sha1 = "673a888c468abe33fb0b3f063c6837dd21d5d32b"
 
 [[option]]
 feature = "protoman"

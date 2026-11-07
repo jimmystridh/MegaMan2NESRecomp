@@ -99,15 +99,14 @@ static int catalog_supported(void) {
 static int sources(Settings c) {
     char why[160];uint8_t hash[32];
     if(!catalog_supported())return 0;
-    const char *donor=nes_mod_netplay_external_rom_path(PROTO,"protoman","mm4-usa");
-    if(!donor)donor=nes_mod_netplay_external_rom_path("mega-man-2-usa.backport.mm4",c.slide?"slide":"charge","mm4-usa");
-    const char *sheet=c.proto?nes_mod_netplay_external_rom_path(PROTO,"protoman","character-sheet"):NULL;
-    if(cyc_session_mods_enabled() && ((c.proto&&!(s_cli&2)&&(!donor||!sheet)) || ((c.slide||c.charge)&&!(s_cli&4)&&!donor)))return 0;
-    if((c.proto||c.slide||c.charge)&&!g_mm4.prg&&!mm4_donor_load(donor,why,sizeof why)) {
-        fprintf(stderr,"[netplay] Mega Man 4 source: %s\n",why);return 0;
+    if((c.slide||c.charge)&&!g_mm4.prg) {
+        const char *donor=nes_mod_netplay_external_rom_path("mega-man-2-usa.backport.mm4",c.slide?"slide":"charge","mm4-usa");
+        if(!mm4_donor_load(donor,why,sizeof why)) {
+            fprintf(stderr,"[netplay] Mega Man 4 source: %s\n",why);return 0;
+        }
     }
     if(c.proto&&!mm2_proto_source_hash(hash)) {
-        if(!mm2_proto_load(sheet,donor,why,sizeof why)){fprintf(stderr,"[netplay] Proto Man source: %s\n",why);return 0;}
+        if(!mm2_proto_load(NULL,why,sizeof why)){fprintf(stderr,"[netplay] Proto Man source: %s\n",why);return 0;}
     }
     return 1;
 }
@@ -185,7 +184,7 @@ static int sheet_describe(Settings c,char *out,int cap) {
     char h[65];hex(d,h);return snprintf(out,cap,"%s",h);
 }
 static int donor_describe(Settings c,char *out,int cap) {
-    if(!c.proto&&!c.slide&&!c.charge)return snprintf(out,cap,"-");
+    if(!c.slide&&!c.charge)return snprintf(out,cap,"-");
     if(!sources(c))return snprintf(out,cap,"unavailable");
     uint8_t d[32];char h[65];nes_sha256(g_mm4.prg,MM4_PAYLOAD_SIZE,d);hex(d,h);return snprintf(out,cap,"%s",h);
 }

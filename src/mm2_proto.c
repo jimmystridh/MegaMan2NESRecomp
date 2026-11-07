@@ -1,6 +1,7 @@
-/* Opt-in character adapter. Only coordinate descriptors live in source; all
- * pixels and palettes are decoded from the player's selected PNG at launch. */
+/* Opt-in character adapter. Decode the credited bundled PNG at activation;
+ * a supported external PNG remains an optional developer override. */
 #include "mm2_proto.h"
+#include "mm2_proto_sheet.h"
 #include "mm2_coop.h"
 #include "mm2_net.h"
 #ifdef NESRECOMP_NET
@@ -71,13 +72,17 @@ static int colour_index(uint32_t c) {
     return s_ncolors++;
 }
 
-int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap) {
-    if (!sheet || !*sheet) { snprintf(why, cap, "Select the supported character PNG"); return 0; }
-    FILE *f = fopen(sheet, "rb");
-    if (!f) { snprintf(why, cap, "Cannot open the character PNG"); return 0; }
-    unsigned char encoded[44373];
-    size_t bytes = fread(encoded, 1, sizeof encoded, f);
-    fclose(f);
+int mm2_proto_load(const char *sheet, char *why, size_t cap) {
+    const unsigned char *encoded = MM2_PROTO_PNG;
+    size_t bytes = sizeof MM2_PROTO_PNG;
+    unsigned char override[44373];
+    if (sheet && *sheet) {
+        FILE *f = fopen(sheet, "rb");
+        if (!f) { snprintf(why, cap, "Cannot open the character PNG"); return 0; }
+        bytes = fread(override, 1, sizeof override, f);
+        fclose(f);
+        encoded = override;
+    }
     if (bytes != 44372) { snprintf(why, cap, "Unsupported character sheet size"); return 0; }
     uint32_t crc = 0xFFFFFFFFu;
     for (size_t i = 0; i < bytes; i++) {
@@ -135,7 +140,6 @@ int mm2_proto_load(const char *sheet, const char *donor, char *why, size_t cap) 
     }
     stbi_image_free(rgba);
     if (!ok || s_ncolors != 6) { snprintf(why, cap, "Unsupported character sheet palette or layout"); return 0; }
-    if (!mm4_donor_load(donor, why, cap)) return 0;
     for (int i = 0; i < s_ntiles; i++) mm2_tp_define(MM2_TK_CHARACTER + i, s_tiles[i]);
 #ifdef NESRECOMP_NET
     nes_sha256(encoded,bytes,s_source_hash);
@@ -465,7 +469,7 @@ static bool option(void *ctx, const char *name, const char *value) {
     if (!strcmp(name, "--protoman")) {
         int on = strcmp(value, "off") && strcmp(value, "0");
         char why[160];
-        if (on && !mm2_proto_load(s_sheet, NULL, why, sizeof why)) {
+        if (on && !mm2_proto_load(s_sheet, why, sizeof why)) {
             fprintf(stderr, "[Mods] Proto Man: %s\n", why); return 0;
         }
         mm2_proto_set(on, 1, 2, 2, 2); return 1;
@@ -473,8 +477,8 @@ static bool option(void *ctx, const char *name, const char *value) {
     return 0;
 }
 static const CycHostOption OPTIONS[] = {
-    {"--proto-sheet", true, "FILE: the player's supported Proto Man PNG"},
-    {"--protoman", true, "on|off: MM9-style Proto Man (set --mm4-rom and --proto-sheet first)"},
+    {"--proto-sheet", true, "FILE: optional supported Proto Man PNG override (bundled by default)"},
+    {"--protoman", true, "on|off: MM9-style Proto Man with bundled graphics"},
 };
 const CycHostExtras *mm2_proto_extras(void) {
     static const CycHostExtras extras = { .power_on = power_on, .frame_end = frame_end, .state_loaded = state_loaded, .option = option,

@@ -39,10 +39,10 @@ weapon switching starts unbound. See [weapon controls](docs/WEAPONS.md).
 
 ## Proto Man
 
-The opt-in **Play as Proto Man** package uses a selected external PNG for its
-graphics and the existing Mega Man 4 source ROM for shared slide, charge and
-sound data. Neither source is included. Select both in Mods before enabling
-the feature. Shield, incoming damage, recoil and the buster shot limit are
+The opt-in **Play as Proto Man** package includes its credited sprite sheet.
+Proto Man and co-op need no additional source files. The separate slide and
+charge mods still require your own Mega Man 4 ROM for their graphics, tables
+and sounds. Shield, incoming damage, recoil and the buster shot limit are
 configurable; the defaults follow an MM9-style profile: normal-strength
 pellets, two buster shots, an airborne front shield, and double incoming
 damage and knockback. The shared slide and charged-buster mods control
@@ -60,15 +60,17 @@ use the same feature switches for Mega Man and Proto Man.
 
 Sprite-sheet ripping and edits: **Mister Man**, via
 [The Spriters Resource](https://www.spriters-resource.com/wii/mm9/asset/68438/).
-Original character graphics: Capcom. The external sheet is not included.
+Original character graphics: Capcom. Credits also accompany the bundled sheet
+in the character package's `assets/CREDITS.txt`.
 
 Developer overrides, after supplying the base game ROM:
 
 ```text
---mm4-rom <MM4-ROM> --proto-sheet <PNG> --protoman on
+--protoman on
 ```
 
-Add `--slide on --charge on` to enable both abilities for either character.
+Add `--mm4-rom <MM4-ROM> --slide on --charge on` to enable both abilities for
+either character. `--proto-sheet <PNG>` remains an optional developer override.
 
 Use `--present-out` to capture the character's full-colour presented picture.
 `--screenshot` retains the console's indexed hardware picture for diagnostics.
@@ -91,8 +93,8 @@ release and press again on safe ground to return with the same HP and equipment.
 A fallen player returns at a checkpoint; the survivor continues, and only a
 team wipe spends a shared life.
 
-Online rooms require two occupied seats and each player's verified local
-source files. Views and control bindings remain local. See
+Online rooms require two occupied seats and matching builds. Backports also
+require each player's verified local MM4 source. Views and control bindings remain local. See
 [co-op settings and netplay](docs/COOP-NETPLAY.md) for configuration and
 [the implementation contract](docs/COOP-PLAN.md) for mechanics and qualification.
 

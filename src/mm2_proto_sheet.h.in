@@ -1,0 +1,6 @@
+/* Generated from the bundled Proto Man PNG; edit the package asset, not this
+ * output. Sprite ripping/edits: Mister Man. Original graphics: Capcom.
+ * See the character package's assets/CREDITS.txt. */
+static const unsigned char MM2_PROTO_PNG[] = {
+@MM2_PROTO_PNG_BYTES@
+};

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(MegaMan2Recomp C CXX)
-set(NESRECOMP_GAME_VERSION "0.3.0" CACHE STRING "Game release version")
+set(NESRECOMP_GAME_VERSION "0.3.1" CACHE STRING "Game release version")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
@@ -21,6 +21,13 @@ if(NOT EXISTS "${NESRECOMP_ROM}")
 endif()
 
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+# The character art is part of the trusted mod, including headless/netplay
+# launches. Generate its immutable bytes from the credited package asset.
+set(mm2_proto_png "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded/packages/mega-man-2-usa.character.protoman/1.0.0/assets/protoman.png")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${mm2_proto_png}")
+file(READ "${mm2_proto_png}" MM2_PROTO_PNG_BYTES HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1,\n" MM2_PROTO_PNG_BYTES "${MM2_PROTO_PNG_BYTES}")
+configure_file(src/mm2_proto_sheet.h.in "${CMAKE_CURRENT_BINARY_DIR}/mm2_proto_sheet.h" @ONLY)
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/rom_profile.py" "${NESRECOMP_ROM}"
     RESULT_VARIABLE profile_result OUTPUT_VARIABLE profile OUTPUT_STRIP_TRAILING_WHITESPACE)
 if(NOT profile_result EQUAL 0)
@@ -83,7 +90,7 @@ nesrecomp_add_cycle_game(MegaMan2Recomp
     MODS GAME_ID "mega-man-2-${megaman2_variant}"
     HOST_EXTRAS ${MM2_HOST_EXTRAS})
 target_compile_definitions(MegaMan2Recomp PRIVATE MM2_HAS_WIDESCREEN=1)
-target_include_directories(MegaMan2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${NESRECOMP_ROOT}/runner/src")
+target_include_directories(MegaMan2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_BINARY_DIR}" "${NESRECOMP_ROOT}/runner/src")
 
 # The preloaded mod catalog beside the executable (packages only: the player's
 # selection, state.toml, is written there by the launcher).

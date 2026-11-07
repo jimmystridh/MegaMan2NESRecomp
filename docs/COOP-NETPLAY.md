@@ -1,8 +1,9 @@
 # Co-op settings and netplay
 
-Enable **Play as Proto Man**, provide its existing external sprite-sheet
-and Mega Man 4 sources, then enable **Two players**. No second asset prompt
-or bundled artwork is needed. Player one may be Mega Man or Proto Man.
+Enable **Play as Proto Man**, then enable **Two players**. The credited
+character artwork is bundled; no sprite-sheet or MM4 prompt is needed for
+Proto Man or co-op. The separate slide and charge mods require each player's
+own Mega Man 4 ROM when enabled. Player one may be Mega Man or Proto Man.
 The feature remains off by default.
 
 Shared screen uses one simulation rectangle. Independent mode uses two
@@ -20,7 +21,8 @@ Offline controller/keyboard assignment is unchanged.
 
 The host seals character/stats, slide/charge, weapon switching, widescreen
 simulation options, flicker removal, CPU timing and exact source hashes.
-Peers read their own selected files; no ROM, artwork or local path is sent.
+Peers use the bundled artwork and, when backports are enabled, read their
+own selected MM4 ROM; no ROM, artwork or local path is sent.
 The room requires exactly two occupied player seats. A room with co-op off,
 unavailable sources or an unsupported active feature is refused. Online
 spectators are currently unsupported by this co-op profile; a dead player's

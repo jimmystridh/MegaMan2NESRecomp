@@ -12,10 +12,8 @@ static int flag(const char *name) {
 }
 static void reset(void) { mm2_coop_configure(0,0,0,0);mm2_proto_set(0,1,2,2,2); }
 static void activate(void) {
-    const char *sheet = nes_mod_external_rom_path(PACKAGE, "protoman", "character-sheet");
-    const char *donor = nes_mod_external_rom_path(PACKAGE, "protoman", "mm4-usa");
     char why[160];
-    if (!mm2_proto_load(sheet, donor, why, sizeof why)) {
+    if (!mm2_proto_load(NULL, why, sizeof why)) {
         fprintf(stderr, "[Mods] Proto Man: %s\n", why); return;
     }
     mm2_proto_set(1, flag("shield"),
