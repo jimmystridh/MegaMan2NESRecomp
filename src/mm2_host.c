@@ -11,6 +11,7 @@
 #include "mm2_proto.h"
 #include "mm2_weapons.h"
 #include "mm2_coop.h"
+#include "mm2_coop_menu.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +34,7 @@ static const CycHostExtras *s_part[] = {
     NULL,   /* mm2_proto_extras() */
     NULL,   /* mm2_weapons_extras() */
     NULL,   /* mm2_coop_extras() */
+    NULL,   /* mm2_coop_menu_extras(): route either seat's Start after the anchor */
 };
 static int s_parts;
 static CycHostExtras s_merged;
@@ -81,6 +83,7 @@ static void init(void) {
     s_part[n++] = mm2_proto_extras();
     s_part[n++] = mm2_weapons_extras();
     s_part[n++] = mm2_coop_extras();
+    s_part[n++] = mm2_coop_menu_extras();
     s_parts = n;
     for (int i = 0; i < s_parts; i++) {
         const CycHostExtras *x = s_part[i];

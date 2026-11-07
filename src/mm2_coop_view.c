@@ -1,5 +1,6 @@
 /* Presentation consumes immutable per-seat snapshots; no simulation runs here. */
 #include "mm2_coop.h"
+#include "mm2_coop_menu.h"
 #include "mm2_bp.h"
 #include "mm2_proto.h"
 #include "mm2_ws.h"
@@ -105,6 +106,7 @@ void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
     if(s_boss_on)for(int y=0;y<56;y++)for(int x=0;x<8;x++) {
         int v=s_boss[y*8+x];if(v)pixel(out,W,H,W-16+x,20+y,cyc_render_color(16+v));
     }
+    mm2_coop_menu_draw(out,W,H,own);
 }
 static void scene(uint32_t *out,int seat,int W) {
     const Mm2Frame *f=&g_mm2_frame;

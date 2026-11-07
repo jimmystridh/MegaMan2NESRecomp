@@ -11,6 +11,7 @@
 #include "mm2_proto.h"
 #include "mm2_weapons.h"
 #include "mm2_coop.h"
+#include "mm2_coop_menu.h"
 
 #include "cyc_host_extras.h"
 #include "mod_runtime.h"
@@ -220,7 +221,7 @@ static void x_frame_end(void *ctx) {
     (void)ctx;
     s_frame++;
     toggles_apply();
-    if (!mm2_coop_busy()) {
+    if (!mm2_coop_busy() && !mm2_coop_menu_active()) {
         if (g_bp.slide) mm2_slide_frame_end();
         if (g_bp.charge) mm2_charge_frame_end();
     }
@@ -335,7 +336,7 @@ static bool x_option(void *ctx, const char *name, const char *value) {
 }
 
 static void log_state(void) {
-    char buf[2048];
+    char buf[4096];
     int n = snprintf(buf, sizeof buf, "{\"frame\":%llu,\"status\":%u,\"x\":%u,\"y\":%u,\"flag\":%u,\"hp\":%u,\"bhp\":%u,\"ai\":%u,\"scr\":%u,\"sx\":%u,\"lad\":%u,", (unsigned long long)s_frame,
                      RAM(Z_status), RAM(A_obj_x), RAM(A_obj_y), RAM(A_obj_flag), RAM(A_obj_hp), RAM(A_obj_hp + 1), RAM(Z_boss_ai), RAM(A_obj_screen), (unsigned)((RAM(A_obj_x) - RAM(Z_scroll_x)) & 255), RAM(Z_ladder));
     n += mm2_slide_json(buf + n, (int)sizeof buf - n);
@@ -349,6 +350,8 @@ static void log_state(void) {
     n += mm2_weapons_json(buf + n, (int)sizeof buf - n);
     buf[n++] = ',';
     n += mm2_coop_json(buf + n, (int)sizeof buf - n);
+    buf[n++] = ',';
+    n += mm2_coop_menu_json(buf + n, (int)sizeof buf - n);
     n += snprintf(buf + n, sizeof buf - (size_t)n, ",\"hits\":[%llu,%llu,%llu,%llu,%llu],\"hitsites\":[%llu,%llu,%llu,%llu,%llu,%llu]", (unsigned long long)s_hits[0],
                   (unsigned long long)s_hits[1], (unsigned long long)s_hits[2], (unsigned long long)s_hits[3], (unsigned long long)s_hits[4], (unsigned long long)s_hit_sites[0], (unsigned long long)s_hit_sites[1],
                   (unsigned long long)s_hit_sites[2], (unsigned long long)s_hit_sites[3], (unsigned long long)s_hit_sites[4], (unsigned long long)s_hit_sites[5]);
@@ -378,6 +381,8 @@ static void tcp_state(int id, const char *line) {
     n += mm2_weapons_json(f + n, (int)sizeof f - n);
     f[n++] = ',';
     n += mm2_coop_view_json(f + n, (int)sizeof f - n);
+    f[n++] = ',';
+    n += mm2_coop_menu_json(f + n, (int)sizeof f - n);
     f[n] = 0;
     cyc_tcp_ok(id, f);
 }

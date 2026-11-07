@@ -352,6 +352,12 @@ length = 8
 crc32 = 0x3B6863E2
 # END mm4 backports hook sites
 
+[[mod_function_hook]]
+id = "mm2.coop.menu" # fixed-bank pause entry; co-op inventory and native wait
+addr = 0xC573
+length = 8
+crc32 = 0xC728309B
+
 # BEGIN Proto Man hook sites (tools/proto_hook_sites.py)
 [[mod_function_hook]]
 id = "mm2.proto.damage-enemy" # STA player HP after enemy damage subtraction

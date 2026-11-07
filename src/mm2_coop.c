@@ -1,5 +1,6 @@
 /* Simultaneous players share one native world; only player-owned RAM is projected. */
 #include "mm2_coop.h"
+#include "mm2_coop_menu.h"
 #include "mm2_bp.h"
 #include "mm2_proto.h"
 #include "mm2_ws.h"
@@ -337,6 +338,44 @@ static void restore_ram(const uint8_t saved[2048],int sounds) {
         POKE(0x66,(uint8_t)end);
     }
 }
+int mm2_coop_menu_ready(int seat) {
+    if(!s_on || seat<0 || seat>1 || !C.initialized || C.wiping || C.ai_active || s_inside ||
+       C.players[seat].dead || (C.transport&(1u<<seat)) ||
+       mm2_scene_get()!=MM2_SCENE_STAGE || RAM(Z_scroll_dir) || RAM(Z_time_stopper) ||
+       RAM(Z_boss_ai)==1 || RAM(Z_boss_ai)==0xFF || RAM(0xBD))return 0;
+    int status=personal(&C.players[seat],Z_status);
+    return status>=3 && status<=10 && personal(&C.players[seat],A_obj_hp)>0;
+}
+int mm2_coop_menu_select(int seat,int weapon) {
+    if(!mm2_coop_menu_ready(seat) || weapon<0 || weapon>11 ||
+       (weapon && !(RAM(weapon<=8?0x9A:0x9B)&(1u<<(weapon<=8?weapon-1:weapon-9)))))return 0;
+    if(personal(&C.players[seat],Z_weapon)==weapon)return 1;
+    if(!mm2_world_ready() && !mm2_world_init())return 0;
+    uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);int previous=C.current;
+    /* Preserve the last world picture before a weapon upload reuses CHR RAM. */
+    mm2_ws_precompose();C.current=(uint8_t)seat;project(&C.players[seat]);
+    clear_combat(seat);POKE(Z_weapon,(uint8_t)weapon);
+    int ok=mm2_weapons_refresh_graphics();capture(&C.players[seat]);
+    restore_ram(saved,0);C.current=(uint8_t)previous;
+    if(previous==seat)project(&C.players[seat]);
+    mm2_slide_select_context();return ok;
+}
+int mm2_coop_menu_tank(int seat) {
+    if(!mm2_coop_menu_ready(seat) || !RAM(0xA7) || personal(&C.players[seat],A_obj_hp)>=28)return 0;
+    /* One native shared stock, consumed serially in stable seat order. */
+    POKE(0xA7,(uint8_t)(RAM(0xA7)-1));personal_set(&C.players[seat],A_obj_hp,28);
+    if(C.current==seat)POKE(A_obj_hp,28);
+    return 1;
+}
+void mm2_coop_menu_resume(void) {
+    for(int seat=0;seat<2;seat++) {
+        C.players[seat].previous=C.players[seat].held;
+        personal_set(&C.players[seat],Z_joy_new,0);
+        personal_set(&C.players[seat],Z_joy_edge,C.players[seat].held);
+        mm2_weapons_clear_pending(seat);
+    }
+    POKE(Z_joy_held,0);POKE(Z_joy_edge,0);POKE(Z_joy_new,0);
+}
 static int private_pit(void) {
     if(RAM(Z_scroll_dir)!=3)return 0;
     if(RAM(Z_scroll_x))return 1;
@@ -611,7 +650,7 @@ static int pickup_hook(uint16_t addr) {
     int handled=collect_pickup();if(handled)capture(&C.players[C.anchor]);return handled;
 }
 int mm2_coop_dispatch(void) {
-    if (!s_on || C.ai_active || s_inside || cyc_mod_isolated()) return 0;
+    if (!s_on || C.ai_active || s_inside || cyc_mod_isolated() || mm2_coop_menu_active()) return 0;
     addresses();
     if(C.wiping && !C.restarting)return 0;
     int minimum=C.initialized?2:3;
@@ -665,7 +704,7 @@ static void input(void *ctx,uint8_t b[2]) {
         int previous=C.current;
         for(int seat=0;seat<2;seat++) {
             C.current=(uint8_t)seat;int status=mm2_coop_read(seat,Z_status);
-            int blocked=!C.initialized || C.wiping || (C.transport&(1u<<seat)) || C.players[seat].dead ||
+            int blocked=mm2_coop_menu_active() || !C.initialized || C.wiping || (C.transport&(1u<<seat)) || C.players[seat].dead ||
                 status<3 || status>10 || RAM(Z_scroll_dir) || RAM(Z_time_stopper) ||
                 RAM(Z_boss_ai)==1 || mm2_scene_get()!=MM2_SCENE_STAGE;
             mm2_weapons_read_input(blocked);
@@ -744,7 +783,7 @@ static int teleport_step(Player *p,int seat,const CycModRegs *original) {
     return 1;
 }
 void mm2_coop_draw(void) {
-    if(!s_on || s_inside || cyc_mod_isolated())return;
+    if(!s_on || s_inside || cyc_mod_isolated() || mm2_coop_menu_active())return;
     if(!C.initialized && (RAM(A_obj_ptr)!=0x1A || !(RAM(A_obj_flag)&OBJ_EXISTS)))return;
     s_inside=1;int native=C.current;
     uint8_t saved[2048];memcpy(saved,mm2_bp_ram,sizeof saved);
@@ -823,7 +862,7 @@ static int living_visible(int seat) {
 }
 static void select_tick(void) {
     int status=personal(&C.players[C.anchor],Z_status);
-    int gameplay=mm2_scene_get()==MM2_SCENE_STAGE && status>=2 && status<=10 &&
+    int gameplay=!mm2_coop_menu_active() && mm2_scene_get()==MM2_SCENE_STAGE && status>=2 && status<=10 &&
         !C.wiping && !(C.transport&~C.withdrawn) && !RAM(Z_scroll_dir) &&
         !RAM(Z_time_stopper) && !RAM(0xBD) && RAM(Z_boss_ai)!=1 && !(RAM(Z_boss_ai)&0x80);
     for(int seat=0;seat<2;seat++) {
@@ -849,7 +888,7 @@ static void select_tick(void) {
     }
 }
 void mm2_coop_tick(void) {
-    if(!s_on || !C.initialized || C.ai_active)return;
+    if(!s_on || !C.initialized || C.ai_active || mm2_coop_menu_active())return;
     for(int seat=0;seat<2;seat++)if(C.players[seat].ticks && !--C.players[seat].ticks)
         for(int slot=2;slot<16;slot++)personal_set(&C.players[seat],A_obj_flag+slot,0);
     if(C.wiping)return;
@@ -909,6 +948,7 @@ static bool option(void *ctx,const char *name,const char *value) {
     if(strcmp(name,"--coop"))return false;
     s_on=strcmp(value,"off") && strcmp(value,"0");
     nes_mod_set_local_only("Two-player development",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.menu",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.death",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.restart",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.boss-contact",s_on);
@@ -977,6 +1017,7 @@ static int valid(const uint8_t *in,int len) {
 }
 static int set(const uint8_t *in,int len) {if(!valid(in,len))return 0;if(len)memcpy(&C,in,sizeof C);else memset(&C,0,sizeof C);mm2_slide_select_context();return 1;}
 void mm2_coop_register(void) {
+    mm2_coop_menu_register();
     if(!nes_mod_register_function_entry_plugin("mm2.coop.death",NATIVE_DEATH,death_hook) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.restart",0x80AB,restart_hook) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.boss-contact",CONTACT_BOSS,boss_contact) ||
