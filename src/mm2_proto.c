@@ -34,21 +34,23 @@ static const Rect RECTS[POSES] = {
     {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32,20},
     {350,270,32,32}, {383,278,32,24}, {416,270,32,32},
     {284,270,32,32,22}, {284,270,32,32,22}, {67,303,24,32},
-    {354,303,29,32,11}, {383,303,29,32,11}, {99,303,26,32,19}, {132,303,26,32,19},
+    {67,303,24,32}, {67,303,24,32}, {99,303,26,32,19}, {132,303,26,32,19},
     {1,311,32,24}, {2,270,6,32},
     {35,270,24,32}, {9,270,25,32},
-    {334,336,22,32,11}, {357,336,22,32,11},
+    {165,303,24,32}, {165,303,24,32},
 };
 static Pose s_poses[POSES];
 static uint32_t s_colors[6];
 static uint8_t s_tiles[MM2_TP_KEYS - MM2_TK_CHARACTER][16];
 static int s_ncolors, s_ntiles, s_loaded, s_on;
 static int s_start = 1;
-static struct { uint8_t shield, damage, recoil, shots; } s_config = {1,2,2,2};
+static struct { uint8_t shield, damage, recoil, shots; } s_config = {0,1,1,3};
 typedef struct {
     uint8_t magic[4], enabled, shield, damage, recoil, shots, pad;
     uint8_t selected, teleport, invincible, reserved;
+    uint8_t reflected[2][2]; /* native lemon objects in the otherwise free slots 8/9 */
     uint64_t blocked, damage_hits, shot_limit;
+    uint64_t reflected_shots;
 } ProtoState;
 static ProtoState S;
 static uint8_t s_source_hash[32];
@@ -240,6 +242,12 @@ int mm2_proto_dispatch(void) {
 
 static void frame_end(void *ctx) {
     (void)ctx;
+    for(int seat=0;seat<2;seat++)for(int i=0;i<2;i++) {
+        int slot=8+i;
+        int flag=mm2_coop_enabled()?mm2_coop_read(seat,(uint16_t)(A_obj_flag+slot)):RAM((uint16_t)(A_obj_flag+slot));
+        int type=mm2_coop_enabled()?mm2_coop_read(seat,(uint16_t)(A_obj_ptr+slot)):RAM((uint16_t)(A_obj_ptr+slot));
+        if(!(flag&OBJ_EXISTS) || type!=0x23)S.reflected[seat][i]=0;
+    }
     if (!s_on || !S.teleport) return;
     if (S.teleport == 16) { S.selected ^= 1; teleport_sound(0x30); }
     if (++S.teleport > 32) {
@@ -277,7 +285,7 @@ static int body_pose(void) {
     if (g_bp.slide && mm2_slide_active()) return SLIDE;
     if (st == 9 || st == 10) {
         if(firing)return RAM(Z_hit_type)==3?LADDER_FIRE1:LADDER_FIRE0;
-        return (st==10?LADDER_TOP0:LADDER0)+((RAM(0x1C)>>3)&1);
+        return st==10?LADDER_TOP0:LADDER0;
     }
     if (st == 6) return firing ? JUMP_FIRE : shield_up() ? JUMP_GUARD : JUMP_OPEN;
     if (st == 4 || st == 5) {
@@ -445,8 +453,33 @@ static int shield_hook(uint16_t addr) {
         (right ? OBJ_FACING_RIGHT : 0)));
     POKE((uint16_t)(A_xspd + slot), 4); POKE((uint16_t)(A_xspd_frac + slot), 0);
     POKE((uint16_t)(A_yspd + slot), 0); POKE((uint16_t)(A_yspd_frac + slot), 0);
+    /* Turn the intercepted bullet into a native friendly lemon. Enemy bullets
+     * cannot damage enemies merely by reversing their direction: the native
+     * weapon collision loop only visits player slots 2..9. Spare slots 8/9
+     * keep reflection independent of the two-shot buster limit. */
+    for(int shot=8;shot<=9;shot++)if(!(RAM((uint16_t)(A_obj_flag+shot))&OBJ_EXISTS)) {
+        static const uint16_t clear[]={A_obj_xfrac,A_obj_yfrac,A_obj_temp,A_yspd,A_yspd_frac,A_xspd_frac,A_anim_lo,A_anim_hi,A_obj_hp};
+        for(int i=0;i<sizeof clear/sizeof *clear;i++)POKE((uint16_t)(clear[i]+shot),0);
+        POKE((uint16_t)(A_obj_ptr+shot),0x23);
+        POKE((uint16_t)(A_obj_flag+shot),(uint8_t)(0x81|(right?OBJ_FACING_RIGHT:0)));
+        POKE((uint16_t)(A_obj_screen+shot),RAM((uint16_t)(A_obj_screen+slot)));
+        POKE((uint16_t)(A_obj_x+shot),RAM((uint16_t)(A_obj_x+slot)));
+        POKE((uint16_t)(A_obj_y+shot),RAM((uint16_t)(A_obj_y+slot)));
+        POKE((uint16_t)(A_wcoll_index+shot),0);POKE((uint16_t)(A_xspd+shot),4);
+        POKE((uint16_t)(A_obj_flag+slot),0);
+        S.reflected[mm2_coop_seat()][shot-8]=1;S.reflected_shots++;break;
+    }
     S.blocked++;
     return 1;
+}
+
+static int reflected_damage(uint16_t addr) {
+    (void)addr;CycModRegs r;cyc_mod_regs(&r);
+    if(s_on && r.x>=8 && r.x<=9 && S.reflected[mm2_coop_seat()][r.x-8] &&
+       RAM((uint16_t)(A_obj_ptr+r.x))==0x23) {
+        r.y=0;cyc_mod_set_regs(&r); /* buster damage even with a special weapon selected */
+    }
+    return 0;
 }
 
 typedef struct { const char *id; uint16_t addr; int (*fn)(uint16_t); } Site;
@@ -457,19 +490,22 @@ static const Site SITES[] = {
     {"mm2.proto.shot-limit", 0xDA72, shot_hook},
     {"mm2.proto.muzzle", 0xDA8A, muzzle_hook},
     {"mm2.proto.shield", 0xE55A, shield_hook},
+    {"mm2.proto.reflect-enemy",0xE645,reflected_damage},
+    {"mm2.proto.reflect-boss",0xA5F4,reflected_damage},
 };
 
-void mm2_proto_set(int enabled, int shield, int damage, int recoil, int shots) {
+void mm2_proto_set(int enabled, int mode) {
     if(mm2_net_locked())return;
     if (enabled && !s_on) S.selected = (uint8_t)s_start;
     if (!enabled && s_on && S.teleport) { S.teleport = 0; POKE(Z_invincible, S.invincible); }
     if (!enabled && s_on) mm2_tp_release_range(MM2_TK_CHARACTER, MM2_TP_KEYS - MM2_TK_CHARACTER);
     s_on = enabled && s_loaded;
     nes_mod_set_local_only("Proto Man", s_on);
-    s_config.shield = shield != 0;
-    s_config.damage = (uint8_t)(damage >= 1 && damage <= 4 ? damage : 2);
-    s_config.recoil = (uint8_t)(recoil >= 1 && recoil <= 3 ? recoil : 2);
-    s_config.shots = (uint8_t)(shots >= 1 && shots <= 3 ? shots : 2);
+    mode=mode!=0;
+    s_config.shield=(uint8_t)mode;
+    s_config.damage=(uint8_t)(1+mode);
+    s_config.recoil=1;
+    s_config.shots=(uint8_t)(3-mode);
     for (size_t i = 0; i < sizeof SITES / sizeof SITES[0]; i++)
         nes_mod_set_function_hook_enabled(SITES[i].id, s_on);
     mm2_bp_refresh_hooks(); mm2_ws_refresh();
@@ -477,14 +513,15 @@ void mm2_proto_set(int enabled, int shield, int damage, int recoil, int shots) {
 
 static int record_get(uint8_t *buf, int cap) {
     if (cap < (int)sizeof S) return -1;
-    memcpy(S.magic, "PM06", 4); S.enabled = (uint8_t)s_on;
+    memcpy(S.magic, "PM07", 4); S.enabled = (uint8_t)s_on;
     memcpy(&S.shield, &s_config, sizeof s_config);
     memcpy(buf, &S, sizeof S); return (int)sizeof S;
 }
 static int record_valid(const uint8_t *buf, int len) {
     if (!buf || len == 0) return !s_on;
-    if (len != sizeof S || memcmp(buf, "PM06", 4)) return 0;
+    if (len != sizeof S || memcmp(buf, "PM07", 4)) return 0;
     ProtoState next; memcpy(&next, buf, sizeof next);
+    for(int seat=0;seat<2;seat++)for(int i=0;i<2;i++)if(next.reflected[seat][i]>1)return 0;
     return buf[4] == s_on && !memcmp(buf + 5, &s_config, sizeof s_config) &&
         next.selected <= 1 && next.teleport <= 32;
 }
@@ -500,12 +537,12 @@ static void power_on(void *ctx) {
 }
 static void state_loaded(void *ctx) { (void)ctx; mm2_ws_refresh(); }
 int mm2_proto_json(char *out, int cap) {
-    return snprintf(out, (size_t)cap, "\"proto\":{\"on\":%d,\"pose\":%d,\"shield\":%d,\"blocks\":%llu,\"hits\":%llu,\"shot_limit\":%llu,\"last_hit\":[%u,%u,%u,%u,%u,%u],\"recoil\":[%u,%u],\"weapon\":%u,\"energy\":%u,\"lives\":%u,\"etanks\":%u,\"selected\":%u,\"teleport\":%u}",
+    return snprintf(out, (size_t)cap, "\"proto\":{\"on\":%d,\"pose\":%d,\"shield\":%d,\"blocks\":%llu,\"hits\":%llu,\"shot_limit\":%llu,\"last_hit\":[%u,%u,%u,%u,%u,%u],\"recoil\":[%u,%u],\"weapon\":%u,\"energy\":%u,\"lives\":%u,\"etanks\":%u,\"selected\":%u,\"teleport\":%u,\"mode\":%u,\"reflected\":%llu}",
         s_on, s_on ? body_pose() : -1, shield_up(), (unsigned long long)S.blocked,
         (unsigned long long)S.damage_hits, (unsigned long long)S.shot_limit,
         s_last_hit[0], s_last_hit[1], s_last_hit[2], s_last_hit[3], s_last_hit[4], s_last_hit[5],
         s_last_recoil[0], s_last_recoil[1], RAM(Z_weapon), RAM(Z_weapon) ? RAM((uint16_t)(0x9B + RAM(Z_weapon))) : 0,
-        RAM(0xA8), RAM(0xA7), S.selected, S.teleport);
+        RAM(0xA8), RAM(0xA7), S.selected, S.teleport,s_config.shield,(unsigned long long)S.reflected_shots);
 }
 static const char *s_sheet;
 static bool option(void *ctx, const char *name, const char *value) {
@@ -521,14 +558,19 @@ static bool option(void *ctx, const char *name, const char *value) {
         if (on && !mm2_proto_load(s_sheet, why, sizeof why)) {
             fprintf(stderr, "[Mods] Proto Man: %s\n", why); return 0;
         }
-        mm2_proto_set(on, 1, 2, 2, 2); return 1;
+        mm2_proto_set(on,s_config.shield); return 1;
+    }
+    if (!strcmp(name,"--proto-mode")) {
+        if(strcmp(value,"megaman") && strcmp(value,"protoman"))return 0;
+        mm2_proto_set(s_on,!strcmp(value,"protoman"));return 1;
     }
     return 0;
 }
 static const CycHostOption OPTIONS[] = {
     {"--proto-sheet", true, "FILE: optional supported Proto Man PNG override (bundled by default)"},
     {"--proto-start", true, "megaman|protoman: solo starting character; Select still swaps"},
-    {"--protoman", true, "on|off: MM9-style Proto Man with bundled graphics"},
+    {"--protoman", true, "on|off: Proto Man with bundled graphics"},
+    {"--proto-mode", true, "megaman|protoman: normal reskin (default), or combined Proto Man abilities/drawbacks"},
 };
 const CycHostExtras *mm2_proto_extras(void) {
     static const CycHostExtras extras = { .power_on = power_on, .frame_end = frame_end, .state_loaded = state_loaded, .option = option,

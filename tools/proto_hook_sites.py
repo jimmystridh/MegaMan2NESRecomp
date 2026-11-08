@@ -14,6 +14,8 @@ SITES = [
     ('shot-limit', 0xDA72, 15, 'buster object allocation after the shoot press test'),
     ('muzzle', 0xDA8A, 15, 'after native buster creation, before firing animation'),
     ('shield', 0xE55A, 15, 'enemy contact routine entry: shield precedes body collision'),
+    ('reflect-enemy',0xE645,15,'selected weapon dispatch: reflected shots use buster damage'),
+    ('reflect-boss',0xA5F4,11,'boss weapon dispatch in bank 0B'),
 ]
 
 def content(rom):
@@ -29,10 +31,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--write', action='store_true')
+    ap.add_argument('--rom',default=str(ROOT/'Mega Man 2 (USA).nes'))
     args = ap.parse_args()
     path = ROOT / 'game.toml'
     old = path.read_text()
-    blocks = content((ROOT / 'Mega Man 2 (USA).nes').read_bytes())
+    blocks = content(Path(args.rom).read_bytes())
     if BEGIN in old:
         head, rest = old.split(BEGIN, 1)
         tail = rest.split(END, 1)[1].lstrip('\n')
@@ -42,7 +45,7 @@ def main():
     if args.check:
         return 0 if new == old else 1
     if args.write:
-        path.write_text(new)
+        path.write_text(new,newline='\n')
     else:
         print(blocks)
     return 0

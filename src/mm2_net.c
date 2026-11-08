@@ -20,7 +20,7 @@ int mm2_net_sealed(void){return s_sealed;}
 int mm2_net_simulation_width(int local){return s_sealed?s_width:local;}
 void mm2_net_note_option(const char *name) {
     if(!strcmp(name,"--coop")||!strcmp(name,"--coop-view")||!strcmp(name,"--coop-p1"))s_cli|=1u;
-    if(!strcmp(name,"--protoman"))s_cli|=2u;
+    if(!strcmp(name,"--protoman")||!strcmp(name,"--proto-mode"))s_cli|=2u;
     if(!strcmp(name,"--slide")||!strcmp(name,"--charge"))s_cli|=4u;
     if(!strcmp(name,"--weapon-cycle"))s_cli|=8u;
     if(!strncmp(name,"--widescreen",12)||!strcmp(name,"--no-flicker"))s_cli|=16u;
@@ -46,7 +46,6 @@ static int s_saved;
 static const char PROTO[]="mega-man-2-usa.character.protoman";
 static const char COOP[]="mega-man-2-usa.coop";
 static int selected(const char *p,const char *f){return nes_mod_feature_selected(p,f)!=0;}
-static int option_int(const char *p,const char *f,const char *key,int def){return nes_mod_get_option_int(p,f,key,def);}
 static int option_is(const char *p,const char *f,const char *key,const char *want,const char *def) {
     char value[32];if(!nes_mod_option_value(p,f,key,value,sizeof value))snprintf(value,sizeof value,"%s",def);return !strcmp(value,want);
 }
@@ -59,8 +58,8 @@ static Settings current(void) {
 static Settings offer(void) {
     Settings c=current();if(!cyc_session_mods_enabled())return c;
     if(!(s_cli&2)) {
-        c.proto=selected(PROTO,"protoman");c.shield=option_is(PROTO,"protoman","shield","true","true");
-        c.damage=option_int(PROTO,"protoman","damage",2);c.recoil=option_int(PROTO,"protoman","recoil",2);c.shots=option_int(PROTO,"protoman","shots",2);
+        c.proto=selected(PROTO,"protoman");c.shield=option_is(PROTO,"protoman","mode","protoman","megaman");
+        c.damage=1+c.shield;c.recoil=1;c.shots=3-c.shield;
     }
     if(!(s_cli&1)) {
         c.coop=selected(COOP,"coop");
@@ -119,7 +118,7 @@ static int settings_get(char *out,int cap){return describe(current(),out,cap);}
 static int settings_offer(char *out,int cap){s_offer=offer();return describe(s_offer,out,cap);}
 static void apply(Settings c) {
     s_applying=1;
-    mm2_proto_set(c.proto,c.shield,c.damage,c.recoil,c.shots);
+    mm2_proto_set(c.proto,c.shield);
     mm2_bp_set_feature(0,c.slide);mm2_bp_set_feature(1,c.charge);mm2_weapons_set(c.weapons);
     char aspect[32];const char *local_aspect=NULL;
     if(cyc_session_mods_enabled() && !(s_cli&16) && nes_mod_option_value("mega-man-2-usa.enhancement.widescreen","widescreen","aspect",aspect,sizeof aspect))local_aspect=aspect;
@@ -141,7 +140,7 @@ static int settings_apply(const char *value) {
     if(sscanf(value,"%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d%n",&version,&c.coop,&c.independent,&c.roster,&c.proto,&c.shield,&c.damage,&c.recoil,&c.shots,
         &c.slide,&c.charge,&c.weapons,&c.wide,&c.spawns,&c.flicker,&c.hud,&c.lines,&n)!=17||value[n]||version!=1)return 0;
     if(c.coop<0||c.coop>1||c.independent<0||c.independent>1||c.roster<0||c.roster>1||c.proto<0||c.proto>1||c.shield<0||c.shield>1||
-       c.damage<1||c.damage>4||c.recoil<1||c.recoil>3||c.shots<1||c.shots>3||c.slide<0||c.slide>1||c.charge<0||c.charge>1||c.weapons<0||c.weapons>1||
+       c.damage!=1+c.shield||c.recoil!=1||c.shots!=3-c.shield||c.slide<0||c.slide>1||c.charge<0||c.charge>1||c.weapons<0||c.weapons>1||
        c.wide<0||c.wide>1||(c.spawns!=MM2_SPAWN_CLASSIC&&c.spawns!=MM2_SPAWN_WIDENED)||c.flicker<0||c.flicker>1||c.hud<0||c.hud>1||c.lines<0||c.lines>262||
        (c.coop&&!c.proto)||(c.independent&&c.coop&&s_width!=256)||!sources(c))return 0;
     if(!c.coop){fprintf(stderr,"[netplay] enable two-player co-op before opening an MM2 room\n");return 0;}

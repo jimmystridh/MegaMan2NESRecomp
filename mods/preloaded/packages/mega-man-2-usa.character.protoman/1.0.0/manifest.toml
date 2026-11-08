@@ -3,7 +3,7 @@ id = "mega-man-2-usa.character.protoman"
 version = "1.0.0"
 name = "Proto Man"
 author = "NESRecomp; sprite sheet: Mister Man"
-description = "Play as Proto Man with an airborne shield, two buster shots, and double incoming damage and recoil. Character graphics are included. Select swaps characters in solo play; in co-op, hold Select to leave and press again to return safely. Sprite sheet ripped/edited by Mister Man (The Spriters Resource); original character graphics by Capcom. Only the separate slide and charged-buster mods require a Mega Man 4 ROM; their switches apply to both characters."
+description = "Play as Proto Man with Mega Man's normal abilities and stats by default. Optional Proto Man mode combines double incoming damage, a jumping projectile shield and two uncharged shots. Select swaps characters in solo play; in co-op, hold Select to leave and press again to return safely. Included sprite sheet ripped/edited by Mister Man (The Spriters Resource); original graphics by Capcom. Separate slide and charged-buster switches apply to both characters and require a Mega Man 4 ROM."
 license = "MIT (code); third-party artwork credited in assets/CREDITS.txt"
 resolver = "declarative"
 save_compatibility = "requires-same-mods"
@@ -15,7 +15,7 @@ rom_crc32 = "0fcfc04d"
 [[feature]]
 id = "protoman"
 name = "Proto Man"
-description = "MM9-style abilities and drawbacks. MM2 weapons, items and progression remain available."
+description = "A Proto Man reskin by default, with an optional combined character mode. MM2 weapons, items and progression remain available."
 group = "Gameplay"
 default_enabled = false
 experimental = true
@@ -40,34 +40,14 @@ label = "Proto Man"
 
 [[option]]
 feature = "protoman"
-id = "shield"
-label = "Airborne shield"
-type = "boolean"
-default = true
-
-[[option]]
-feature = "protoman"
-id = "damage"
-label = "Incoming damage multiplier"
-type = "integer"
-default = 2
-min = 1
-max = 4
-
-[[option]]
-feature = "protoman"
-id = "recoil"
-label = "Knockback multiplier"
-type = "integer"
-default = 2
-min = 1
-max = 3
-
-[[option]]
-feature = "protoman"
-id = "shots"
-label = "Buster shot limit"
-type = "integer"
-default = 2
-min = 1
-max = 3
+id = "mode"
+label = "Character behavior"
+description = "Mega Man behavior keeps normal damage, knockback and three shots. Proto Man mode combines double damage, a jumping projectile shield and two uncharged shots. Slide and Charge Shot remain separate mods for both characters."
+type = "choice"
+default = "megaman"
+[[option.choice]]
+value = "megaman"
+label = "Mega Man behavior (reskin)"
+[[option.choice]]
+value = "protoman"
+label = "Proto Man mode"

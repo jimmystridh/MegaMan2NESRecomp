@@ -42,21 +42,22 @@ weapon switching starts unbound. See [weapon controls](docs/WEAPONS.md).
 The opt-in **Proto Man** package includes its credited sprite sheet.
 Proto Man and co-op need no additional source files. The separate slide and
 charge mods still require your own Mega Man 4 ROM for their graphics, tables
-and sounds. Shield, incoming damage, recoil and the buster shot limit are
-configurable; the defaults follow an MM9-style profile: normal-strength
-pellets, two buster shots, an airborne front shield, and double incoming
-damage and knockback. The shared slide and charged-buster mods control
+and sounds. **Character behavior** defaults to a reskin with Mega Man's normal
+damage, knockback and three uncharged shots. The optional **Proto Man mode**
+combines double incoming damage, an airborne front shield and two uncharged
+shots in one choice. The shared slide and charged-buster mods control
 those abilities for both characters and remain off by default. MM2's weapons, items,
 boss immunities and progression remain available. The movement and charge
 implementation reuses the MM4 backports rather than claiming frame-exact MM9
-timing. The shield deflects supported small bullets; bodies, large attacks
+timing. The shield reflects supported small bullets back as friendly buster
+shots, including when a special weapon is selected; bodies, large attacks
 and terrain hazards remain dangerous.
 
 Choose **Starting character** in Proto Man's settings. The default remains
 Proto Man. Press Select during solo play to teleport between Mega Man and Proto Man, preserving
 health, weapons and progression. Switching pauses player movement briefly and
 cancels a pending charge. A slide under a low ceiling must clear before switching.
-Proto Man's damage settings follow the selected character. Slide and charge
+The chosen behavior follows Proto Man when switching characters. Slide and charge
 use the same feature switches for Mega Man and Proto Man.
 
 Sprite-sheet ripping and edits: **Mister Man**, via

@@ -430,6 +430,18 @@ id = "mm2.proto.shield" # enemy contact routine entry: shield precedes body coll
 addr = 0xE55A
 length = 8
 crc32 = 0x5104B05D
+
+[[mod_function_hook]]
+id = "mm2.proto.reflect-enemy" # selected weapon dispatch: reflected shots use buster damage
+addr = 0xE645
+length = 8
+crc32 = 0x65E68BAD
+
+[[mod_function_hook]]
+id = "mm2.proto.reflect-boss" # boss weapon dispatch in bank 0B
+addr = 0xA5F4
+length = 8
+crc32 = 0xED58B3F5
 # END Proto Man hook sites
 
 # BEGIN co-op hook sites (tools/coop_hook_sites.py)
