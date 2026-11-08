@@ -31,9 +31,9 @@ typedef struct { int x, y, w, h, origin_x; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32}, {85,270,24,32}, {110,270,24,32}, {135,270,24,32},
     {160,270,32,32}, {51,336,32,32},
-    {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32,20},
+    {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32,17},
     {350,270,32,32}, {383,278,32,24}, {416,270,32,32},
-    {284,270,32,32,22}, {284,270,32,32,22}, {67,303,24,32},
+    {284,270,32,32,19}, {284,270,32,32,19}, {223,303,32,32},
     {67,303,24,32}, {67,303,24,32}, {99,303,26,32,19}, {132,303,26,32,19},
     {1,311,32,24}, {2,270,6,32},
     {35,270,24,32}, {9,270,25,32},
@@ -416,6 +416,11 @@ int mm2_proto_muzzle_y(int native_offset) {
         /* Cannon centers in the supplied poses, relative to MM2's body
          * origin: ground +2, airborne -5, and attached to a ladder -4. */
         offset=status==6?-5:(status==9 || status==10)?-4:2;
+        if(status==4 || status==5) {
+            /* The middle running frame's cannon is one pixel higher. */
+            static const uint8_t run[]={0,1,2,1};
+            offset=run[RAM(A_anim_hi)&3]==1?1:2;
+        }
     }
     return (int)RAM(A_obj_y)+offset;
 }

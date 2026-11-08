@@ -9,6 +9,13 @@ Proto Man or co-op. The separate slide and charge mods require each player's
 own Mega Man 4 ROM when enabled. Player one may be Mega Man or Proto Man.
 The feature remains off by default.
 
+Either player triggers room transitions by default. **Both players must reach
+transitions** is an opt-in Co-op setting: the first player waits offscreen,
+the other keeps control, and the native transition starts when both reach the
+same exit. Death or withdrawal of the partner allows the survivor to continue.
+Room movement carries both bodies together, including ladder attachment,
+without a departure or arrival beam. Health and equipment remain personal.
+
 Shared screen uses one simulation rectangle. Independent mode uses two
 fixed 256-pixel rectangles; split screen, player-one view and player-two
 view are local presentation choices. Each peer keeps its own view. Online
@@ -22,7 +29,7 @@ keyboard to those rows in Controls. This
 local choice is fixed before the match and never combines players' inputs.
 Offline controller/keyboard assignment is unchanged.
 
-The host seals character/stats, slide/charge, weapon switching, widescreen
+The host seals the transition policy, character/stats, slide/charge, weapon switching, widescreen
 simulation options, flicker removal, CPU timing and exact source hashes.
 Peers use the bundled artwork and, when backports are enabled, read their
 own selected MM4 ROM; no ROM, artwork or local path is sent.

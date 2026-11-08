@@ -99,6 +99,12 @@ release and press again on safe ground to return with the same HP and equipment.
 A fallen player returns at a checkpoint; the survivor continues, and only a
 team wipe spends a shared life.
 
+By default, either player can trigger a room transition. The partner follows
+the native room movement and joins the leader's ladder or entry position,
+keeping their own health and equipment. Enable **Both players must reach
+transitions** in Co-op to have the first player wait offscreen until the other
+reaches the same exit. A lone surviving player can still continue.
+
 Online rooms require two occupied seats and matching builds. Backports also
 require each player's verified local MM4 source. Views and control bindings remain local. See
 [co-op settings and netplay](docs/COOP-NETPLAY.md) for configuration and

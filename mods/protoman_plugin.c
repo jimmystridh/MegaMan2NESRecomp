@@ -5,7 +5,7 @@
 #include <string.h>
 
 static const char PACKAGE[] = "mega-man-2-usa.character.protoman";
-static void reset(void) { mm2_coop_configure(0,0,0,0);mm2_proto_set(0,0);mm2_proto_start_as(1); }
+static void reset(void) { mm2_coop_configure(0,0,0,0,0);mm2_proto_set(0,0);mm2_proto_start_as(1); }
 static void activate(void) {
     char why[160];
     if (!mm2_proto_load(NULL, why, sizeof why)) {
