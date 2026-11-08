@@ -1021,7 +1021,8 @@ static void revive_player(int seat,int x,int y,int heal) {
     C.current=(uint8_t)seat;
     clear_combat(seat);
     POKE(A_obj_ptr,0x1A);POKE(A_obj_flag,(uint8_t)(OBJ_EXISTS|(RAM(A_obj_flag)&OBJ_FACING_RIGHT)));
-    POKE(A_obj_screen,(uint8_t)(x>>8));POKE(A_obj_x,(uint8_t)x);POKE(A_obj_y,20);
+    int beam_start=y<36?y-16:20;if(beam_start<-8)beam_start=-8;
+    POKE(A_obj_screen,(uint8_t)(x>>8));POKE(A_obj_x,(uint8_t)x);POKE(A_obj_y,(uint8_t)beam_start);
     POKE(A_obj_xfrac,0);POKE(A_obj_yfrac,0);POKE(A_anim_lo,0);POKE(A_anim_hi,0);
     POKE(A_xspd,0);POKE(A_xspd_frac,0);POKE(A_yspd,0);POKE(A_yspd_frac,0);
     POKE(Z_status,0);POKE(Z_ladder,0);POKE(Z_out_of_screen,0);POKE(Z_invincible,0);
@@ -1030,7 +1031,7 @@ static void revive_player(int seat,int x,int y,int heal) {
     for(int a=0x9C;a<=0xA6;a++)POKE((uint16_t)a,(uint8_t)personal(&old,a));
     mm2_weapons_refresh_graphics();
     Player *p=&C.players[seat];p->dead=p->blast=p->ticks=p->cause=p->arrival_status=0;p->previous=p->held;
-    p->teleport=TELE_IN;p->arrival_heal=(uint8_t)heal;p->beam_y=20;p->beam_floor=(int16_t)y;
+    p->teleport=TELE_IN;p->arrival_heal=(uint8_t)heal;p->beam_y=(int16_t)beam_start;p->beam_floor=(int16_t)y;
     C.transport|=(uint8_t)(1u<<seat);
     capture(p);restore_ram(saved,0);C.current=C.anchor;mm2_slide_select_context();
     if(heal){C.revivals[seat]++;C.revive_pending&=(uint8_t)~(1u<<seat);}
