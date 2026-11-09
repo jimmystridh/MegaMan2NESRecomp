@@ -123,6 +123,7 @@ typedef struct {
     uint8_t  key;     /* OAM slot it took or would take: the draw priority (lower on top) */
     uint8_t  flags;   /* MM2_PART_* */
     uint8_t  slot;    /* the OAM slot the game wrote it to (latched with the page), 0xFF: none (hidden, or drawn by the host) */
+    uint16_t character_key; /* immutable character art; independent of borrowed CHR slots */
 } Mm2Part;
 enum {
     MM2_PART_EMITTED = 1,  /* the game wrote it to OAM at its true position */

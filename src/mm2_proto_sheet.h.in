@@ -4,3 +4,6 @@
 static const unsigned char MM2_PROTO_PNG[] = {
 @MM2_PROTO_PNG_BYTES@
 };
+static const unsigned char MM2_PROTO_JUMP_PNG[] = {
+@MM2_PROTO_JUMP_PNG_BYTES@
+};

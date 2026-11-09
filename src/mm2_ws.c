@@ -109,7 +109,8 @@ static int draw_part(uint32_t *out, const uint8_t *behind, int W, int H, int cx,
             if (px < 0 || px >= W) continue;
             if (!(mask & 0x04) && px - native_x0 >= 0 && px - native_x0 < 8) continue;
             int bit = (p->attr & 0x40) ? c : 7 - c;
-            int v = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
+            int v = (p->flags & MM2_PART_CHARACTER) ? mm2_proto_tile_pixel(p->character_key,row,bit) :
+                ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
             if (!v) continue;
             size_t at = (size_t)py * (size_t)W + (size_t)px;
             if (s_claim[at]) continue;
@@ -210,6 +211,17 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
     (void)user;
     (void)native_x0;
     if(mm2_coop_view(out,W,H))return 1;
+    if(mm2_coop_enabled() && mm2_coop_view_mode()==1 && native && W>=2 && H==240) {
+        /* Common title/intro/result frames have no per-seat world snapshot.
+         * Keep the selected panel layout while both show that native scene. */
+        int half=W/2;
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++) {
+            int local=x>=half?x-half:x,span=x>=half?W-half:half;
+            out[y*W+x]=native[y*256+local*256/span];
+        }
+        for(int y=0;y<H;y++)out[y*W+half]=0xFF000000u;
+        cyc_render_set_margins(-1,-1);return 1;
+    }
     if(mm2_coop_menu_active()&&mm2_coop_shared_fallback(out,W,H))return 1;
     int shared=mm2_coop_enabled() && !mm2_coop_view_mode();
     if (W <= 256 && !shared) return render_stock(out, W, H, native);

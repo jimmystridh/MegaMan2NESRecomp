@@ -26,7 +26,8 @@ uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint
 void mm2_proto_head(uint8_t pixels[384]);
 int mm2_charge_counter_for(int seat);
 const struct CycHostExtras *mm2_proto_extras(void);
-void mm2_sprites_mark_character(int part);
+void mm2_sprites_mark_character(int part,int key);
+int mm2_proto_tile_pixel(int key,int row,int bit);
 void mm2_sprites_character_overflow(int obj);
 int mm2_sprites_character_extra(int rel, int y, int tile, int attr, int obj);
 void mm2_ws_refresh(void);

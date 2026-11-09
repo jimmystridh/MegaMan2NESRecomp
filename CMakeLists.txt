@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(MegaMan2Recomp C CXX)
-set(NESRECOMP_GAME_VERSION "0.3.4" CACHE STRING "Game release version")
+set(NESRECOMP_GAME_VERSION "0.3.5" CACHE STRING "Game release version")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
@@ -25,6 +25,10 @@ find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 # launches. Generate its immutable bytes from the credited package asset.
 set(mm2_proto_png "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded/packages/mega-man-2-usa.character.protoman/1.0.0/assets/protoman.png")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${mm2_proto_png}")
+set(mm2_proto_jump_png "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded/packages/mega-man-2-usa.character.protoman/1.0.0/assets/jump-open.png")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${mm2_proto_jump_png}")
+file(READ "${mm2_proto_jump_png}" MM2_PROTO_JUMP_PNG_BYTES HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1,\n" MM2_PROTO_JUMP_PNG_BYTES "${MM2_PROTO_JUMP_PNG_BYTES}")
 file(READ "${mm2_proto_png}" MM2_PROTO_PNG_BYTES HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1,\n" MM2_PROTO_PNG_BYTES "${MM2_PROTO_PNG_BYTES}")
 configure_file(src/mm2_proto_sheet.h.in "${CMAKE_CURRENT_BINARY_DIR}/mm2_proto_sheet.h" @ONLY)

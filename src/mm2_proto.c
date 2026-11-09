@@ -31,9 +31,9 @@ typedef struct { int x, y, w, h, origin_x; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32}, {85,270,24,32}, {110,270,24,32}, {135,270,24,32},
     {160,270,32,32}, {51,336,32,32},
-    {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32,17},
+    {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32,20},
     {350,270,32,32}, {383,278,32,24}, {416,270,32,32},
-    {284,270,32,32,19}, {284,270,32,32,19}, {223,303,32,32},
+    {284,270,32,32,22}, {284,270,32,32,22}, {0,0,26,29,13},
     {67,303,24,32}, {67,303,24,32}, {99,303,26,32,19}, {132,303,26,32,19},
     {1,311,32,24}, {2,270,6,32},
     {35,270,24,32}, {9,270,25,32},
@@ -103,6 +103,12 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
         stbi_image_free(rgba);
         snprintf(why, cap, "Unsupported or invalid character PNG"); return 0;
     }
+    int jw,jh,jc;
+    unsigned char *jump=stbi_load_from_memory(MM2_PROTO_JUMP_PNG,sizeof MM2_PROTO_JUMP_PNG,&jw,&jh,&jc,4);
+    if(!jump || jw!=26 || jh!=29) {
+        stbi_image_free(jump);stbi_image_free(rgba);
+        snprintf(why,cap,"Invalid bundled jumping pose");return 0;
+    }
     s_ncolors = s_ntiles = 0;
     memset(s_poses, 0, sizeof s_poses);
     uint32_t bg0 = pixel(rgba, 465, 269), bg1 = pixel(rgba, 60, 270);
@@ -121,7 +127,27 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
                             /* Keep the standing legs planted; the supplied idle
                              * frames still animate the head, arms and scarf. */
                             const Rect *sample = p <= IDLE3 && ty + y >= 20 ? &RECTS[IDLE0] : r;
-                            uint32_t c = pixel(rgba, sample->x + tx + x, sample->y + ty + y);
+                            uint32_t c;
+                            if(p==JUMP_OPEN) {
+                                const unsigned char *q=jump+((ty+y)*jw+tx+x)*4;
+                                if(!q[3])continue;
+                                c=0xFF000000u|(uint32_t)q[0]<<16|(uint32_t)q[1]<<8|q[2];
+                                if(c!=bg0 && c!=bg1) {
+                                    /* The small PNG has one-level RGB rounding.
+                                     * Snap only those near-matches to the sheet's
+                                     * established palette, preserving its pixels. */
+                                    int nearest=-1,distance=13;
+                                    for(int i=0;i<s_ncolors;i++) {
+                                        int dr=(int)q[0]-(int)((s_colors[i]>>16)&255);
+                                        int dg=(int)q[1]-(int)((s_colors[i]>>8)&255);
+                                        int db=(int)q[2]-(int)(s_colors[i]&255);
+                                        int d=dr*dr+dg*dg+db*db;
+                                        if(d<distance){distance=d;nearest=i;}
+                                    }
+                                    if(nearest<0){ok=0;continue;}
+                                    c=s_colors[nearest];
+                                }
+                            } else c = pixel(rgba, sample->x + tx + x, sample->y + ty + y);
                             if (c == bg0 || c == bg1) continue;
                             int ci = colour_index(c);
                             if (ci < 0) { ok = 0; continue; }
@@ -146,10 +172,14 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
                 }
     }
     stbi_image_free(rgba);
+    stbi_image_free(jump);
     if (!ok || s_ncolors != 6) { snprintf(why, cap, "Unsupported character sheet palette or layout"); return 0; }
     for (int i = 0; i < s_ntiles; i++) mm2_tp_define(MM2_TK_CHARACTER + i, s_tiles[i]);
 #ifdef NESRECOMP_NET
-    nes_sha256(encoded,bytes,s_source_hash);
+    uint8_t source_parts[64];
+    nes_sha256(encoded,bytes,source_parts);
+    nes_sha256(MM2_PROTO_JUMP_PNG,sizeof MM2_PROTO_JUMP_PNG,source_parts+32);
+    nes_sha256(source_parts,sizeof source_parts,s_source_hash);
 #endif
     s_loaded = 1;
     return 1;
@@ -332,7 +362,7 @@ int mm2_proto_draw(void) {
             regs.p |= 1; cyc_mod_set_regs(&regs); return 1;
         }
         int part = BP_WIDE_PART(px, py, tile, attr, slot, slot >= 0 ? slot : priority);
-        mm2_sprites_mark_character(part);
+        mm2_sprites_mark_character(part,p->key);
         if (slot >= 0 || part >= 0) mm2_tp_note(p->key, slot, part);
         if (slot >= 0) {
             POKE((uint16_t)(A_oam + next), (uint8_t)py);
@@ -361,9 +391,16 @@ int mm2_proto_extra(int obj, int rel) {
         if (obj) py -= 11 - pose->height / 2;
         if (py < 0 || py >= 0xEF) continue;
         int part = mm2_sprites_character_extra(px, py, mm2_tp_id(p->key), p->palette | (right ? 0x40 : 0), obj);
+        mm2_sprites_mark_character(part,p->key);
         if (part >= 0) mm2_tp_note(p->key, -1, part);
     }
     return 1;
+}
+
+int mm2_proto_tile_pixel(int key,int row,int bit) {
+    key-=MM2_TK_CHARACTER;
+    if(key<0 || key>=s_ntiles || row<0 || row>7 || bit<0 || bit>7)return 0;
+    return ((s_tiles[key][row]>>bit)&1)|(((s_tiles[key][row+8]>>bit)&1)<<1);
 }
 
 static int damage_hook(uint16_t addr) {

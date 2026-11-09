@@ -72,7 +72,7 @@ void mm2_sprites_reset(void) {
     for (int i = 0; i < 64; i++) s_b.owner[i] = -1;
     s_b.cur = -1;
     memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
-    g_mm2_frame.version = 5;
+    g_mm2_frame.version = 6;
     memset(s_stat, 0, sizeof s_stat);
 }
 
@@ -168,6 +168,7 @@ static int part_hook(uint16_t addr) {
         return 0;
     }
     Mm2Part *p = &s_b.parts[s_b.count];
+    p->character_key=0;
     int rel = s_b.object_rel + offset;
     p->rel = (int16_t)rel;
     p->tile = RAM(RAM_OAM + 1 + slot_off);
@@ -235,6 +236,7 @@ int mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int
         return -1;
     }
     Mm2Part *p = &s_b.parts[s_b.count];
+    p->character_key=0;
     p->rel = (int16_t)rel;
     p->y = (uint8_t)y;
     p->tile = (uint8_t)tile;
@@ -258,9 +260,11 @@ void mm2_sprites_set_part_tile(int part, int tile) {
     s_b.parts[part].tile = (uint8_t)tile;
 }
 
-void mm2_sprites_mark_character(int part) {
-    if (s_enabled && part >= 0 && part < s_b.count)
+void mm2_sprites_mark_character(int part,int key) {
+    if (s_enabled && part >= 0 && part < s_b.count) {
         s_b.parts[part].flags |= MM2_PART_CHARACTER;
+        s_b.parts[part].character_key=(uint16_t)key;
+    }
 }
 
 static int cmp_key(const void *a, const void *b) {
@@ -315,6 +319,7 @@ static void add_extra_part(int rel, int y, int tile, int attr, int slot, int fla
      * health bars), so the host-drawn parts of the objects the page did not reach carry it too */
     if (RAM(RAM_zcurrent_stage) == STAGE_AIRMAN && !(flags & MM2_PART_HUD)) attr |= 0x20;
     Mm2Part *p = &s_b.parts[s_b.count];
+    p->character_key=0;
     p->rel = (int16_t)rel;
     p->y = (uint8_t)y;
     p->tile = (uint8_t)tile;
@@ -541,6 +546,7 @@ static int oam_dma_hook(uint16_t addr) {
         if (o[0] >= 0xEF) continue;
         if (s_hud_extra && hud[s]) continue;      /* the host drew the whole bars (flicker-free): not the cut ones */
         Mm2Part *p = &f->parts[n++];
+        p->character_key=0;
         p->y = o[0];
         p->tile = o[1];
         p->attr = o[2];
@@ -614,7 +620,7 @@ typedef struct {
     int32_t   sprites_calls;
     uint32_t  magic;
 } FrameRecord;
-enum { FRAME_RECORD_MAGIC = 0x50473032 };
+enum { FRAME_RECORD_MAGIC = 0x50473033 };
 
 static int save_frame(uint8_t *data, int cap) {
     if (cap < (int)sizeof(FrameRecord)) return -1;
@@ -629,24 +635,25 @@ static int save_frame(uint8_t *data, int cap) {
     memcpy(data, &r, sizeof r);
     return (int)sizeof r;
 }
-/* A record of another layout (a state saved by an earlier build of the mod) loads as an empty
- * frame: the first picture after it is the native one and the next OAM DMA latches a real one. */
+/* The character source keys are part of the current-build presentation state.
+ * Reject a different record layout before any state is applied. */
 static int validate_frame(const uint8_t *data, int len) {
-    (void)data;
-    (void)len;
-    return 1;
+    if(!data || len!=sizeof(FrameRecord))return 0;
+    FrameRecord r;memcpy(&r,data,sizeof r);
+    return r.magic==FRAME_RECORD_MAGIC && r.frame.version==6 && r.frame.count<=MM2_MAX_PARTS &&
+        r.page.count>=0 && r.page.count<=MM2_MAX_PARTS;
 }
 static int load_frame(const uint8_t *data, int len) {
     uint32_t version = 0;
     memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
-    g_mm2_frame.version = 5;
+    g_mm2_frame.version = 6;
     page_reset();
     s_sprites_calls = 0;
     if (len == (int)sizeof(FrameRecord)) {
         static FrameRecord r;
         memcpy(&r, data, sizeof r);
         memcpy(&version, &r.frame, sizeof version);
-        if (version == 5 && r.magic == FRAME_RECORD_MAGIC) {
+        if (version == 6 && r.magic == FRAME_RECORD_MAGIC) {
             g_mm2_frame = r.frame;
             s_b = r.page;
             s_sprites_calls = r.sprites_calls;
@@ -654,7 +661,7 @@ static int load_frame(const uint8_t *data, int len) {
         }
     } else if (len == (int)sizeof g_mm2_frame) {
         memcpy(&version, data, sizeof version);
-        if (version == 5) memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
+        if (version == 6) memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
     }
     s_b.z00_restore = g_mm2_frame.z00_restore;   /* a state taken inside a part the hook had changed */
     s_b.z00 = g_mm2_frame.z00;

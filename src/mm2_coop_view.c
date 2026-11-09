@@ -163,7 +163,8 @@ static void scene(uint32_t *out,int seat,int W) {
             if((p->attr&32)&&s_opaque[py*W+px])continue;
             int row=(p->attr&128)?7-y:y,bit=(p->attr&64)?x:7-x;
             uint16_t a=(uint16_t)(cyc_render_line_sprite_table(py)+p->tile*16+row);
-            int v=((cyc_render_chr(a)>>bit)&1)|(((cyc_render_chr(a+8)>>bit)&1)<<1);
+            int v=(p->flags&MM2_PART_CHARACTER)?mm2_proto_tile_pixel(p->character_key,row,bit):
+                ((cyc_render_chr(a)>>bit)&1)|(((cyc_render_chr(a+8)>>bit)&1)<<1);
             if(v)out[py*W+px]=mm2_coop_color((p->flags&32)!=0,p->attr&3,v,p->flags);
         }
     }
