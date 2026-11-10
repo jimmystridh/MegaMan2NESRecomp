@@ -31,15 +31,15 @@ enum { IDLE0, IDLE1, IDLE2, IDLE3, JUMP_GUARD, HURT,
 typedef struct { int x, y, w, h, origin_x, y_adjust; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32,0,1}, {85,270,24,32,0,1}, {110,270,24,32,0,1}, {135,270,24,32,0,1},
-    {160,270,32,32}, {51,336,32,32},
-    {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32,20},
-    {350,270,32,32}, {383,278,32,24}, {416,270,32,32},
-    {284,270,32,32,22}, {284,270,32,32,22}, {0,0,26,29,13},
+    {160,270,32,32}, {51,336,32,32,0,1},
+    {193,270,32,32,0,1}, {226,270,24,32,0,1}, {251,278,32,24,0,1}, {317,270,32,32,20},
+    {350,270,32,32,0,1}, {383,278,32,24,0,1}, {416,270,32,32,0,1},
+    {284,270,32,32,22,1}, {284,270,32,32,22,1}, {0,0,26,29,13},
     {67,303,24,32}, {67,303,24,32}, {99,303,26,32,19}, {132,303,26,32,19},
-    {1,311,32,24,0,2}, {2,270,6,32},
+    {1,311,32,24,0,3}, {2,270,6,32},
     {35,270,24,32}, {9,270,25,32},
     {165,303,24,32}, {165,303,24,32},
-    {193,303,24,32,15}, {223,303,32,29,17},
+    {193,303,30,32,15,1}, {223,303,32,29,17},
     {256,303,32,32,15}, {289,303,32,32,15}, {322,303,32,32,15},
 };
 static Pose s_poses[POSES];
@@ -306,6 +306,15 @@ static int shield_up(void) {
         !mm2_slide_active() && !RAM(Z_out_of_screen);
 }
 
+static int native_hurt_effect(void) {
+    if (RAM(Z_status) != 2 || RAM(A_obj_ptr) != 0x18) return 0;
+    /* Frameset $18 draws sparks on frames 0/3/6/9, with two body frames
+     * between. The native draw has already advanced the animation timer. */
+    int frame = RAM(A_anim_hi);
+    if (!RAM(A_anim_lo)) frame = frame ? frame - 1 : 9;
+    return frame % 3 == 0;
+}
+
 static int body_pose(void) {
     int st = RAM(Z_status), firing = RAM(Z_hit_type) != 0;
     int throwing = RAM(Z_hit_type) == 3 && RAM(Z_weapon) != 0;
@@ -320,7 +329,7 @@ static int body_pose(void) {
         return TELEPORT;
     }
     if (st == 0 || st == 1) return TELEPORT;
-    if (st == 2) return HURT;
+    if (st == 2) return native_hurt_effect() ? -1 : HURT;
     if (g_bp.slide && mm2_slide_active()) return SLIDE;
     if (st == 9 || st == 10) {
         if(firing)return RAM(Z_hit_type)==3?LADDER_FIRE1:LADDER_FIRE0;
@@ -328,6 +337,12 @@ static int body_pose(void) {
     }
     if (st == 6) return firing ? (throwing ? THROW_JUMP : JUMP_FIRE) : shield_up() ? JUMP_GUARD : JUMP_OPEN;
     if (st == 4 || st == 5) {
+        /* Metal Blade's native grounded throw holds its standing pose even
+         * while the controller continues moving the body. */
+        if (throwing && RAM(Z_weapon) == 7) return THROW_IDLE;
+        /* The native slow first step lasts until state 5 starts the running
+         * cycle. Use the raised-foot middle pose throughout that step. */
+        if (st == 4) return throwing ? THROW_RUN1 : firing ? FIRE_RUN1 : RUN1;
         static const int run[4] = {0,1,2,1};
         return (throwing ? THROW_RUN0 : firing ? FIRE_RUN0 : RUN0) + run[RAM(A_anim_hi) & 3];
     }
@@ -348,6 +363,7 @@ int mm2_proto_draw(void) {
     int obj = RAM(Z_sprite_slot);
     if (obj != 0) return 0; /* charged shots use the animated MM4 donor sprites */
     int pose_id = body_pose();
+    if (pose_id < 0) return 0; /* Keep the native damage sparks and their timing. */
     const Pose *pose = &s_poses[pose_id];
     int x = bp_rel_x((int)RAM((uint16_t)(A_obj_screen + obj)) << 8 | RAM((uint16_t)(A_obj_x + obj)));
     /* Room scripts bump the logical page before the native OAM position has
@@ -391,7 +407,9 @@ int mm2_proto_draw(void) {
 int mm2_proto_extra(int obj, int rel) {
     if (!mm2_proto_composing() || (obj != 0 && !mm2_charge_kind(obj))) return 0;
     if (obj != 0) return mm2_charge_extra(obj, rel);
-    const Pose *pose = &s_poses[body_pose()];
+    int pose_id = body_pose();
+    if (pose_id < 0) return 0;
+    const Pose *pose = &s_poses[pose_id];
     int y = RAM((uint16_t)(A_obj_y + obj)) + (obj == 0 ? beam_offset() : 0);
     int right = facing_right();
     for (int i = 0; i < pose->n; i++) {
@@ -460,12 +478,12 @@ int mm2_proto_muzzle_y(int native_offset) {
     if(mm2_proto_enabled() && !RAM(Z_weapon)) {
         int status=RAM(Z_status);
         /* Cannon centers in the supplied poses, relative to MM2's body
-         * origin: ground +2, airborne -5, and attached to a ladder -4. */
-        offset=status==6?-5:(status==9 || status==10)?-4:2;
+         * origin: ground +3, airborne -5, and attached to a ladder -4. */
+        offset=status==6?-5:(status==9 || status==10)?-4:3;
         if(status==4 || status==5) {
             /* The middle running frame's cannon is one pixel higher. */
             static const uint8_t run[]={0,1,2,1};
-            offset=run[RAM(A_anim_hi)&3]==1?1:2;
+            offset=status==4 || run[RAM(A_anim_hi)&3]==1?2:3;
         }
     }
     return (int)RAM(A_obj_y)+offset;
