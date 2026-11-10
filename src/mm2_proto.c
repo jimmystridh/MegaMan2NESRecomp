@@ -26,7 +26,8 @@ typedef struct { int n, width, height; Piece pieces[40]; } Pose;
 enum { IDLE0, IDLE1, IDLE2, IDLE3, JUMP_GUARD, HURT,
     RUN0, RUN1, RUN2, JUMP_FIRE, FIRE_RUN0, FIRE_RUN1, FIRE_RUN2,
     FIRE_IDLE0, FIRE_IDLE1, JUMP_OPEN, LADDER0, LADDER1, LADDER_FIRE0, LADDER_FIRE1,
-    SLIDE, TELEPORT, TELEPORT_PARTIAL, TELEPORT_FULL, LADDER_TOP0, LADDER_TOP1, POSES };
+    SLIDE, TELEPORT, TELEPORT_PARTIAL, TELEPORT_FULL, LADDER_TOP0, LADDER_TOP1,
+    THROW_IDLE, THROW_JUMP, THROW_RUN0, THROW_RUN1, THROW_RUN2, POSES };
 typedef struct { int x, y, w, h, origin_x; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32}, {85,270,24,32}, {110,270,24,32}, {135,270,24,32},
@@ -38,6 +39,8 @@ static const Rect RECTS[POSES] = {
     {1,311,32,24}, {2,270,6,32},
     {35,270,24,32}, {9,270,25,32},
     {165,303,24,32}, {165,303,24,32},
+    {193,303,24,32,15}, {223,303,32,29,17},
+    {256,303,32,32,15}, {289,303,32,32,15}, {322,303,32,32,15},
 };
 static Pose s_poses[POSES];
 static uint32_t s_colors[6];
@@ -300,6 +303,7 @@ static int shield_up(void) {
 
 static int body_pose(void) {
     int st = RAM(Z_status), firing = RAM(Z_hit_type) != 0;
+    int throwing = RAM(Z_hit_type) == 3 && RAM(Z_weapon) != 0;
     if (S.teleport) return TELEPORT;
     int type=RAM(A_obj_ptr);
     if(type==0x1A || type==0x26) {
@@ -317,12 +321,12 @@ static int body_pose(void) {
         if(firing)return RAM(Z_hit_type)==3?LADDER_FIRE1:LADDER_FIRE0;
         return st==10?LADDER_TOP0:LADDER0;
     }
-    if (st == 6) return firing ? JUMP_FIRE : shield_up() ? JUMP_GUARD : JUMP_OPEN;
+    if (st == 6) return firing ? (throwing ? THROW_JUMP : JUMP_FIRE) : shield_up() ? JUMP_GUARD : JUMP_OPEN;
     if (st == 4 || st == 5) {
         static const int run[4] = {0,1,2,1};
-        return (firing ? FIRE_RUN0 : RUN0) + run[RAM(A_anim_hi) & 3];
+        return (throwing ? THROW_RUN0 : firing ? FIRE_RUN0 : RUN0) + run[RAM(A_anim_hi) & 3];
     }
-    if (firing) return FIRE_IDLE0 + ((RAM(0x1C) >> 3) & 1);
+    if (firing) return throwing ? THROW_IDLE : FIRE_IDLE0 + ((RAM(0x1C) >> 3) & 1);
     return IDLE0 + ((RAM(0x1C) >> 3) & 3);
 }
 

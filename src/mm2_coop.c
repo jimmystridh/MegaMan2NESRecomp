@@ -884,7 +884,9 @@ static void scene_camera(int screen) {
 int mm2_coop_dispatch(void) {
     if (!s_on || C.ai_active || s_inside || cyc_mod_isolated() || mm2_coop_menu_active()) return 0;
     addresses();
-    if(C.wiping && !C.restarting)return 0;
+    /* Only an active team's wipe waits for the native restart. A fresh stage
+     * entry has no initialized team and must replace the previous death state. */
+    if(C.initialized && C.wiping && !C.restarting)return 0;
     int minimum=C.initialized?2:3;
     if((!C.initialized || !C.players[C.anchor].dead) &&
        (RAM(Z_status)<minimum || RAM(Z_status)>10 || (RAM(Z_time_stopper)&4) || RAM(Z_scroll_dir)))return 0;
