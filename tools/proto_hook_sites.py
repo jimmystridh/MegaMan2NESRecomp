@@ -16,6 +16,8 @@ SITES = [
     ('shield', 0xE55A, 15, 'enemy contact routine entry: shield precedes body collision'),
     ('reflect-enemy',0xE645,15,'selected weapon dispatch: reflected shots use buster damage'),
     ('reflect-boss',0xA5F4,11,'boss weapon dispatch in bank 0B'),
+    ('drop-created',0xF2B5,15,'native enemy drop completed, Y is its allocated slot minus 16'),
+    ('object-created',0xD77C,15,'native object initialization clears reused drop ownership'),
 ]
 
 def content(rom):

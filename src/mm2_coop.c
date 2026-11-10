@@ -147,8 +147,14 @@ int mm2_coop_native_chr(uint16_t addr,uint8_t value) {
 }
 uint32_t mm2_coop_color(int seat,int palette,int index,int flags) {
     int weapon=mm2_coop_read(seat,Z_weapon);
+    if(flags&MM2_PART_PICKUP)return mm2_proto_pickup_color(index,weapon,(flags&MM2_PART_PORTRAIT)!=0,
+        cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x11)),
+        cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x12)),
+        cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x13)));
+    if(flags&MM2_PART_PORTRAIT)return mm2_proto_head_color(palette,index);
     if(flags&16)return mm2_proto_effect_color(palette,index);
     if(flags&8)return mm2_proto_color_values(palette,index,weapon,mm2_charge_counter_for(seat),
+        cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x11)),
         cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x12)),
         cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x13)));
     if(palette==0 && index) return cyc_render_color_value((uint8_t)mm2_coop_read(seat,(uint16_t)(A_palette+0x10+index)));

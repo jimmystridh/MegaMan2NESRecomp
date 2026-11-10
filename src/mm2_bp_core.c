@@ -454,6 +454,7 @@ static int h_object_begin(uint16_t a) {
     s_hits[2]++;
     mm_close();
     if (RAM(Z_sprite_slot) == 0) s_mm_start = RAM(0x06);
+    if (mm2_proto_item_draw()) return 1;
     if (mm2_proto_composing() && mm2_proto_draw()) return 1;
     if (g_bp.slide && mm2_slide_object_begin()) return 1;
     if (g_bp.charge && mm2_charge_object_begin()) return 1;

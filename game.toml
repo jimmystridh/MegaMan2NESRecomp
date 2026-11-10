@@ -442,6 +442,18 @@ id = "mm2.proto.reflect-boss" # boss weapon dispatch in bank 0B
 addr = 0xA5F4
 length = 8
 crc32 = 0xED58B3F5
+
+[[mod_function_hook]]
+id = "mm2.proto.drop-created" # native enemy drop completed, Y is its allocated slot minus 16
+addr = 0xF2B5
+length = 8
+crc32 = 0xBDE5F926
+
+[[mod_function_hook]]
+id = "mm2.proto.object-created" # native object initialization clears reused drop ownership
+addr = 0xD77C
+length = 8
+crc32 = 0x0CEF6F28
 # END Proto Man hook sites
 
 # BEGIN co-op hook sites (tools/coop_hook_sites.py)

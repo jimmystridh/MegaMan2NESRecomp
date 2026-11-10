@@ -131,6 +131,8 @@ enum {
     MM2_PART_FOREIGN = 4,  /* an OAM slot no object routine wrote (READY text and the like) */
     MM2_PART_CHARACTER = 8, /* external character palette; pixels use allocated CHR tiles */
     MM2_PART_CHARACTER_EFFECT = 16, /* native/donor effect pixels, character tint */
+    MM2_PART_PORTRAIT = 64, /* fixed portrait colors, or Proto Man's pickup colors */
+    MM2_PART_PICKUP = 128,  /* weapon capsule uses the defeating player's palette */
 };
 typedef struct {
     uint32_t version;

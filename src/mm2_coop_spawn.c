@@ -2,6 +2,7 @@
 #include "mm2_coop_spawn.h"
 #include "mm2_coop.h"
 #include "mm2_coop_overflow.h"
+#include "mm2_proto.h"
 #include "mm2_ws.h"
 #include "mod_savestate.h"
 #include <stdio.h>
@@ -98,6 +99,9 @@ static int generate(int kind,int idx) {
     int made=0;
     for(int slot=16;slot<32;slot++) {
         int j=slot-16;
+        /* Isolated native generation has no presentation callbacks. Clear
+         * reused pickup ownership only when committing a new live actor. */
+        if(!(RAM(RAM_aobject_flag+slot)&128) && (result[RAM_aobject_flag+slot]&128))mm2_proto_forget_drop(slot);
         if(result[(kind?0x130:0x100)+j]==idx && (result[RAM_aobject_flag+slot]&128))made=1;
         for(int base=0x100;base<=0x130;base+=0x10)POKE(base+j,result[base+j]);
         for(int base=0x400;base<=0x6E0;base+=0x20) {

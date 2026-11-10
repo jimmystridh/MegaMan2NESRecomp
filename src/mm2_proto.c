@@ -8,6 +8,7 @@
 #include "nes_netplay_identity.h"
 #endif
 #include "mm2_bp.h"
+#include "mm2_ws.h"
 #include "cyc_host_extras.h"
 #include "cyc_render.h"
 #include "mod_runtime.h"
@@ -27,11 +28,12 @@ enum { IDLE0, IDLE1, IDLE2, IDLE3, JUMP_GUARD, HURT,
     RUN0, RUN1, RUN2, JUMP_FIRE, FIRE_RUN0, FIRE_RUN1, FIRE_RUN2,
     FIRE_IDLE0, FIRE_IDLE1, JUMP_OPEN, LADDER0, LADDER1, LADDER_FIRE0, LADDER_FIRE1,
     SLIDE, TELEPORT, TELEPORT_PARTIAL, TELEPORT_FULL, LADDER_TOP0, LADDER_TOP1,
-    THROW_IDLE, THROW_JUMP, THROW_RUN0, THROW_RUN1, THROW_RUN2, POSES };
+    THROW_IDLE, THROW_JUMP, THROW_RUN0, THROW_RUN1, THROW_RUN2,
+    STEP0, STEP1, POSES };
 typedef struct { int x, y, w, h, origin_x, y_adjust; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32,0,1}, {85,270,24,32,0,1}, {110,270,24,32,0,1}, {135,270,24,32,0,1},
-    {160,270,32,32}, {51,336,32,32,0,1},
+    {160,270,32,32}, {51,336,32,32,0,6},
     {193,270,32,32,0,1}, {226,270,24,32,0,1}, {251,278,32,24,0,1}, {317,270,32,32,20},
     {350,270,32,32,0,1}, {383,278,32,24,0,1}, {416,270,32,32,0,1},
     {284,270,32,32,22,1}, {284,270,32,32,22,1}, {0,0,26,29,13},
@@ -41,9 +43,12 @@ static const Rect RECTS[POSES] = {
     {165,303,24,32}, {165,303,24,32},
     {193,303,30,32,15,1}, {223,303,32,29,17},
     {256,303,32,32,15}, {289,303,32,32,15}, {322,303,32,32,15},
+    {110,270,24,32,0,1}, {135,270,24,32,0,1},
 };
 static Pose s_poses[POSES];
+static Pose s_head_pose;
 static uint32_t s_colors[6];
+static uint32_t s_head_colors[6];
 static uint32_t s_life_head[16*16];
 static uint8_t s_tiles[MM2_TP_KEYS - MM2_TK_CHARACTER][16];
 static int s_ncolors, s_ntiles, s_loaded, s_on;
@@ -57,6 +62,14 @@ typedef struct {
     uint64_t reflected_shots;
 } ProtoState;
 static ProtoState S;
+/* Enemy drops retain their creator, independently of the scene's actor.
+ * Creation clears reused slots; this presentation state also rolls back. */
+typedef struct {
+    char magic[4];
+    uint8_t stage;
+    struct {uint8_t kind,seat,proto;} item[16];
+} DropState;
+static DropState D;
 static uint8_t s_source_hash[32];
 void mm2_proto_settings(uint8_t out[5]) {out[0]=(uint8_t)s_on;memcpy(out+1,&s_config,4);}
 int mm2_proto_source_hash(uint8_t out[32]) {if(!s_loaded)return 0;memcpy(out,s_source_hash,32);return 1;}
@@ -79,6 +92,33 @@ static int colour_index(uint32_t c) {
     if (s_ncolors == 6) return -1;
     s_colors[s_ncolors] = c;
     return s_ncolors++;
+}
+
+static int load_head(void) {
+    int colors=0;
+    memset(&s_head_pose,0,sizeof s_head_pose);
+    memset(s_head_colors,0,sizeof s_head_colors);
+    for(int i=0;i<256;i++)if(s_life_head[i]) {
+        int n;for(n=0;n<colors;n++)if(s_head_colors[n]==s_life_head[i])break;
+        if(n==colors){if(colors==6)return 0;s_head_colors[colors++]=s_life_head[i];}
+    }
+    for(int layer=0;layer<2;layer++)for(int ty=0;ty<16;ty+=8)for(int tx=0;tx<16;tx+=8) {
+        uint8_t tile[16]={0};int any=0;
+        for(int y=0;y<8;y++)for(int x=0;x<8;x++) {
+            uint32_t c=s_life_head[(ty+y)*16+tx+x];if(!c)continue;
+            int n;for(n=0;n<colors;n++)if(s_head_colors[n]==c)break;
+            if(n/3!=layer)continue;
+            int v=n%3+1;tile[y]|=(uint8_t)((v&1)<<(7-x));tile[y+8]|=(uint8_t)((v>>1)<<(7-x));any=1;
+        }
+        if(!any)continue;
+        int key;for(key=0;key<s_ntiles;key++)if(!memcmp(tile,s_tiles[key],16))break;
+        if(key>=MM2_TP_KEYS-MM2_TK_CHARACTER)return 0;
+        if(key==s_ntiles){memcpy(s_tiles[key],tile,16);s_ntiles++;}
+        Piece *p=&s_head_pose.pieces[s_head_pose.n++];
+        p->x=(int16_t)(tx-8);p->y=(int16_t)(ty-8);p->key=(uint16_t)(MM2_TK_CHARACTER+key);p->palette=(uint8_t)layer;
+    }
+    s_head_pose.width=s_head_pose.height=16;
+    return colors>0;
 }
 
 int mm2_proto_load(const char *sheet, char *why, size_t cap) {
@@ -184,7 +224,7 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
     }
     stbi_image_free(rgba);
     stbi_image_free(jump);
-    if (!ok || s_ncolors != 6) { snprintf(why, cap, "Unsupported character sheet palette or layout"); return 0; }
+    if (!ok || s_ncolors != 6 || !load_head()) { snprintf(why, cap, "Unsupported character sheet palette or layout"); return 0; }
     for (int i = 0; i < s_ntiles; i++) mm2_tp_define(MM2_TK_CHARACTER + i, s_tiles[i]);
 #ifdef NESRECOMP_NET
     uint8_t source_parts[64];
@@ -199,14 +239,58 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
 uint32_t mm2_proto_color(int palette, int index) {
     return mm2_proto_color_for(palette,index,RAM(Z_weapon),mm2_charge_counter());
 }
-uint32_t mm2_proto_color_for(int palette,int index,int weapon,int charge) {
-    return mm2_proto_color_values(palette,index,weapon,charge,cyc_render_color(18),cyc_render_color(19));
+uint32_t mm2_proto_head_color(int palette,int index) {
+    return palette>=0 && palette<2 && index>=1 && index<=3?s_head_colors[palette*3+index-1]:0;
 }
-uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint32_t light,uint32_t accent) {
+uint32_t mm2_proto_pickup_color(int index,int weapon,int proto,uint32_t outline,uint32_t light,uint32_t accent) {
+    if(index<1 || index>3)return 0;
+    if(proto && !weapon) {
+        outline=0xFF000000u;
+        for(int i=0;i<s_ncolors;i++) {
+            uint32_t c=s_colors[i];unsigned r=(c>>16)&255,g=(c>>8)&255,b=c&255;
+            if(r==g && g==b && r>32 && r<240)light=c;
+            if(r>64 && r>g+b)accent=c;
+        }
+    }
+    return index==1?outline:index==2?light:accent;
+}
+static int pickup_kind(int obj) {
+    if(!s_on || !mm2_coop_enabled() || obj<16 || obj>31 || !(RAM(A_obj_flag+obj)&OBJ_EXISTS))return 0;
+    int kind=RAM(A_obj_ptr+obj);
+    return D.item[obj-16].kind==kind?kind:0;
+}
+int mm2_proto_pickup_flags(int obj) {
+    if(mm2_scene_get()!=1)return 0;
+    int kind=pickup_kind(obj);
+    if(kind!=0x78 && kind!=0x79)return 0;
+    return MM2_PART_PICKUP | (D.item[obj-16].proto?MM2_PART_PORTRAIT:0) | (D.item[obj-16].seat?32:0);
+}
+static int head_drop(int obj) {return pickup_kind(obj)==0x7B && D.item[obj-16].proto;}
+static int drop_created(uint16_t addr) {
+    (void)addr;if(!s_on || !mm2_coop_enabled() || cyc_mod_isolated())return 0;
+    CycModRegs r;cyc_mod_regs(&r);if((r.p&1) || r.y>15)return 0;
+    int kind=RAM(A_obj_ptr+16+r.y);
+    if(kind==0x78 || kind==0x79 || kind==0x7B) {
+        D.item[r.y].kind=(uint8_t)kind;D.item[r.y].seat=(uint8_t)mm2_coop_seat();D.item[r.y].proto=(uint8_t)mm2_proto_enabled();
+    }
+    return 0;
+}
+static int object_created(uint16_t addr) {
+    (void)addr;if(!s_on || cyc_mod_isolated())return 0;
+    CycModRegs r;cyc_mod_regs(&r);if(r.x<16)mm2_proto_forget_drop(r.x+16);return 0;
+}
+void mm2_proto_forget_drop(int obj) {if(obj>=16 && obj<32)memset(&D.item[obj-16],0,sizeof D.item[obj-16]);}
+uint32_t mm2_proto_color_for(int palette,int index,int weapon,int charge) {
+    return mm2_proto_color_values(palette,index,weapon,charge,cyc_render_color(17),cyc_render_color(18),cyc_render_color(19));
+}
+uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint32_t outline,uint32_t light,uint32_t accent) {
     if (palette > 1 || index < 1 || index > 3) return 0;
     uint32_t c = s_colors[palette * 3 + index - 1];
     if (weapon != 0 || (S.teleport && !S.selected)) {
         unsigned r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        /* Atomic Fire's first charge flashes the outline before its armor
+         * colors change. It uses the same native palette as later levels. */
+        if (!(c & 0xFFFFFFu)) return outline;
         if (r == g && g == b && r > 32 && r < 240) return light;
         if (r > 64 && r > g + b) return accent;
     }
@@ -280,6 +364,9 @@ int mm2_proto_dispatch(void) {
 
 static void frame_end(void *ctx) {
     (void)ctx;
+    int stage=mm2_coop_enabled()?mm2_coop_world_stage():RAM(Z_stage);
+    if(s_on && stage<14 && D.stage!=stage) {memset(D.item,0,sizeof D.item);D.stage=(uint8_t)stage;}
+    if(s_on)for(int i=0;i<16;i++)if(D.item[i].kind && !pickup_kind(i+16))mm2_proto_forget_drop(i+16);
     for(int seat=0;seat<2;seat++)for(int i=0;i<2;i++) {
         int slot=8+i;
         int flag=mm2_coop_enabled()?mm2_coop_read(seat,(uint16_t)(A_obj_flag+slot)):RAM((uint16_t)(A_obj_flag+slot));
@@ -340,9 +427,9 @@ static int body_pose(void) {
         /* Metal Blade's native grounded throw holds its standing pose even
          * while the controller continues moving the body. */
         if (throwing && RAM(Z_weapon) == 7) return THROW_IDLE;
-        /* The native slow first step lasts until state 5 starts the running
-         * cycle. Use the raised-foot middle pose throughout that step. */
-        if (st == 4) return throwing ? THROW_RUN1 : firing ? FIRE_RUN1 : RUN1;
+        /* The supplied standing variants have a separate toe-only step.
+         * Native state 4 holds it before the full running cycle starts. */
+        if (st == 4) return throwing ? THROW_IDLE : firing ? FIRE_IDLE0 : STEP0 + ((RAM(0x1C) >> 3) & 1);
         static const int run[4] = {0,1,2,1};
         return (throwing ? THROW_RUN0 : firing ? FIRE_RUN0 : RUN0) + run[RAM(A_anim_hi) & 3];
     }
@@ -358,26 +445,19 @@ static int facing_right(void) {
     return (RAM(A_obj_flag)&OBJ_FACING_RIGHT)!=0;
 }
 
-int mm2_proto_draw(void) {
-    if (!mm2_proto_composing() || !s_loaded || mm2_scene_get() != 1) return 0;
-    int obj = RAM(Z_sprite_slot);
-    if (obj != 0) return 0; /* charged shots use the animated MM4 donor sprites */
-    int pose_id = body_pose();
-    if (pose_id < 0) return 0; /* Keep the native damage sparks and their timing. */
-    const Pose *pose = &s_poses[pose_id];
+static int draw_pose(const Pose *pose,int obj,int portrait) {
     int x = bp_rel_x((int)RAM((uint16_t)(A_obj_screen + obj)) << 8 | RAM((uint16_t)(A_obj_x + obj)));
     /* Room scripts bump the logical page before the native OAM position has
      * crossed it. Keep the replacing body at that same native column. */
-    if(RAM(Z_scroll_dir))x&=255;
+    if(!obj && RAM(Z_scroll_dir))x&=255;
     int y = RAM((uint16_t)(A_obj_y + obj)) + (obj == 0 ? beam_offset() : 0);
-    int right = facing_right();
+    int right = portrait ? 0 : facing_right();
     int next = RAM(0x06), priority = next >> 2;
     CycModRegs regs;
     cyc_mod_regs(&regs);
     for (int i = 0; i < pose->n; i++) {
         const Piece *p = &pose->pieces[i];
         int px = x + (right ? -p->x - 8 : p->x), py = y + p->y;
-        if (obj) py -= 11 - pose->height / 2;
         int tile = mm2_tp_id(p->key), attr = p->palette | (right ? 0x40 : 0);
         if (py < 0 || py >= 0xEF) continue;
         int slot = px >= 0 && px <= 255 && next <= 0xFC ? next >> 2 : -1;
@@ -388,6 +468,7 @@ int mm2_proto_draw(void) {
         }
         int part = BP_WIDE_PART(px, py, tile, attr, slot, slot >= 0 ? slot : priority);
         mm2_sprites_mark_character(part,p->key);
+        if(portrait)mm2_sprites_mark_pickup(part,MM2_PART_PORTRAIT | (D.item[obj-16].seat?32:0));
         if (slot >= 0 || part >= 0) mm2_tp_note(p->key, slot, part);
         if (slot >= 0) {
             POKE((uint16_t)(A_oam + next), (uint8_t)py);
@@ -404,24 +485,34 @@ int mm2_proto_draw(void) {
     return 1;
 }
 
-int mm2_proto_extra(int obj, int rel) {
-    if (!mm2_proto_composing() || (obj != 0 && !mm2_charge_kind(obj))) return 0;
-    if (obj != 0) return mm2_charge_extra(obj, rel);
-    int pose_id = body_pose();
-    if (pose_id < 0) return 0;
-    const Pose *pose = &s_poses[pose_id];
+int mm2_proto_draw(void) {
+    if(!mm2_proto_composing() || !s_loaded || mm2_scene_get()!=1 || RAM(Z_sprite_slot)!=0)return 0;
+    int pose=body_pose();
+    return pose<0?0:draw_pose(&s_poses[pose],0,0);
+}
+int mm2_proto_item_draw(void) {
+    int obj=RAM(Z_sprite_slot);
+    return s_loaded && mm2_scene_get()==1 && head_drop(obj)?draw_pose(&s_head_pose,obj,1):0;
+}
+static int extra_pose(const Pose *pose,int obj,int rel,int portrait) {
     int y = RAM((uint16_t)(A_obj_y + obj)) + (obj == 0 ? beam_offset() : 0);
-    int right = facing_right();
+    int right = portrait ? 0 : facing_right();
     for (int i = 0; i < pose->n; i++) {
         const Piece *p = &pose->pieces[i];
         int px = rel + (right ? -p->x - 8 : p->x), py = y + p->y;
-        if (obj) py -= 11 - pose->height / 2;
         if (py < 0 || py >= 0xEF) continue;
         int part = mm2_sprites_character_extra(px, py, mm2_tp_id(p->key), p->palette | (right ? 0x40 : 0), obj);
         mm2_sprites_mark_character(part,p->key);
+        if(portrait)mm2_sprites_mark_pickup(part,MM2_PART_PORTRAIT | (D.item[obj-16].seat?32:0));
         if (part >= 0) mm2_tp_note(p->key, -1, part);
     }
     return 1;
+}
+int mm2_proto_extra(int obj,int rel) {
+    if(s_loaded && head_drop(obj))return extra_pose(&s_head_pose,obj,rel,1);
+    if(!mm2_proto_composing() || (obj!=0 && !mm2_charge_kind(obj)))return 0;
+    if(obj!=0)return mm2_charge_extra(obj,rel);
+    int pose=body_pose();return pose<0?0:extra_pose(&s_poses[pose],0,rel,0);
 }
 
 int mm2_proto_tile_pixel(int key,int row,int bit) {
@@ -483,7 +574,7 @@ int mm2_proto_muzzle_y(int native_offset) {
         if(status==4 || status==5) {
             /* The middle running frame's cannon is one pixel higher. */
             static const uint8_t run[]={0,1,2,1};
-            offset=status==4 || run[RAM(A_anim_hi)&3]==1?2:3;
+            offset=status==5 && run[RAM(A_anim_hi)&3]==1?2:3;
         }
     }
     return (int)RAM(A_obj_y)+offset;
@@ -561,13 +652,18 @@ static const Site SITES[] = {
     {"mm2.proto.shield", 0xE55A, shield_hook},
     {"mm2.proto.reflect-enemy",0xE645,reflected_damage},
     {"mm2.proto.reflect-boss",0xA5F4,reflected_damage},
+    {"mm2.proto.drop-created",0xF2B5,drop_created},
+    {"mm2.proto.object-created",0xD77C,object_created},
 };
 
 void mm2_proto_set(int enabled, int mode) {
     if(mm2_net_locked())return;
     if (enabled && !s_on) S.selected = (uint8_t)s_start;
     if (!enabled && s_on && S.teleport) { S.teleport = 0; POKE(Z_invincible, S.invincible); }
-    if (!enabled && s_on) mm2_tp_release_range(MM2_TK_CHARACTER, MM2_TP_KEYS - MM2_TK_CHARACTER);
+    if (!enabled && s_on) {
+        mm2_tp_release_range(MM2_TK_CHARACTER, MM2_TP_KEYS - MM2_TK_CHARACTER);
+        memset(&D,0,sizeof D);D.stage=255;
+    }
     s_on = enabled && s_loaded;
     nes_mod_set_local_only("Proto Man", s_on);
     mode=mode!=0;
@@ -599,19 +695,43 @@ static int record_set(const uint8_t *buf, int len) {
     if (len) memcpy(&S, buf, sizeof S); else memset(&S, 0, sizeof S);
     return 1;
 }
+static int drops_get(uint8_t *buf,int cap) {
+    if(cap<(int)sizeof D)return -1;
+    memcpy(D.magic,"PD01",4);memcpy(buf,&D,sizeof D);return sizeof D;
+}
+static int drops_valid(const uint8_t *buf,int len) {
+    if(!len)return 1;
+    if(!buf || len!=sizeof D || memcmp(buf,"PD01",4))return 0;
+    DropState next;memcpy(&next,buf,sizeof next);
+    for(int i=0;i<16;i++)if(next.item[i].seat>1 || next.item[i].proto>1 ||
+        (next.item[i].kind && next.item[i].kind!=0x78 && next.item[i].kind!=0x79 && next.item[i].kind!=0x7B))return 0;
+    return 1;
+}
+static int drops_set(const uint8_t *buf,int len) {
+    if(!drops_valid(buf,len))return 0;
+    if(len)memcpy(&D,buf,sizeof D);else{memset(&D,0,sizeof D);D.stage=255;}
+    return 1;
+}
 static void power_on(void *ctx) {
     (void)ctx; memset(&S, 0, sizeof S);
+    memset(&D,0,sizeof D);D.stage=255;
     S.selected = s_on && (mm2_coop_enabled() || s_start);
     memset(s_last_hit, 0, sizeof s_last_hit); memset(s_last_recoil, 0, sizeof s_last_recoil);
 }
 static void state_loaded(void *ctx) { (void)ctx; mm2_ws_refresh(); }
 int mm2_proto_json(char *out, int cap) {
-    return snprintf(out, (size_t)cap, "\"proto\":{\"on\":%d,\"pose\":%d,\"shield\":%d,\"blocks\":%llu,\"hits\":%llu,\"shot_limit\":%llu,\"last_hit\":[%u,%u,%u,%u,%u,%u],\"recoil\":[%u,%u],\"weapon\":%u,\"energy\":%u,\"lives\":%u,\"etanks\":%u,\"selected\":%u,\"teleport\":%u,\"mode\":%u,\"reflected\":%llu}",
+    int n=snprintf(out, (size_t)cap, "\"proto\":{\"on\":%d,\"pose\":%d,\"shield\":%d,\"blocks\":%llu,\"hits\":%llu,\"shot_limit\":%llu,\"last_hit\":[%u,%u,%u,%u,%u,%u],\"recoil\":[%u,%u],\"weapon\":%u,\"energy\":%u,\"lives\":%u,\"etanks\":%u,\"selected\":%u,\"teleport\":%u,\"mode\":%u,\"reflected\":%llu,\"drops\":[",
         s_on, s_on ? body_pose() : -1, shield_up(), (unsigned long long)S.blocked,
         (unsigned long long)S.damage_hits, (unsigned long long)S.shot_limit,
         s_last_hit[0], s_last_hit[1], s_last_hit[2], s_last_hit[3], s_last_hit[4], s_last_hit[5],
         s_last_recoil[0], s_last_recoil[1], RAM(Z_weapon), RAM(Z_weapon) ? RAM((uint16_t)(0x9B + RAM(Z_weapon))) : 0,
         RAM(0xA8), RAM(0xA7), S.selected, S.teleport,s_config.shield,(unsigned long long)S.reflected_shots);
+    int first=1;
+    for(int i=0;i<16 && n>=0 && n<cap;i++)if(pickup_kind(i+16)) {
+        n+=snprintf(out+n,(size_t)(cap-n),"%s[%d,%u,%u,%u]",first?"":",",i+16,D.item[i].kind,D.item[i].seat,D.item[i].proto);first=0;
+    }
+    if(n>=0 && n<cap)n+=snprintf(out+n,(size_t)(cap-n),"]}");
+    return n;
 }
 static const char *s_sheet;
 static bool option(void *ctx, const char *name, const char *value) {
@@ -651,4 +771,6 @@ void mm2_proto_register(void) {
         nes_mod_register_function_entry_plugin(SITES[i].id, SITES[i].addr, SITES[i].fn);
     nes_mod_register_savestate_hook("mm2.protoman", record_get, record_set);
     nes_mod_register_savestate_validator("mm2.protoman", record_valid);
+    nes_mod_register_savestate_hook("mm2.protoman.drops",drops_get,drops_set);
+    nes_mod_register_savestate_validator("mm2.protoman.drops",drops_valid);
 }
