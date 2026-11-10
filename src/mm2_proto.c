@@ -44,6 +44,7 @@ static const Rect RECTS[POSES] = {
 };
 static Pose s_poses[POSES];
 static uint32_t s_colors[6];
+static uint32_t s_life_head[16*16];
 static uint8_t s_tiles[MM2_TP_KEYS - MM2_TK_CHARACTER][16];
 static int s_ncolors, s_ntiles, s_loaded, s_on;
 static int s_start = 1;
@@ -115,6 +116,11 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
     s_ncolors = s_ntiles = 0;
     memset(s_poses, 0, sizeof s_poses);
     uint32_t bg0 = pixel(rgba, 465, 269), bg1 = pixel(rgba, 60, 270);
+    /* The compact lives portrait has its own fixed icon palette. */
+    for(int y=0;y<16;y++)for(int x=0;x<16;x++) {
+        uint32_t c=pixel(rgba,274+x,197+y);
+        s_life_head[y*16+x]=(c==bg0 || c==bg1)?0:c;
+    }
     int ok = 1;
     for (int p = 0; p < POSES && ok; p++) {
         const Rect *r = &RECTS[p];
@@ -219,16 +225,13 @@ uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint
     }
     return c;
 }
-void mm2_proto_head(uint8_t pixels[384]) {
-    memset(pixels,0,384);
-    const Pose *pose=&s_poses[IDLE0];
-    for(int i=0;i<pose->n;i++) {
-        const Piece *p=&pose->pieces[i];const uint8_t *tile=s_tiles[p->key-MM2_TK_CHARACTER];
-        for(int y=0;y<8;y++)for(int x=0;x<8;x++) {
-            int dx=12+p->x+x,dy=16+p->y+y;
-            int v=((tile[y]>>(7-x))&1)|(((tile[y+8]>>(7-x))&1)<<1);
-            if(dx>=0&&dx<24&&dy>=0&&dy<16&&v)pixels[dy*24+dx]=(uint8_t)(p->palette*4+v);
-        }
+void mm2_proto_life_icon(uint32_t *out,int W,int H,int left,int top,uint32_t background) {
+    if(!s_loaded)return;
+    for(int y=0;y<16;y++)for(int x=0;x<16;x++) {
+        int dx=left+x,dy=top+y;
+        if(dx<0 || dx>=W || dy<0 || dy>=H)continue;
+        uint32_t c=s_life_head[y*16+x];
+        out[dy*W+dx]=c?c:background;
     }
 }
 

@@ -207,7 +207,7 @@ static int render_stock(uint32_t *out, int W, int H, const uint32_t *native) {
     return 1;
 }
 
-static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *native, void *user) {
+static int render_frame(uint32_t *out, int W, int H, int native_x0, const uint32_t *native, void *user) {
     (void)user;
     (void)native_x0;
     if(mm2_coop_view(out,W,H))return 1;
@@ -439,6 +439,21 @@ static int render(uint32_t *out, int W, int H, int native_x0, const uint32_t *na
 }
 
 /* ---- configuration ---- */
+static int render(uint32_t *out,int W,int H,int native_x0,const uint32_t *native,void *user) {
+    int handled=render_frame(out,W,H,native_x0,native,user);
+    if(mm2_coop_enabled() || !mm2_proto_enabled() || !g_mm2_frame.valid ||
+       g_mm2_frame.stage_on!=MM2_SCENE_MENU || mm2_scene_get()!=MM2_SCENE_MENU ||
+       RAM(0xFE)!=1 || !native || W<256 || H!=240)return handled;
+    int origin=handled?s_c.native_x0:native_x0;
+    if(!handled) {
+        for(int i=0;i<W*H;i++)out[i]=0xFF000000u;
+        for(int y=0;y<H;y++)memcpy(out+y*W+origin,native+y*256,256*sizeof *out);
+        cyc_render_set_native_origin(origin);
+    }
+    int x=origin+152,y=161;
+    if(x>0 && x+16<=W)mm2_proto_life_icon(out,W,H,x,y,out[y*W+x-1]);
+    return 1;
+}
 
 /* The compositor, the background capture and the sprite list are on for either feature: the widescreen (any
  * width) or No sprite flicker (the stock width included).  With neither the machine's own picture is presented. */

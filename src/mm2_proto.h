@@ -23,7 +23,7 @@ int mm2_proto_json(char *out, int cap);
 uint32_t mm2_proto_color(int palette, int index);
 uint32_t mm2_proto_color_for(int palette, int index, int weapon, int charge);
 uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint32_t light,uint32_t accent);
-void mm2_proto_head(uint8_t pixels[384]);
+void mm2_proto_life_icon(uint32_t *out,int W,int H,int left,int top,uint32_t background);
 int mm2_charge_counter_for(int seat);
 const struct CycHostExtras *mm2_proto_extras(void);
 void mm2_sprites_mark_character(int part,int key);

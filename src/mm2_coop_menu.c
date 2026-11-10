@@ -3,6 +3,7 @@
 #include "mm2_coop.h"
 #include "mm2_bp.h"
 #include "mm2_weapons.h"
+#include "mm2_proto.h"
 #include "mm2_ws.h"
 #include "cyc_render.h"
 #include "cyc_host_extras.h"
@@ -243,4 +244,8 @@ void mm2_coop_menu_draw(uint32_t *out,int W,int H,int own) {
         int index=M.image[seat][y*PANEL_W+x];
         if(index)out[dy*W+dx]=index<=16?mm2_coop_menu_bg_color(index-1):cyc_render_color_value(M.palette[seat][index-1]);
     }
+    /* Page two's shared life count keeps a character-specific portrait. */
+    int x=left+24,y=161;
+    if(M.page[seat] && mm2_coop_character(seat) && x>0 && x+16<=W && y+16<=H)
+        mm2_proto_life_icon(out,W,H,x,y,out[y*W+x-1]);
 }
