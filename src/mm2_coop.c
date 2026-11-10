@@ -151,7 +151,10 @@ uint32_t mm2_coop_color(int seat,int palette,int index,int flags) {
         cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x11)),
         cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x12)),
         cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x13)));
-    if(flags&MM2_PART_PORTRAIT)return mm2_proto_head_color(palette,index);
+    if(flags&MM2_PART_PORTRAIT)return mm2_proto_head_color(palette,index,weapon,mm2_charge_counter_for(seat),
+        cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x11)),
+        cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x12)),
+        cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x13)));
     if(flags&16)return mm2_proto_effect_color(palette,index);
     if(flags&8)return mm2_proto_color_values(palette,index,weapon,mm2_charge_counter_for(seat),
         cyc_render_color_value((uint8_t)mm2_coop_read(seat,A_palette+0x11)),

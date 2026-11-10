@@ -36,7 +36,7 @@ static const Rect RECTS[POSES] = {
     {160,270,32,32}, {51,336,32,32,0,6},
     {193,270,32,32,0,1}, {226,270,24,32,0,1}, {251,278,32,24,0,1}, {317,270,32,32,20},
     {350,270,32,32,0,1}, {383,278,32,24,0,1}, {416,270,32,32,0,1},
-    {284,270,32,32,22,1}, {284,270,32,32,22,1}, {0,0,26,29,13},
+    {284,270,32,32,21,1}, {284,270,32,32,21,1}, {0,0,26,29,13},
     {67,303,24,32}, {67,303,24,32}, {99,303,26,32,19}, {132,303,26,32,19},
     {1,311,32,24,0,3}, {2,270,6,32},
     {35,270,24,32}, {9,270,25,32},
@@ -156,7 +156,7 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
     s_ncolors = s_ntiles = 0;
     memset(s_poses, 0, sizeof s_poses);
     uint32_t bg0 = pixel(rgba, 465, 269), bg1 = pixel(rgba, 60, 270);
-    /* The compact lives portrait has its own fixed icon palette. */
+    /* Keep the source colors for the menu portrait and the drop tile layers. */
     for(int y=0;y<16;y++)for(int x=0;x<16;x++) {
         uint32_t c=pixel(rgba,274+x,197+y);
         s_life_head[y*16+x]=(c==bg0 || c==bg1)?0:c;
@@ -239,9 +239,6 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
 uint32_t mm2_proto_color(int palette, int index) {
     return mm2_proto_color_for(palette,index,RAM(Z_weapon),mm2_charge_counter());
 }
-uint32_t mm2_proto_head_color(int palette,int index) {
-    return palette>=0 && palette<2 && index>=1 && index<=3?s_head_colors[palette*3+index-1]:0;
-}
 uint32_t mm2_proto_pickup_color(int index,int weapon,int proto,uint32_t outline,uint32_t light,uint32_t accent) {
     if(index<1 || index>3)return 0;
     if(proto && !weapon) {
@@ -283,9 +280,7 @@ void mm2_proto_forget_drop(int obj) {if(obj>=16 && obj<32)memset(&D.item[obj-16]
 uint32_t mm2_proto_color_for(int palette,int index,int weapon,int charge) {
     return mm2_proto_color_values(palette,index,weapon,charge,cyc_render_color(17),cyc_render_color(18),cyc_render_color(19));
 }
-uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint32_t outline,uint32_t light,uint32_t accent) {
-    if (palette > 1 || index < 1 || index > 3) return 0;
-    uint32_t c = s_colors[palette * 3 + index - 1];
+static uint32_t proto_weapon_color(uint32_t c,int weapon,int charge,uint32_t outline,uint32_t light,uint32_t accent) {
     if (weapon != 0 || (S.teleport && !S.selected)) {
         unsigned r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
         /* Atomic Fire's first charge flashes the outline before its armor
@@ -310,6 +305,14 @@ uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint
         }
     }
     return c;
+}
+uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint32_t outline,uint32_t light,uint32_t accent) {
+    if (palette < 0 || palette > 1 || index < 1 || index > 3) return 0;
+    return proto_weapon_color(s_colors[palette * 3 + index - 1],weapon,charge,outline,light,accent);
+}
+uint32_t mm2_proto_head_color(int palette,int index,int weapon,int charge,uint32_t outline,uint32_t light,uint32_t accent) {
+    if (palette < 0 || palette > 1 || index < 1 || index > 3) return 0;
+    return proto_weapon_color(s_head_colors[palette * 3 + index - 1],weapon,charge,outline,light,accent);
 }
 void mm2_proto_life_icon(uint32_t *out,int W,int H,int left,int top,uint32_t background) {
     if(!s_loaded)return;

@@ -23,7 +23,7 @@ int mm2_proto_json(char *out, int cap);
 uint32_t mm2_proto_color(int palette, int index);
 uint32_t mm2_proto_color_for(int palette, int index, int weapon, int charge);
 uint32_t mm2_proto_color_values(int palette,int index,int weapon,int charge,uint32_t outline,uint32_t light,uint32_t accent);
-uint32_t mm2_proto_head_color(int palette,int index);
+uint32_t mm2_proto_head_color(int palette,int index,int weapon,int charge,uint32_t outline,uint32_t light,uint32_t accent);
 uint32_t mm2_proto_pickup_color(int index,int weapon,int proto,uint32_t outline,uint32_t light,uint32_t accent);
 int mm2_proto_pickup_flags(int obj);
 void mm2_proto_forget_drop(int obj);
