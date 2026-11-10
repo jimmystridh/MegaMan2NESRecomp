@@ -28,15 +28,15 @@ enum { IDLE0, IDLE1, IDLE2, IDLE3, JUMP_GUARD, HURT,
     FIRE_IDLE0, FIRE_IDLE1, JUMP_OPEN, LADDER0, LADDER1, LADDER_FIRE0, LADDER_FIRE1,
     SLIDE, TELEPORT, TELEPORT_PARTIAL, TELEPORT_FULL, LADDER_TOP0, LADDER_TOP1,
     THROW_IDLE, THROW_JUMP, THROW_RUN0, THROW_RUN1, THROW_RUN2, POSES };
-typedef struct { int x, y, w, h, origin_x; } Rect;
+typedef struct { int x, y, w, h, origin_x, y_adjust; } Rect;
 static const Rect RECTS[POSES] = {
-    {60,270,24,32}, {85,270,24,32}, {110,270,24,32}, {135,270,24,32},
+    {60,270,24,32,0,1}, {85,270,24,32,0,1}, {110,270,24,32,0,1}, {135,270,24,32,0,1},
     {160,270,32,32}, {51,336,32,32},
     {193,270,32,32}, {226,270,24,32}, {251,278,32,24}, {317,270,32,32,20},
     {350,270,32,32}, {383,278,32,24}, {416,270,32,32},
     {284,270,32,32,22}, {284,270,32,32,22}, {0,0,26,29,13},
     {67,303,24,32}, {67,303,24,32}, {99,303,26,32,19}, {132,303,26,32,19},
-    {1,311,32,24}, {2,270,6,32},
+    {1,311,32,24,0,2}, {2,270,6,32},
     {35,270,24,32}, {9,270,25,32},
     {165,303,24,32}, {165,303,24,32},
     {193,303,24,32,15}, {223,303,32,29,17},
@@ -175,7 +175,9 @@ int mm2_proto_load(const char *sheet, char *why, size_t cap) {
                     /* The cannon extends the crop on its left. Anchor the
                      * body, rather than recentering its expanded rectangle. */
                     part->x = (int16_t)(tx - (r->origin_x ? r->origin_x : r->w / 2));
-                    part->y = (int16_t)(ty - r->h + 11); /* OAM stores the displayed Y minus one */
+                    /* Grounded crops need their own baseline. This moves art
+                     * only; the native body and slide collision stay intact. */
+                    part->y = (int16_t)(ty - r->h + 11 + r->y_adjust); /* OAM Y is displayed Y minus one. */
                     part->palette = (uint8_t)layer;
                     part->key = (uint16_t)(MM2_TK_CHARACTER + key);
                 }

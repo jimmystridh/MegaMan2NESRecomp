@@ -164,7 +164,7 @@ void mm2_coop_configure(int enabled,int independent,int roster,int view,int wait
     s_independent=independent!=0;s_roster=roster!=0;s_view=view>=0&&view<=3?view:0;s_wait_both=wait_both!=0;
     if(s_independent&&!s_view)s_view=1;
     option(NULL,"--coop",enabled?"on":"off");
-    if(s_on&&s_view)cyc_video_request_width(s_view==1?640:320);
+    if(s_on&&s_view)cyc_video_request_width(s_view==1?512:256);
 }
 static void capture(Player *p) {
     for (int i=0;i<s_count;i++) p->ram[i]=RAM(s_addr[i]);
@@ -999,7 +999,8 @@ static void frame_begin(void *ctx) {
     if(s_on && C.initialized && !C.scene_active && C.stage!=RAM(Z_stage)) {
         C.initialized=C.ai_active=C.ai_depth=0;C.current=C.anchor;mm2_coop_view_reset();
     }
-    if(s_on && s_view)cyc_video_request_width(s_view==1?640:320);
+    /* Keep each panel at its native pixel width; SDL scales the final grid. */
+    if(s_on && s_view)cyc_video_request_width(s_view==1?512:256);
     if(s_on && C.initialized)for(int i=0;i<s_test_poke_count;i++) {
         if(s_test_pokes[i].frame!=cyc_ring_frame)continue;
         int seat=s_test_pokes[i].seat,addr=s_test_pokes[i].addr,value=s_test_pokes[i].value;
@@ -1234,7 +1235,7 @@ void mm2_coop_tick(void) {
 static void state_loaded(void *ctx) {
     (void)ctx;
     /* A paused load presents before frame_begin; restore the seat layout now. */
-    if(s_on&&s_view)cyc_video_request_width(s_view==1?640:320);
+    if(s_on&&s_view)cyc_video_request_width(s_view==1?512:256);
 }
 static void power(void *ctx) {(void)ctx;memset(&C,0,sizeof C);s_item_contacts=0;mm2_coop_weapons_reset();addresses();mm2_coop_view_reset();state_loaded(NULL);}
 static bool option(void *ctx,const char *name,const char *value) {
@@ -1255,7 +1256,7 @@ static bool option(void *ctx,const char *name,const char *value) {
     if(!strcmp(name,"--coop-p1")) {s_roster=!strcmp(value,"protoman");return true;}
     if(!strcmp(name,"--coop-view")) {
         s_view=!strcmp(value,"split")?1:!strcmp(value,"p1")?2:!strcmp(value,"p2")?3:0;s_independent=s_view!=0;
-        if(s_view)cyc_video_request_width(s_view==1?640:320);return true;
+        if(s_view)cyc_video_request_width(s_view==1?512:256);return true;
     }
     if(strcmp(name,"--coop"))return false;
     s_on=strcmp(value,"off") && strcmp(value,"0");

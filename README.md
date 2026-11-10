@@ -83,6 +83,10 @@ choices are preserved. Proto Man remains disabled until explicitly selected.
 
 ## Two players
 
+Split view uses two native 256×240 panels in a 512×240 picture. Individual
+player views retain a 256×240 pixel grid. The Display integer-scaling option
+scales these grids in whole steps, keeping sprite columns even during scrolling.
+
 Enable the separate **Co-op** mod and choose player one's character there.
 It automatically enables **Proto Man** as a dependency; no second toggle or
 character-file prompt is required. Proto Man's starting-character option applies
