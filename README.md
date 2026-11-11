@@ -103,14 +103,16 @@ Choose a shared screen, split screen or an individual online view. Start pauses
 the common world; independent views show each player's inventory, and only the
 original pauser resumes play. Hold Select for 1.5 seconds to withdraw, then
 release and press again on safe ground to return with the same HP and equipment.
-A fallen player returns at a checkpoint; the survivor continues, and only a
-team wipe spends a shared life.
+A fallen player returns at a checkpoint with their Buster selected and their
+weapon energy retained. The survivor continues, and only a team wipe spends
+a shared life.
 
 By default, either player can trigger a room transition. The partner follows
 the native room movement and joins the leader's ladder or entry position,
 keeping their own health and equipment. Enable **Both players must reach
-transitions** in Co-op to have the first player wait offscreen until the other
-reaches the same exit. A lone surviving player can still continue.
+transitions** in Co-op to open a shutter when both players are against it.
+At vertical exits, the first player waits offscreen until the other arrives.
+A lone surviving player can still continue.
 
 Online rooms require two occupied seats and matching builds. Backports also
 require each player's verified local MM4 source. Views and control bindings remain local. See

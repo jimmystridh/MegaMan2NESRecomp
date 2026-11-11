@@ -16,7 +16,8 @@ SITES=[('death',0xC10B,15,'native blocking death entry'),
        ('scroll-start',0x8EDD,14,'native section transition toward the previous run'),
        ('scroll-end',0x8F39,14,'native section transition toward the next run'),
        ('boss-ai-begin',0xC5A9,15,'project a living combat target for the shared boss AI'),
-       ('boss-ai-end',0xC5BA,15,'restore the controller owner before stage progression')]
+       ('boss-ai-end',0xC5BA,15,'restore the controller owner before stage progression'),
+       ('metal-shot-input',0x8B38,11,'Metal Man tests the fresh shot input before his native jump branch')]
 
 def content(rom):
     assert zlib.crc32(rom[16:])==0x0FCFC04D,'Expected stock USA payload'

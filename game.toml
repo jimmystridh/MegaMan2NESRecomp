@@ -105,6 +105,12 @@ length = 8
 crc32 = 0x8175244B
 
 [[mod_function_hook]]
+id = "mm2.game.metal-springer-floor"   # correct the last two Metal Man Springer placements before movement
+addr = 0xB01B
+length = 8
+crc32 = 0x443D656A
+
+[[mod_function_hook]]
 id = "mm2.widescreen.init-checkpoint"   # _init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)
 addr = 0xC4CD
 length = 8
@@ -516,6 +522,12 @@ id = "mm2.coop.boss-ai-end" # restore the controller owner before stage progress
 addr = 0xC5BA
 length = 8
 crc32 = 0xB5BFD689
+
+[[mod_function_hook]]
+id = "mm2.coop.metal-shot-input" # Metal Man tests the fresh shot input before his native jump branch
+addr = 0x8B38
+length = 8
+crc32 = 0x731E9BF8
 # END co-op hook sites
 
 [[mod_function_hook]]

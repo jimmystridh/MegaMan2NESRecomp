@@ -363,7 +363,7 @@ static void initialize_players(void) {
         clear_combat(seat);
         if(seat && safe) {POKE(A_obj_screen,(uint8_t)(x>>8));POKE(A_obj_x,(uint8_t)x);POKE(A_obj_y,(uint8_t)y);}
         if(retain) {
-            if(same_restart)POKE(Z_weapon,(uint8_t)personal(&old[seat],Z_weapon));
+            if(same_restart)POKE(Z_weapon,0);
             for(int a=0x9C;a<=0xA6;a++)POKE((uint16_t)a,(uint8_t)personal(&old[seat],a));
         }
         POKE(A_obj_hp,28);POKE(Z_invincible,0);
@@ -708,6 +708,17 @@ static int boss_ai_begin(uint16_t addr) {
     (void)addr;if(RAM(Z_boss_ai))mm2_coop_enemy_begin(1);return 0;
 }
 static int boss_ai_end(uint16_t addr) {(void)addr;mm2_coop_enemy_end();return 0;}
+static int metal_shot_input(uint16_t addr) {
+    (void)addr;
+    if(!s_on || !C.ai_active || cyc_mod_isolated())return 0;
+    int other=C.current^1;
+    if(C.players[other].dead || ((C.transport|C.withdrawn)&(1u<<other)) ||
+       !(personal(&C.players[other],Z_joy_new)&BTN_B))return 0;
+    /* Metal Man's grounded AI reads a fresh B press before its native
+     * timer and distance tests. Keep its target and CPU branch intact. */
+    CycModRegs r;cyc_mod_regs(&r);r.a|=BTN_B;cyc_mod_set_regs(&r);
+    return 0;
+}
 static int weapon_collision(uint16_t addr) {
     if(!s_on || !C.initialized || C.wiping || s_inside || cyc_mod_isolated())return 0;
     CycModRegs original,r;cyc_mod_regs(&original);r=original;
@@ -745,12 +756,25 @@ static void start_departure(int seat) {
     restore_ram(saved,0);C.current=(uint8_t)owner;mm2_slide_select_context();
     C.transport|=(uint8_t)(1u<<seat);reset_select();queue_sound(0x3A);
 }
-/* Waiting is a controller result at a real section boundary. The first body
- * stays offscreen while the other controller and the world continue normally.
- * No room/checkpoint/completion flags are set until the native script runs. */
+/* Wait at a real section boundary. Shutters block movement and vertical
+ * exits hold the first player offscreen until the other controller arrives.
+ * The native script owns the transition and progression flags. */
 static int wait_for_partner(int seat,int direction) {
     int other=seat^1;Player *p=&C.players[seat];
-    if(C.players[other].dead || (C.withdrawn&(1u<<other)))return 0;
+    Player *peer=&C.players[other];
+    if(peer->dead || (C.withdrawn&(1u<<other)))return 0;
+    if(direction==2 || direction==4) {
+        /* Horizontal section links are native shutters. Keep the first
+         * player at the contact column and let their controller animate. */
+        int edge=direction==2?0xE8:0x18;
+        int peer_x=personal(peer,A_obj_x);
+        if(!(C.transport&(1u<<other)) && !personal(peer,Z_out_of_screen) &&
+           (personal(peer,A_obj_flag)&OBJ_EXISTS) &&
+           personal(peer,A_obj_screen)==RAM(A_obj_screen) &&
+           (direction==2?peer_x>=edge:peer_x<=edge))return 0;
+        POKE(A_obj_x,(uint8_t)edge);POKE(A_obj_xfrac,0);
+        return 1;
+    }
     if((C.waiting&(1u<<other)) && C.exit_direction[other]==direction &&
        C.exit_screen[other]==RAM(A_obj_screen))return 0;
     if(C.waiting&(1u<<other)) {
@@ -901,6 +925,14 @@ int mm2_coop_dispatch(void) {
        (RAM(Z_status)<minimum || RAM(Z_status)>10 || (RAM(Z_time_stopper)&4) || RAM(Z_scroll_dir)))return 0;
     if (!C.initialized || C.stage!=RAM(Z_stage)) {
         initialize_players();
+    }
+    if(RAM(Z_boss_ai)==1 && RAM(RAM_zcurrent_boss)<8) {
+        /* The native intro controls the anchor and fills the boss bar.
+         * Do not run the other controller independently during that phase. */
+        Player *guest=&C.players[C.anchor^1];
+        guest->previous=guest->held;
+        personal_set(guest,Z_joy_new,0);
+        return 0;
     }
     follow_partner();C.follow=0;
     if(C.players[C.anchor].dead && (C.waiting&(1u<<(C.anchor^1)))) {
@@ -1140,7 +1172,7 @@ static void revive_player(int seat,int x,int y,int heal) {
     POKE(A_xspd,0);POKE(A_xspd_frac,0);POKE(A_yspd,0);POKE(A_yspd_frac,0);
     POKE(Z_status,0);POKE(Z_ladder,0);POKE(Z_out_of_screen,0);POKE(Z_invincible,0);
     POKE(A_obj_hp,(uint8_t)(heal?28:personal(&old,A_obj_hp)));
-    POKE(Z_weapon,(uint8_t)personal(&old,Z_weapon));
+    POKE(Z_weapon,heal?0:(uint8_t)personal(&old,Z_weapon));
     for(int a=0x9C;a<=0xA6;a++)POKE((uint16_t)a,(uint8_t)personal(&old,a));
     mm2_weapons_refresh_graphics();
     Player *p=&C.players[seat];p->dead=p->blast=p->ticks=p->cause=p->arrival_status=0;p->previous=p->held;
@@ -1285,6 +1317,7 @@ static bool option(void *ctx,const char *name,const char *value) {
     nes_mod_set_function_hook_enabled("mm2.coop.scroll-end",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.boss-ai-begin",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.boss-ai-end",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.metal-shot-input",s_on);
     mm2_bp_refresh_hooks();mm2_ws_refresh();return true;
 }
 int mm2_coop_json(char *out,int cap) {
@@ -1361,7 +1394,8 @@ void mm2_coop_register(void) {
        !nes_mod_register_function_entry_plugin("mm2.coop.scroll-start",0x8EDD,transition_begin) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.scroll-end",0x8F39,transition_begin) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.boss-ai-begin",0xC5A9,boss_ai_begin) ||
-       !nes_mod_register_function_entry_plugin("mm2.coop.boss-ai-end",0xC5BA,boss_ai_end)) {
+       !nes_mod_register_function_entry_plugin("mm2.coop.boss-ai-end",0xC5BA,boss_ai_end) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.metal-shot-input",0x8B38,metal_shot_input)) {
         fputs("Co-op hook registration failed\n",stderr);exit(1);
     }
     nes_mod_set_function_hook_enabled("mm2.coop.death",s_on);
@@ -1378,6 +1412,7 @@ void mm2_coop_register(void) {
     nes_mod_set_function_hook_enabled("mm2.coop.scroll-end",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.boss-ai-begin",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.boss-ai-end",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.metal-shot-input",s_on);
     nes_mod_register_savestate_hook("mm2.coop",get,set);nes_mod_register_savestate_validator("mm2.coop",valid);
     mm2_coop_view_register();
 }

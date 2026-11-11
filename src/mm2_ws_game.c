@@ -713,9 +713,23 @@ int mm2_game_json(char *buf, int cap) {
                     (unsigned long long)s_stat[ST_FRAMES_ENEMY], (unsigned long long)s_stat[ST_FRAMES_WEAPON], (unsigned long long)s_stat[ST_ZONE_PROTECT], (unsigned long long)mm2_preview_stat(0), (unsigned long long)mm2_preview_stat(1), (unsigned long long)mm2_preview_stat(2), g_mm2_previews.count);
 }
 
+static int metal_springer_floor_hook(uint16_t addr) {
+    (void)addr;
+    if(RAM(RAM_zcurrent_stage)!=6)return 0;
+    CycModRegs r;cyc_mod_regs(&r);
+    int slot=r.x;
+    if(slot<16 || slot>=32)return 0;
+    int index=RAM(0x100+slot-16);
+    /* The last two authored Springers start one tile below their conveyor.
+     * Correct their initial height before the native movement routine. */
+    if((index==20 || index==21) && RAM(RAM_aobject_screen+slot)==0x13 &&
+       RAM(RAM_aobject_ycoord+slot)==0x88)POKE(RAM_aobject_ycoord+slot,0x78);
+    return 0;
+}
 void mm2_game_register(void) {
     mm2_coop_spawn_register();
-    if (!nes_mod_register_function_entry_plugin("mm2.coop.find-objects", 0xD658, coop_find_objects_hook) ||
+    if (!nes_mod_register_function_entry_plugin("mm2.game.metal-springer-floor", 0xB01B, metal_springer_floor_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.coop.find-objects", 0xD658, coop_find_objects_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.find-objects", 0xD670, find_objects_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.init-checkpoint", 0xC4CD, init_checkpoint_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-dispatch-a", 0x9296, enemy_dispatch_hook) ||
@@ -742,4 +756,5 @@ void mm2_game_register(void) {
         !nes_mod_register_savestate_hook("mm2.widescreen.game", game_save, game_load) ||
         !nes_mod_register_savestate_validator("mm2.widescreen.game", game_accept))
         fprintf(stderr, "[Widescreen] Failed to register the game hooks\n");
+    nes_mod_set_function_hook_enabled("mm2.game.metal-springer-floor",1);
 }

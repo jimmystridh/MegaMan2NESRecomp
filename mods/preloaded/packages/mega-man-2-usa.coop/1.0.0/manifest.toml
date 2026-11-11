@@ -48,7 +48,7 @@ label = "Independent: player two"
 feature = "coop"
 id = "wait-both"
 label = "Both players must reach transitions"
-description = "Wait offscreen at a room exit until your teammate reaches the same exit. When disabled, either player moves the team onward. A lone surviving player can always continue."
+description = "Shutters stay closed until both players reach them. At vertical exits, the first player waits offscreen. When disabled, either player moves the team onward. A lone surviving player can always continue."
 type = "boolean"
 default = false
 
