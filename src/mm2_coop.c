@@ -887,31 +887,36 @@ static int scene_frame(uint16_t addr) {
         change_anchor(other);
     return 0;
 }
-/* Native scripts address a 256-pixel source page. A partner may have reached
- * that page while the native camera stayed with the other player. Rebuild the
- * source nametable from the same stage/shadow tiles before giving the script
- * its original camera and streaming cursors; no isolated device state leaks. */
-static void scene_camera(int screen) {
-    if(RAM(Z_screen_id)==screen && !RAM(Z_scroll_x))return;
+/* Rebase the native source window to another body or a script's entry page.
+ * Rebuild both nametables from the stage/shadow tiles with matching streaming
+ * cursors; no isolated device state leaks into the common world. */
+static void scene_camera(int cam) {
+    int old=mm2_coop_native_camera();
+    if(old==cam)return;
     mm2_ws_precompose();
-    int stage=RAM(Z_stage),old=(RAM(Z_screen_id)<<8)|RAM(Z_scroll_x);
+    int stage=RAM(Z_stage);
     mm2_world_sync(stage,old);
-    uint8_t page[1024]={0};
-    for(int y=0;y<30;y++)for(int x=0;x<32;x++) {
-        uint8_t tile,pal;
-        if(!mm2_world_shadow_tile(stage,screen*256+x*8,y*8,&tile,&pal))continue;
-        page[y*32+x]=tile;
-        int at=960+(y/4)*8+x/4,shift=((y/2)&1)*4+((x/2)&1)*2;
-        page[at]=(uint8_t)((page[at]&~(3<<shift))|(pal<<shift));
+    /* The source window spans two nametables. A single-page upload leaves
+     * the old owner's adjacent page visible and poisons remembered terrain
+     * as soon as the camera moves across the seam. */
+    for(int screen=cam>>8;screen<=(cam>>8)+1;screen++) {
+        uint8_t page[1024]={0};
+        for(int y=0;y<30;y++)for(int x=0;x<32;x++) {
+            uint8_t tile,pal;
+            if(!mm2_world_shadow_tile(stage,screen*256+x*8,y*8,&tile,&pal))continue;
+            page[y*32+x]=tile;
+            int at=960+(y/4)*8+x/4,shift=((y/2)&1)*4+((x/2)&1)*2;
+            page[at]=(uint8_t)((page[at]&~(3<<shift))|(pal<<shift));
+        }
+        if(!cyc_mod_ciram_upload((size_t)(screen&1)*1024,page,sizeof page)){C.failures++;return;}
     }
-    if(!cyc_mod_ciram_upload((size_t)(screen&1)*1024,page,sizeof page)){C.failures++;return;}
-    int delta=screen*64-(old>>2);
+    int delta=(cam>>2)-(old>>2);
     int left=(RAM(0x16)|(RAM(0x17)<<8))+delta;
     int right=(RAM(0x18)|(RAM(0x19)<<8))+delta;
     POKE(0x16,(uint8_t)left);POKE(0x17,(uint8_t)(left>>8));
     POKE(0x18,(uint8_t)right);POKE(0x19,(uint8_t)(right>>8));
     POKE(0x1A,(uint8_t)((RAM(0x1A)+delta)&63));
-    POKE(0x1E,0);POKE(Z_scroll_x,0);POKE(Z_screen_id,(uint8_t)screen);
+    POKE(0x1E,0);POKE(Z_scroll_x,(uint8_t)cam);POKE(Z_screen_id,(uint8_t)(cam>>8));
     POKE(0x1B,0);
 }
 int mm2_coop_dispatch(void) {
@@ -1010,7 +1015,7 @@ int mm2_coop_dispatch(void) {
     }
     if(lead) {
         capture(&C.players[C.anchor]);change_anchor(other);
-        scene_camera(RAM(A_obj_screen));POKE(Z_scroll_dir,scroll);
+        scene_camera(RAM(A_obj_screen)*256);POKE(Z_scroll_dir,scroll);
         return 1; /* this body's controller already ran in the private call */
     }
     return C.players[C.anchor].dead?1:0;
@@ -1156,7 +1161,10 @@ static void change_anchor(int next) {
     C.anchor=C.current=(uint8_t)next;project(&C.players[next]);
     /* The survivor may be many pages from the previous owner. Native
      * movement and _check_scroll must use its source page immediately. */
-    scene_camera(RAM(A_obj_screen));
+    int cam=((RAM(A_obj_screen)<<8)|RAM(A_obj_x))-127;
+    int left=RAM(0x14)*256,right=RAM(0x15)*256;
+    if(cam<left)cam=left;if(cam>right)cam=right;
+    scene_camera(cam);
     for(int i=0;i<256;i++)mm2_tp_native_poke((uint16_t)(0x900+i),C.players[next].chr[i]);
     mm2_slide_select_context();C.handoffs++;
 }

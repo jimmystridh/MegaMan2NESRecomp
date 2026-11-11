@@ -34,7 +34,7 @@ typedef struct { int x, y, w, h, origin_x, y_adjust; } Rect;
 static const Rect RECTS[POSES] = {
     {60,270,24,32,0,1}, {85,270,24,32,0,1}, {110,270,24,32,0,1}, {135,270,24,32,0,1},
     {160,270,32,32}, {51,336,32,32,0,6},
-    {193,270,32,32,0,1}, {226,270,24,32,0,1}, {251,278,32,24,0,1}, {317,270,32,32,20},
+    {193,270,32,32,0,1}, {226,270,24,32,0,1}, {251,278,32,24,0,1}, {317,270,32,32,20,8},
     {350,270,32,32,0,1}, {383,278,32,24,0,1}, {416,270,32,32,0,1},
     {284,270,32,32,21,1}, {284,270,32,32,21,1}, {0,0,26,29,13,6},
     {67,303,24,32}, {67,303,24,32}, {99,303,26,32,19}, {132,303,26,32,19},
@@ -572,8 +572,9 @@ int mm2_proto_muzzle_y(int native_offset) {
     if(mm2_proto_enabled() && !RAM(Z_weapon)) {
         int status=RAM(Z_status);
         /* Cannon centers in the supplied poses, relative to MM2's body
-         * origin: ground +3, airborne -5, and attached to a ladder -4. */
-        offset=status==6?-5:(status==9 || status==10)?-4:3;
+         * origin: ground/airborne +3, attached to a ladder -4. The airborne
+         * firing body shares the accepted open-jump helmet/boot baseline. */
+        offset=(status==9 || status==10)?-4:3;
         if(status==4 || status==5) {
             /* The middle running frame's cannon is one pixel higher. */
             static const uint8_t run[]={0,1,2,1};
