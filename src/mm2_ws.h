@@ -53,6 +53,11 @@ static inline uint8_t RAM(uint16_t a) { return mm2_ram[a & 0x7FF]; }
 static inline void    POKE(uint16_t a, uint8_t v) { cyc_mod_poke(a, v); }
 #endif
 static inline int     camera16(void) { return RAM(RAM_zscreen_id) << 8 | RAM(RAM_zscreen_xcoord); }
+/* Alien's stars use screen-local X; its lab replaces the stage nametables
+ * and increments the camera page without moving those objects. */
+static inline int mm2_native_arena(void) {
+    return RAM(RAM_zcurrent_stage) == 13 && RAM(RAM_zcurrent_boss) == 13 && RAM(RAM_zboss_ai_pointer) != 0;
+}
 
 /* ---- configuration (mm2_ws.c) ---- */
 typedef enum { MM2_SPAWN_WIDENED = 0, MM2_SPAWN_CLASSIC } Mm2SpawnMode;
@@ -145,7 +150,7 @@ typedef struct {
     uint8_t  scroll_index, next_screen;  /* the screen scrolled into */
     uint8_t  comp_left, comp_right;      /* the screens joined to the run by doors (the whole room chain) */
     uint8_t  next_comp_left, next_comp_right, stage_on, z00_restore;  /* z00_restore/z00: the part hook has changed $00 and must restore it */
-    uint8_t  z00, pad5[3];
+    uint8_t  z00, native_arena, pad5[2];
      /* stage_on: the game was in a stage scene (see mm2_ws_sprites.c) */
     uint8_t  oam[256];
     uint16_t count;

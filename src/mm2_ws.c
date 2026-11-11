@@ -58,9 +58,9 @@ static struct {
 } s_stock;
 static int s_audit;      /* compare every composed stock picture with the native one (probes: --noflicker-audit, or a --widescreen-log) */
 
-enum { R_WIDE, R_DISABLED, R_NOFRAME, R_VERTICAL, R_BG_OFF, R_SCROLL_Y, R_SCROLL_X, R_RUN, R_DECODE, R_NOBG };
+enum { R_WIDE, R_DISABLED, R_NOFRAME, R_VERTICAL, R_BG_OFF, R_SCROLL_Y, R_SCROLL_X, R_RUN, R_DECODE, R_NOBG, R_ARENA };
 static const char *const REASON[] = { "wide", "disabled", "no-frame", "vertical-transition", "bg-off", "scroll-y",
-                                      "scroll-x", "run", "not-stage", "no-bg" };
+                                      "scroll-x", "run", "not-stage", "no-bg", "native-arena" };
 
 /* ---- the compositor ---- */
 
@@ -226,6 +226,18 @@ static int render_frame(uint32_t *out, int W, int H, int native_x0, const uint32
     int shared=mm2_coop_enabled() && !mm2_coop_view_mode();
     if (W <= 256 && !shared) return render_stock(out, W, H, native);
     const Mm2Frame *f = &g_mm2_frame;
+    if (f->native_arena && H == 240 && native) {
+        /* This scripted arena has no neighboring map. Keep its real sprites,
+         * character replacement and flicker removal at native coordinates. */
+        if (!render_stock(s_bg, 256, 240, native)) memcpy(s_bg, native, sizeof s_bg);
+        for (int y = 0; y < 240; y++)
+            memcpy(out + y * W + (W - 256) / 2, s_bg + y * 256, 256 * sizeof *out);
+        cyc_render_set_native_origin((W - 256) / 2);
+        s_c.last_reason = R_ARENA;
+        s_c.native_x0 = (W - 256) / 2;
+        s_c.pillar_scene++;
+        return 1;
+    }
     int reason = R_WIDE, vertical = 0;
     /* the pause menu over a stage: its window is drawn into the nametables, the stage is frozen, and the camera
      * the frame carries is the one the stage was paused at (mm2_ws_sprites.c) */

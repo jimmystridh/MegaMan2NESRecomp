@@ -143,7 +143,8 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   parts of an object: the part hook's decision depends on the current object), the dormant-marker state of every slot,
   the object frame in flight, the zone-marker removal in flight and the simulation width (`mm2.widescreen.frame`,
   `mm2.widescreen.game`), so a loaded state continues exactly as the uninterrupted run (`tools/ws_state_test.py`
-  for one state, `tools/ws_state_sweep.py` for many per route and mode). 4:3 previews are recomputed every frame. States from earlier builds load with that state re-derived.
+  for one state, `tools/ws_state_sweep.py` for many per route and mode). 4:3 previews are recomputed every frame.
+  States from other builds may be rejected.
 * **Item-1/2/3 platforms** (weapon slots 2-4, the loop at $8D86) use the same standing fix as enemy platforms. A
   platform whose centre is beyond the picture can only be stood on within its stand width of Mega Man, which needs
   him at the screen edge, where the door/limit check (`CPY #$EC`) fires first, so this is not reachable in play; the
@@ -152,8 +153,11 @@ MegaMan2Recomp.exe ROM --hash-out H --present-out P.png --present-every N --pres
   (title, stage select, menus, password, get-weapon, cutscenes, the Wily castle
   map, ending), and boss arenas the game draws
   itself (Mecha Dragon, Guts Tank, Wily machine: nametable != map decode or an
-  offset scroll) keep the centered native picture with black around it. The
-  decision is made per frame from the nametables, so it follows the game.
+  offset scroll) keep the centered native picture with black around it.
+  The Alien encounter and Wily lab use a single native arena: their scripted
+  camera and screen-local stars do not describe neighboring map pages. The
+  arena flag is latched with its sprite page, keeps character replacement and
+  flicker removal, and uses the rasterized scene in both Co-op panes.
 
 * **Sprite flicker.** Removing it is the separate **No Sprite Flicker** feature (default on, works with or without
   the widescreen): the widescreen draws its sprites from the same list and the same compositor, with no option of its own.

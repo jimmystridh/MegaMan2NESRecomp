@@ -67,7 +67,7 @@ use a catalog with the default-on features switched off (state.toml) or pass `--
 
 * **Save states.** Presentation only. The background capture's record is accepted whether or not the state was
   saved with the capture on (engine `cyc_mod.c`); until a frame completes after loading a state without one the
-  frame is the native picture. The sprite record (`mm2.widescreen.frame`) accepts every layout.
+  frame is the native picture. The sprite record (`mm2.widescreen.frame`) requires the current build's layout.
 * **Backports.** The backports' parts are listed through `mm2_sprites_add_native`, so they are drawn with the
   others. Their tile allocator keeps its CHR tiles off every part of the page (including the host-drawn ones), so with
   a backport on, the tile it picks can differ from a run without this feature when it would otherwise have

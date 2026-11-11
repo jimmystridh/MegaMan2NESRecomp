@@ -128,7 +128,7 @@ static void scene(uint32_t *out,int seat,int W) {
     /* A native room script owns the camera until the partner returns. Its
      * rasterized nametables contain the moving door/vertical scroll; the
      * ordinary independent world camera must not clamp that motion away. */
-    int transition=f->scroll_direction && !mm2_coop_menu_active();
+    int transition=(f->scroll_direction || f->native_arena) && !mm2_coop_menu_active();
     int captured=transition && W==256 && cyc_render_background(s_transition_bg);
     if(transition)cam=f->cam;
     for(int y=0;y<240;y++)for(int x=0;x<W;x++) {

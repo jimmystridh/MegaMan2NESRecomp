@@ -72,7 +72,7 @@ void mm2_sprites_reset(void) {
     for (int i = 0; i < 64; i++) s_b.owner[i] = -1;
     s_b.cur = -1;
     memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
-    g_mm2_frame.version = 6;
+    g_mm2_frame.version = 7;
     memset(s_stat, 0, sizeof s_stat);
 }
 
@@ -138,6 +138,7 @@ static int sprites_hook(uint16_t addr) {
  * for the scroll. */
 static int object_world_x(int slot, int cam) {
     int obj = RAM(RAM_aobject_screen + slot) << 8 | RAM(RAM_aobject_xcoord + slot);
+    if (mm2_native_arena()) return cam + ((obj - cam) & 255);
     int d = (obj >> 8) - (cam >> 8);
     if (slot == 0 && (RAM(RAM_zscroll_direction) & 1) && (d == 1 || d == -1)) obj = (cam & ~255) | (obj & 255);   /* one screen: the transition's own bump */
     if(slot==0 && mm2_coop_enabled() && RAM(RAM_zscroll_direction) && !(RAM(RAM_zscroll_direction)&1))
@@ -486,6 +487,7 @@ static int oam_dma_hook(uint16_t addr) {
     (void)addr;
     Mm2Frame *f = &g_mm2_frame;
     f->stage = RAM(RAM_zcurrent_stage);
+    f->native_arena = (uint8_t)mm2_native_arena();
     f->scroll_direction = RAM(RAM_zscroll_direction);
     /* in the pause menu the camera is the one the stage was paused at: _open_menu moves $20/$1F for its own
      * drawing (Quick Man's beam rooms, the Wily boss rooms), which is not where the stage is */
@@ -629,7 +631,7 @@ typedef struct {
     int32_t   sprites_calls;
     uint32_t  magic;
 } FrameRecord;
-enum { FRAME_RECORD_MAGIC = 0x50473033 };
+enum { FRAME_RECORD_MAGIC = 0x50473034 };
 
 static int save_frame(uint8_t *data, int cap) {
     if (cap < (int)sizeof(FrameRecord)) return -1;
@@ -649,20 +651,20 @@ static int save_frame(uint8_t *data, int cap) {
 static int validate_frame(const uint8_t *data, int len) {
     if(!data || len!=sizeof(FrameRecord))return 0;
     FrameRecord r;memcpy(&r,data,sizeof r);
-    return r.magic==FRAME_RECORD_MAGIC && r.frame.version==6 && r.frame.count<=MM2_MAX_PARTS &&
+    return r.magic==FRAME_RECORD_MAGIC && r.frame.version==7 && r.frame.native_arena<=1 && r.frame.count<=MM2_MAX_PARTS &&
         r.page.count>=0 && r.page.count<=MM2_MAX_PARTS;
 }
 static int load_frame(const uint8_t *data, int len) {
     uint32_t version = 0;
     memset(&g_mm2_frame, 0, sizeof g_mm2_frame);
-    g_mm2_frame.version = 6;
+    g_mm2_frame.version = 7;
     page_reset();
     s_sprites_calls = 0;
     if (len == (int)sizeof(FrameRecord)) {
         static FrameRecord r;
         memcpy(&r, data, sizeof r);
         memcpy(&version, &r.frame, sizeof version);
-        if (version == 6 && r.magic == FRAME_RECORD_MAGIC) {
+        if (version == 7 && r.magic == FRAME_RECORD_MAGIC) {
             g_mm2_frame = r.frame;
             s_b = r.page;
             s_sprites_calls = r.sprites_calls;
@@ -670,7 +672,7 @@ static int load_frame(const uint8_t *data, int len) {
         }
     } else if (len == (int)sizeof g_mm2_frame) {
         memcpy(&version, data, sizeof version);
-        if (version == 6) memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
+        if (version == 7) memcpy(&g_mm2_frame, data, sizeof g_mm2_frame);
     }
     s_b.z00_restore = g_mm2_frame.z00_restore;   /* a state taken inside a part the hook had changed */
     s_b.z00 = g_mm2_frame.z00;
