@@ -37,7 +37,11 @@ static int fish_palette_hook(uint16_t addr) {
     (void)addr;
     if(!mm2_coop_enabled() || mm2_coop_world_stage()!=3 || cyc_mod_isolated())return 0;
     CycModRegs r;cyc_mod_regs(&r);if(r.x<16 || r.x>=32 || r.y<2)return 0;
-    int tag=RAM((uint16_t)(0x130+r.x-16));
+    int type=RAM(RAM_aobject_pointer+r.x);
+    if(type!=0x0F && type!=0x11)return 0;
+    /* The native item index survives defeat; the live spawn tag is cleared
+     * before Anko finishes its palette animation. */
+    int tag=RAM((uint16_t)(0x120+r.x-16));
     if(tag>=64)return 0;
     int world=mm2_world_bank_byte(3,(uint16_t)(0xBA00+tag))*256+
         mm2_world_bank_byte(3,(uint16_t)(0xBA40+tag)),idx=fish_item(world);
@@ -174,6 +178,8 @@ static void background_palette(uint32_t out[16],int cam,int scripted) {
     if(g_mm2_frame.stage==3) {
         int idx=fish_item(cam+128);
         if(idx>=0) {
+            int room=mm2_world_bank_byte(3,(uint16_t)(0xBA00+idx))*256;
+            if(cam>=room+256 || cam+255<room)return;
             int y=RAM((uint16_t)(0x140+idx))?2:mm2_world_prg_byte(14,0x9A01);
             for(int i=0;i<3;i++)out[9+i]=cyc_render_color_value(s_palette.valid[idx]?s_palette.color[idx][i]:
                 mm2_world_prg_byte(14,(uint16_t)(0x99F9+y-2+i)));
