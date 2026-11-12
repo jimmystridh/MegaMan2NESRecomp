@@ -7,6 +7,7 @@
 #include "cyc_render.h"
 #include "cyc_video.h"
 #include "mod_savestate.h"
+#include "mod_function_hooks.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -18,7 +19,53 @@ int mm2_coop_view_json(char *out,int cap) {
 static uint32_t s_panel[2][256*240];
 static uint32_t s_transition_bg[256*240];
 static uint8_t s_opaque[CYC_VIDEO_MAX_WIDTH*240];
-void mm2_coop_view_reset(void) {s_hud_valid=s_boss_on=0;}
+typedef struct {char magic[4];uint8_t valid[64],color[64][3];} RegionalPalette;
+static RegionalPalette s_palette;
+void mm2_coop_view_reset(void) {s_hud_valid=s_boss_on=0;memset(&s_palette,0,sizeof s_palette);}
+static int fish_item(int world) {
+    int chosen=-1,best=65536;
+    for(int idx=0;idx<64;idx++) {
+        int screen=mm2_world_bank_byte(3,(uint16_t)(0xBA00+idx));if(screen==255)break;
+        if(mm2_world_bank_byte(3,(uint16_t)(0xBAC0+idx))!=0x0F)continue;
+        int x=screen*256+mm2_world_bank_byte(3,(uint16_t)(0xBA40+idx)),distance=x-world;
+        if(distance<0)distance=-distance;
+        if(distance<best){best=distance;chosen=idx;}
+    }
+    return chosen;
+}
+static int fish_palette_hook(uint16_t addr) {
+    (void)addr;
+    if(!mm2_coop_enabled() || mm2_coop_world_stage()!=3 || cyc_mod_isolated())return 0;
+    CycModRegs r;cyc_mod_regs(&r);if(r.x<16 || r.x>=32 || r.y<2)return 0;
+    int tag=RAM((uint16_t)(0x130+r.x-16));
+    if(tag>=64)return 0;
+    int world=mm2_world_bank_byte(3,(uint16_t)(0xBA00+tag))*256+
+        mm2_world_bank_byte(3,(uint16_t)(0xBA40+tag)),idx=fish_item(world);
+    if(idx>=0) {
+        for(int i=0;i<3;i++)s_palette.color[idx][i]=(uint8_t)(mm2_world_prg_byte(14,(uint16_t)(0x99F9+r.y-2+i))&63);
+        s_palette.valid[idx]=1;
+    }
+    return 0;
+}
+static int palette_get(uint8_t *out,int cap) {
+    if(cap<sizeof s_palette)return -1;
+    memcpy(s_palette.magic,"CP01",4);memcpy(out,&s_palette,sizeof s_palette);return sizeof s_palette;
+}
+static int palette_valid(const uint8_t *in,int len) {
+    if(!len)return 1;
+    if(!in || len!=sizeof s_palette || memcmp(in,"CP01",4))return 0;
+    RegionalPalette p;memcpy(&p,in,sizeof p);
+    for(int i=0;i<64;i++) {
+        if(p.valid[i]>1)return 0;
+        for(int c=0;c<3;c++)if(p.color[i][c]>63)return 0;
+    }
+    return 1;
+}
+static int palette_set(const uint8_t *in,int len) {
+    if(!palette_valid(in,len))return 0;
+    if(!len)memset(&s_palette,0,sizeof s_palette);else memcpy(&s_palette,in,sizeof s_palette);
+    return 1;
+}
 typedef struct {
     char magic[4];uint8_t meters[2][2][8*56],boss[8*56];
     uint8_t valid,boss_on;
@@ -44,6 +91,9 @@ static int view_set(const uint8_t *in,int len) {
 void mm2_coop_view_register(void) {
     nes_mod_register_savestate_hook("mm2.coop.view",view_get,view_set);
     nes_mod_register_savestate_validator("mm2.coop.view",view_valid);
+    nes_mod_register_function_entry_plugin("mm2.coop.fish-palette",0x998D,fish_palette_hook);
+    nes_mod_register_savestate_hook("mm2.coop.palette",palette_get,palette_set);
+    nes_mod_register_savestate_validator("mm2.coop.palette",palette_valid);
 }
 
 static void decode_bar(uint8_t *out,const uint8_t *oam,int first) {
@@ -111,6 +161,60 @@ void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
     }
     mm2_coop_menu_draw(out,W,H,own);
 }
+static int actor_x(int slot) {
+    return (RAM(RAM_aobject_screen+slot)<<8)|RAM(RAM_aobject_xcoord+slot);
+}
+static int light_visible(int slot,int cam) {
+    int x=actor_x(slot);
+    return (RAM(RAM_aobject_flag+slot)&128) && x+16>cam && x-16<cam+256;
+}
+static void background_palette(uint32_t out[16],int cam,int scripted) {
+    for(int i=0;i<16;i++)out[i]=cyc_render_color(i);
+    if(scripted || mm2_coop_menu_active() || !mm2_coop_independent())return;
+    if(g_mm2_frame.stage==3) {
+        int idx=fish_item(cam+128);
+        if(idx>=0) {
+            int y=RAM((uint16_t)(0x140+idx))?2:mm2_world_prg_byte(14,0x9A01);
+            for(int i=0;i<3;i++)out[9+i]=cyc_render_color_value(s_palette.valid[idx]?s_palette.color[idx][i]:
+                mm2_world_prg_byte(14,(uint16_t)(0x99F9+y-2+i)));
+        }
+        return;
+    }
+    if(g_mm2_frame.stage!=4)return;
+    int dark=0;
+    for(int idx=0;idx<256;idx++) {
+        int screen=mm2_world_bank_byte(4,(uint16_t)(0xB600+idx));if(screen==255)break;
+        int x=screen*256+mm2_world_bank_byte(4,(uint16_t)(0xB700+idx));
+        if(x>cam+255)break;
+        int type=mm2_world_bank_byte(4,(uint16_t)(0xB900+idx));
+        if(type==0x25 || type==0x27)dark=type==0x25;
+    }
+    int row=dark?3:0,level=-1,any_light=0;
+    for(int slot=16;slot<32;slot++) {
+        int type=RAM(RAM_aobject_pointer+slot);
+        if((RAM(RAM_aobject_flag+slot)&128) && (type==0x23 || type==0x26 || type==0x28))any_light=1;
+    }
+    for(int slot=16;slot<32;slot++) {
+        if(!light_visible(slot,cam))continue;
+        int type=RAM(RAM_aobject_pointer+slot),counter=RAM(0x620+slot);
+        if(counter>3)counter=3;
+        if(dark && type==0x23) {
+            int strength=3;
+            for(int child=16;child<32;child++)
+                if(light_visible(child,cam) && RAM(RAM_aobject_pointer+child)==0x26 && actor_x(child)==actor_x(slot)) {
+                    strength=RAM(0x620+child);if(strength>3)strength=3;
+                }
+            if(strength>level)level=strength;
+        } else if(dark && type==0x28) {
+            if(3-counter>level)level=3-counter;
+        } else if(dark && type==0x25 && level<0 && !any_light)row=counter;
+        else if(!dark && type==0x27)row=3-counter;
+    }
+    if(level>=0)row=3+level;
+    /* The native light/dark handlers animate these twelve background colors.
+     * Choose their original ROM palette for this camera's local light source. */
+    for(int i=0;i<12;i++)out[i]=cyc_render_color_value(mm2_world_prg_byte(14,(uint16_t)(0xA5D6+row*12+i)));
+}
 static void scene(uint32_t *out,int seat,int W) {
     const Mm2Frame *f=&g_mm2_frame;
     int subject=seat<0?0:mm2_coop_camera_seat(seat);
@@ -128,9 +232,10 @@ static void scene(uint32_t *out,int seat,int W) {
     /* A native room script owns the camera until the partner returns. Its
      * rasterized nametables contain the moving door/vertical scroll; the
      * ordinary independent world camera must not clamp that motion away. */
-    int transition=(f->scroll_direction || f->native_arena) && !mm2_coop_menu_active();
+    int transition=(f->scroll_direction || f->native_arena || f->native_background) && !mm2_coop_menu_active();
     int captured=transition && W==256 && cyc_render_background(s_transition_bg);
     if(transition)cam=f->cam;
+    uint32_t palette[16];background_palette(palette,cam,transition);
     for(int y=0;y<240;y++)for(int x=0;x<W;x++) {
         uint8_t tile=0,pal=0;int wx=cam+x;
         int ok=mm2_world_shadow_tile(f->stage,wx,y,&tile,&pal),v=0;
@@ -151,7 +256,7 @@ static void scene(uint32_t *out,int seat,int W) {
         }
         /* A zero background pixel always uses the universal backdrop. */
         int entry=v?pal*4+v:0;
-        out[y*W+x]=mm2_coop_menu_active()?mm2_coop_menu_bg_color(entry):cyc_render_color(entry);
+        out[y*W+x]=mm2_coop_menu_active()?mm2_coop_menu_bg_color(entry):palette[entry];
         if(captured)out[y*W+x]=s_transition_bg[y*256+x];
         s_opaque[y*W+x]=(uint8_t)(v!=0);
     }

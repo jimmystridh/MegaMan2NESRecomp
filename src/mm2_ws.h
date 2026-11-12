@@ -150,7 +150,7 @@ typedef struct {
     uint8_t  scroll_index, next_screen;  /* the screen scrolled into */
     uint8_t  comp_left, comp_right;      /* the screens joined to the run by doors (the whole room chain) */
     uint8_t  next_comp_left, next_comp_right, stage_on, z00_restore;  /* z00_restore/z00: the part hook has changed $00 and must restore it */
-    uint8_t  z00, native_arena, pad5[2];
+    uint8_t  z00, native_arena, native_background, pad5;
      /* stage_on: the game was in a stage scene (see mm2_ws_sprites.c) */
     uint8_t  oam[256];
     uint16_t count;

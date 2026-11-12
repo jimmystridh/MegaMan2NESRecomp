@@ -90,7 +90,8 @@ bool mm2_world_tile(int stage, int wx, int wy, uint8_t *tile, uint8_t *palette) 
     if (!s_prg || wx < 0 || wy < 0 || wy > 255 || stage < 0) return false;
     const uint8_t *bank = s_prg + (size_t)(stage & 7) * BANK_SIZE;
     int screen = wx >> 8;
-    if (screen > 0x27) return false;
+    /* Wily 1 continues through screen $2A, beyond the remembered prefix. */
+    if (screen > 0x3F) return false;
     int col = (wx >> 5) & 7, row = wy >> 5;
     int block = bank[MAP_OFFSET + screen * 64 + col * 8 + row];
     int qx = (wx >> 4) & 1, qy = (wy >> 4) & 1;
@@ -116,7 +117,7 @@ void mm2_world_component(int stage, int scroll_index, int cur_start, int cur_end
     for (int i = scroll_index; (tbl[i] & 0xE0) == 0x20 && tbl[i + 1] != 0xFF && i < 0x3F0; i++)   /* doors on the right */
         r += 1 + (tbl[i + 1] & 0x1F);
     if (l < 0) l = cur_start;
-    if (r > 0x27) r = cur_end;
+    if (r > 0x3F) r = cur_end;
     *left = l;
     *right = r;
 }
@@ -150,7 +151,7 @@ bool mm2_world_vertical_target(int stage, int scroll_index, int dir, int cam_scr
     *start = cur_end + 1;
     *end = *start + (e & 0x1F);
     *screen = cam_screen + 1;
-    return *end <= 0x27;
+    return *end <= 0x3F;
 }
 
 /* The second half of a vertical transition: the camera's screen id has already moved on to the screen scrolled
@@ -165,7 +166,7 @@ bool mm2_world_vertical_arrived(int stage, int scroll_index, int dir, int cam_sc
         if (cam_screen != cur_end + 1 || e == 0xFF || e == 0) return false;
         *start = cam_screen;
         *end = *start + (e & 0x1F);
-        return *end <= 0x27;
+        return *end <= 0x3F;
     }
     if (cam_screen != cur_start - 1 || scroll_index <= 0) return false;
     *end = cam_screen;

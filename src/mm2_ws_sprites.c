@@ -175,6 +175,7 @@ static int part_hook(uint16_t addr) {
     p->tile = RAM(RAM_OAM + 1 + slot_off);
     p->y = RAM(RAM_OAM + slot_off);
     p->attr = RAM(RAM_OAM + 2 + slot_off);
+    if(RAM(RAM_zcurrent_stage)==1)p->attr|=0x20;
     p->key = (uint8_t)(slot_off >> 2);
     p->flags = (mm2_coop_seat() ? 32 : 0) |
         (mm2_proto_death_particle(RAM(RAM_zsprites_pointer) & 0x1F) ? MM2_PART_CHARACTER_EFFECT : 0);
@@ -245,6 +246,9 @@ int mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int
     p->tile = (uint8_t)tile;
     p->attr = (uint8_t)attr;
     p->key = (uint8_t)key;
+    /* Air Man applies background priority to all object sprites after the
+     * native pass. Host parts have no OAM slot for that final update. */
+    if(RAM(RAM_zcurrent_stage)==1)p->attr|=0x20;
     p->flags = (oam_slot >= 0 ? MM2_PART_EMITTED : 0) | (mm2_coop_seat() ? 32 : 0);
     int obj = s_add_obj >= 0 ? s_add_obj : RAM(RAM_zsprites_pointer) & 0x1F;
     if (mm2_proto_death_particle(obj) || (mm2_proto_enabled() && mm2_charge_kind(obj)))
@@ -488,6 +492,10 @@ static int oam_dma_hook(uint16_t addr) {
     Mm2Frame *f = &g_mm2_frame;
     f->stage = RAM(RAM_zcurrent_stage);
     f->native_arena = (uint8_t)mm2_native_arena();
+    /* The Dragon scrolls a scripted background independently of the stage
+     * map. Its actor coordinates still belong to the ordinary world. */
+    f->native_background=(uint8_t)(s_scene_stage==MM2_SCENE_STAGE &&
+        f->stage==8 && RAM(RAM_zcurrent_boss)==8 && RAM(RAM_zboss_ai_pointer)!=0);
     f->scroll_direction = RAM(RAM_zscroll_direction);
     /* in the pause menu the camera is the one the stage was paused at: _open_menu moves $20/$1F for its own
      * drawing (Quick Man's beam rooms, the Wily boss rooms), which is not where the stage is */
@@ -651,7 +659,7 @@ static int save_frame(uint8_t *data, int cap) {
 static int validate_frame(const uint8_t *data, int len) {
     if(!data || len!=sizeof(FrameRecord))return 0;
     FrameRecord r;memcpy(&r,data,sizeof r);
-    return r.magic==FRAME_RECORD_MAGIC && r.frame.version==7 && r.frame.native_arena<=1 && r.frame.count<=MM2_MAX_PARTS &&
+    return r.magic==FRAME_RECORD_MAGIC && r.frame.version==7 && r.frame.native_arena<=1 && r.frame.native_background<=1 && r.frame.count<=MM2_MAX_PARTS &&
         r.page.count>=0 && r.page.count<=MM2_MAX_PARTS;
 }
 static int load_frame(const uint8_t *data, int len) {

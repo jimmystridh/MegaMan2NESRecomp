@@ -74,6 +74,29 @@ static int entry(int kind,int idx) {
     int x=mm2_world_bank_byte(stage,(unsigned short)(base+(kind?0x40:0x100)+idx));
     return sc==255?-1:(sc<<8)|x;
 }
+unsigned mm2_coop_spawn_targets(int slot) {
+    if(slot<16 || slot>=32 || RAM(RAM_aobject_pointer+slot)!=0x37)return 3;
+    int idx=RAM(0x100+slot-16),stage=mm2_coop_world_stage();
+    if(idx==255)return 3;
+    int left=-1,right=65536;
+    /* Pipi generators follow their target. Their authored removal markers,
+     * rather than that moving position, delimit which cameras can own them. */
+    for(int i=idx-1;i>=0;i--)
+        if(mm2_world_bank_byte(stage,(uint16_t)(0xB900+i))==0x39){left=entry(0,i);break;}
+    for(int i=idx+1;i<256;i++) {
+        int x=entry(0,i);if(x<0)break;
+        if(mm2_world_bank_byte(stage,(uint16_t)(0xB900+i))==0x39){right=x;break;}
+    }
+    unsigned mask=0;
+    for(int seat=0;seat<2;seat++) {
+        if(!mm2_coop_view_present(seat))continue;
+        int x=mm2_coop_render_x(seat,camera16(),RAM(RAM_zscroll_direction))-128;
+        int lo=RAM(RAM_zstart_scrolling_mapset)*256,hi=RAM(RAM_zend_scrolling_mapset)*256;
+        if(x<lo)x=lo;if(x>hi)x=hi;
+        if(x>left && x+255<right)mask|=1u<<seat;
+    }
+    return mask;
+}
 static void retire(int slot) {
     int j=slot-16,enemy=RAM(0x100+j),item=RAM(0x130+j);
     POKE(RAM_aobject_flag+slot,(unsigned char)(RAM(RAM_aobject_flag+slot)>>1));
@@ -125,7 +148,8 @@ int mm2_coop_spawn_find(void) {
     unsigned char alive[2][256]={{0}};
     int free=0;
     for(int slot=16;slot<32;slot++) {
-        if((RAM(RAM_aobject_flag+slot)&128)&&!contains(rect,n,position(slot)))retire(slot);
+        if((RAM(RAM_aobject_flag+slot)&128)&&
+           (!contains(rect,n,position(slot)) || !mm2_coop_spawn_targets(slot)))retire(slot);
         if(!(RAM(RAM_aobject_flag+slot)&128)) {
             /* One-shot handlers may clear existence without clearing their
              * native table tag. The authored latch owns rearming here; stale

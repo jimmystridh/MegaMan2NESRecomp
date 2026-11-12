@@ -400,6 +400,18 @@ addr = 0x8CF4
 length = 8
 crc32 = 0x56F63DEE
 
+[[mod_function_hook]]
+id = "mm2.coop.fish-palette" # retain a large fish's background colors in its own region
+addr = 0x998D
+length = 8
+crc32 = 0xF39DCB8C
+
+[[mod_function_hook]]
+id = "mm2.coop.block-screen" # reject an appearing-block match on another world page
+addr = 0xCBBD
+length = 8
+crc32 = 0xEE241168
+
 # BEGIN Proto Man hook sites (tools/proto_hook_sites.py)
 [[mod_function_hook]]
 id = "mm2.proto.damage-enemy" # STA player HP after enemy damage subtraction

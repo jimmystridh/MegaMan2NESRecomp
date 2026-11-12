@@ -184,9 +184,9 @@ static int load_data(void) {
 
 /* ---- tiles: the pixels of every key are given to the allocator when the feature is configured ---- */
 static void tiles_prepare(void) {
-    for (int i = 0; i < SLIDE_PARTS; i++) mm2_tp_define(MM2_TK_SLIDE + i, s_data.pix[i]);
-    for (int i = 0; i < 3; i++) mm2_tp_define(MM2_TK_DUST + i, s_data.dust_pix[i]);
-    for (int i = 0; i < HURT_TILES; i++) mm2_tp_define(MM2_TK_HURT + i, s_data.hurt_pix[i]);
+    for (int i = 0; i < SLIDE_PARTS; i++) mm2_tp_define_shared(MM2_TK_SLIDE + i, s_data.pix[i]);
+    for (int i = 0; i < 3; i++) mm2_tp_define_shared(MM2_TK_DUST + i, s_data.dust_pix[i]);
+    for (int i = 0; i < HURT_TILES; i++) mm2_tp_define_shared(MM2_TK_HURT + i, s_data.hurt_pix[i]);
 }
 
 /* ---- slide control ---- */
@@ -403,12 +403,12 @@ int mm2_slide_after_run(void) {  /* main loop: after _run_megaman */
 }
 
 /* _object_common entered for the object in $2B: Mega Man 4's slide (or hurt) pose replaces his running frame */
-int mm2_slide_object_begin(void) {
-    if (!S.active || RAM(Z_sprite_slot) != 0) return 0;
+static int draw_slide(int extra,int rel) {
+    if (!S.active || (!extra && RAM(Z_sprite_slot) != 0)) return 0;
     int z06 = RAM(0x06);
     const SlideData *d = &s_data;
     int right = (RAM(A_obj_flag) & OBJ_FACING_RIGHT) != 0;
-    int x = bp_rel_x(RAM(A_obj_screen) << 8 | RAM(A_obj_x));      /* camera-relative, unclamped */
+    int x = extra?rel:bp_rel_x(RAM(A_obj_screen) << 8 | RAM(A_obj_x));
     int y = RAM(A_obj_y) + 2;                         /* Mega Man 4: slide Y = standing Y + 2 */
     int slot0 = z06 >> 2;
     CycModRegs r;
@@ -423,7 +423,7 @@ int mm2_slide_object_begin(void) {
         int key = hp ? MM2_TK_HURT + hp->slot[i] : MM2_TK_SLIDE + i;
         uint8_t tile = (uint8_t)mm2_tp_id(key);       /* a placeholder: the frame's end picks the real id */
         uint8_t attr = hp ? hp->attr[i] : d->attr[i];
-        if (px < 0 || px > 255) {                     /* the game hides a part off the screen without using a slot */
+        if (extra || px < 0 || px > 255) {            /* private bodies only add host parts */
             int part = BP_WIDE_PART(px, py, tile, attr ^ (right ? 0x40 : 0), -1, slot0);
             if (part >= 0) mm2_tp_note(key, -1, part);
             continue;
@@ -436,14 +436,20 @@ int mm2_slide_object_begin(void) {
         POKE((uint16_t)(A_oam + z06 + 3), (uint8_t)px);
         z06 += 4;
     }
-    POKE(0x06, (uint8_t)z06);
-    r.p &= (uint8_t)~1;                               /* CLC: drawn */
-    cyc_mod_set_regs(&r);
+    if(!extra) {
+        POKE(0x06, (uint8_t)z06);
+        r.p &= (uint8_t)~1;                           /* CLC: drawn */
+        cyc_mod_set_regs(&r);
+    }
     return 1;                                         /* handled: returns like the routine's RTS */
+}
+int mm2_slide_object_begin(void) {return draw_slide(0,0);}
+int mm2_slide_extra(int rel) {
+    BP_SET_OBJECT(0);int drawn=draw_slide(1,rel);BP_SET_OBJECT(-1);return drawn;
 }
 
 /* end of _sprites: the slide's dust */
-int mm2_slide_sprites_done(void) {
+static int draw_dust(int extra) {
     if (!S.dust_on) return 0;
     int z06 = RAM(0x06);
     int frame = S.dust_age < 9 ? 0 : S.dust_age < 18 ? 1 : 2;
@@ -453,6 +459,11 @@ int mm2_slide_sprites_done(void) {
     int dattr = 0x01 ^ (S.dust_flip ? 0x40 : 0);
     BP_SET_OBJECT(BP_OBJECT_DUST);       /* the dust is drawn after the last object: not Mega Man's */
     int key = MM2_TK_DUST + frame, tile = mm2_tp_id(key);
+    if(extra) {
+        int part=BP_WIDE_PART(px,S.dust_y+4,tile,dattr,-1,63);
+        if(part>=0)mm2_tp_note(key,-1,part);
+        BP_SET_OBJECT(-1);return 0;
+    }
     if (z06 != 0 && z06 <= 0xFC && (px < 0 || px > 255)) {
         int part = BP_WIDE_PART(px, S.dust_y + 4, tile, dattr, -1, z06 >> 2);
         if (part >= 0) mm2_tp_note(key, -1, part);
@@ -468,6 +479,8 @@ int mm2_slide_sprites_done(void) {
     BP_SET_OBJECT(-1);
     return 0;
 }
+int mm2_slide_sprites_done(void) {return draw_dust(0);}
+void mm2_slide_dust_extra(void) {(void)draw_dust(1);}
 
 /* _object_hit, the vertical compare: A = |Mega Man y - enemy y|.  The slide hurt box is Mega Man 4's:
  * centred 2 lower and 8 shorter. */

@@ -167,6 +167,7 @@ enum {
     MM2_TP_KEYS = 2048, /* character tiles plus seat-qualified dynamic effects */
 };
 void mm2_tp_define(int key, const uint8_t *pix16);
+void mm2_tp_define_shared(int key,const uint8_t *pix16);
 int  mm2_tp_id(int key);                             /* placeholder to draw with now */
 void mm2_tp_note(int key, int oam_slot, int part);   /* an entry drawn with it (oam_slot / part -1 when none) */
 void mm2_tp_frame_end(void);
@@ -185,6 +186,8 @@ void mm2_slide_select_context(void);
 int  mm2_slide_dispatch(void);        /* hook callbacks (return nonzero = handled) */
 int  mm2_slide_after_run(void);
 int  mm2_slide_object_begin(void);
+int  mm2_slide_extra(int rel);
+void mm2_slide_dust_extra(void);
 int  mm2_slide_sprites_done(void);
 int  mm2_slide_contact(void);
 void mm2_slide_configure(int enabled);

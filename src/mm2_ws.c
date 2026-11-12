@@ -226,7 +226,7 @@ static int render_frame(uint32_t *out, int W, int H, int native_x0, const uint32
     int shared=mm2_coop_enabled() && !mm2_coop_view_mode();
     if (W <= 256 && !shared) return render_stock(out, W, H, native);
     const Mm2Frame *f = &g_mm2_frame;
-    if (f->native_arena && H == 240 && native) {
+    if ((f->native_arena || f->native_background) && H == 240 && native) {
         /* This scripted arena has no neighboring map. Keep its real sprites,
          * character replacement and flicker removal at native coordinates. */
         if (!render_stock(s_bg, 256, 240, native)) memcpy(s_bg, native, sizeof s_bg);

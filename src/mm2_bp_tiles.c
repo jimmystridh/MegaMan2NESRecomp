@@ -44,6 +44,15 @@ static uint8_t s_def[MM2_TP_KEYS];
 static uint64_t s_stat[8];
 enum { ST_CLASH, ST_TAKE, ST_GIVE, ST_OVERFLOW, ST_REPLACED };
 
+/* Immutable donor poses are available to either logical player regardless
+ * of which player owned the context when the feature was enabled. */
+void mm2_tp_define_shared(int key,const uint8_t *pix16) {
+    if(key<0 || key>=MM2_TK_CHARACTER || key+1024>=MM2_TP_KEYS)return;
+    for(int seat=0;seat<2;seat++) {
+        memcpy(s_pix[key+seat*1024],pix16,16);s_def[key+seat*1024]=1;
+    }
+}
+
 void mm2_tp_define(int key, const uint8_t *pix16) {
     if(key>=0 && key<MM2_TK_CHARACTER) {
         if(!mm2_coop_enabled()) {memcpy(s_pix[key+1024],pix16,16);s_def[key+1024]=1;}

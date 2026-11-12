@@ -4,6 +4,7 @@
 #include "mm2_coop_menu.h"
 #include "mm2_coop_weapons.h"
 #include "mm2_coop_overflow.h"
+#include "mm2_coop_spawn.h"
 #include "mm2_bp.h"
 #include "mm2_proto.h"
 #include "mm2_ws.h"
@@ -190,8 +191,9 @@ void mm2_coop_enemy_begin(int slot) {
     capture(&C.players[C.anchor]);
     int tx=(RAM((uint16_t)(A_obj_screen+slot))<<8)|RAM((uint16_t)(A_obj_x+slot));
     int ty=RAM((uint16_t)(A_obj_y+slot)),chosen=-1,best=0x7FFFFFFF;
+    unsigned targets=mm2_coop_spawn_targets(slot);
     for(int seat=0;seat<2;seat++) {
-        Player *p=&C.players[seat];if(p->dead || (C.transport&(1u<<seat)))continue;
+        Player *p=&C.players[seat];if(!(targets&(1u<<seat)) || p->dead || (C.transport&(1u<<seat)))continue;
         int x=(personal(p,A_obj_screen)<<8)|personal(p,A_obj_x),y=personal(p,A_obj_y);
         int score=abs(tx-x)+abs(ty-y);
         if(score<best){best=score;chosen=seat;}
@@ -457,6 +459,7 @@ static int collision_hook_allowed(const char *id,int mode) {
     if(!strcmp(id,"mm2.coop.death"))return 1;
     if(!strcmp(id,"mm2.coop.item-ride"))return mode==1;
     if(!strcmp(id,"mm2.proto.muzzle"))return mode==1;
+    if(!strcmp(id,"mm2.coop.block-screen"))return mode==1;
     if(mode==1 && !strncmp(id,"mm2.widescreen.stand-",21))return 1;
     return mode==2 && (!strncmp(id,"mm2.proto.damage-",17) || !strncmp(id,"mm2.proto.reflect-",18) || !strcmp(id,"mm2.proto.recoil") ||
         !strcmp(id,"mm2.proto.shield") || !strcmp(id,"mm2.bp.contact") || !strncmp(id,"mm2.bp.hit-",11));
@@ -486,6 +489,19 @@ static int controller_hooks(int enable) {
         }
     }
     return 1;
+}
+static int block_screen(uint16_t addr) {
+    (void)addr;
+    if(!s_on || !C.initialized)return 0;
+    CycModRegs r;cyc_mod_regs(&r);
+    if(r.x>=16 || RAM((uint16_t)(A_obj_screen+16+r.x))==RAM(0x09))return 0;
+    if(r.s<2){C.failures++;return 0;}
+    /* Continue the native candidate loop when this block belongs to another
+     * world page. Its original local X/Y test cannot distinguish the pages. */
+    unsigned next=0xCBA4-1;r.s=(uint8_t)(r.s-2);
+    POKE((uint16_t)(0x100|(uint8_t)(r.s+1)),(uint8_t)next);
+    POKE((uint16_t)(0x100|(uint8_t)(r.s+2)),(uint8_t)(next>>8));
+    cyc_mod_set_regs(&r);return 1;
 }
 static int player_call(uint16_t routine,CycModRegs *regs,int projectile_view,uint8_t *scroll) {
     if(scroll)*scroll=0;
@@ -896,20 +912,23 @@ static void scene_camera(int cam) {
     mm2_ws_precompose();
     int stage=RAM(Z_stage);
     mm2_world_sync(stage,old);
-    /* The source window spans two nametables. A single-page upload leaves
-     * the old owner's adjacent page visible and poisons remembered terrain
-     * as soon as the camera moves across the seam. */
-    for(int screen=cam>>8;screen<=(cam>>8)+1;screen++) {
-        uint8_t page[1024]={0};
-        for(int y=0;y<30;y++)for(int x=0;x<32;x++) {
+    /* Streaming runs 128 pixels ahead of the visible right edge. Rebuild
+     * its complete rolling window, including those prefetched columns;
+     * page-aligned uploads overwrite them with the outgoing left page. */
+    uint8_t page[2][1024]={{0}};
+    int start=(cam-128)&~31;
+    for(int c=0;c<64;c++) {
+        int wx=start+c*8,nt=(wx>>8)&1,x=(wx>>3)&31;
+        for(int y=0;y<30;y++) {
             uint8_t tile,pal;
-            if(!mm2_world_shadow_tile(stage,screen*256+x*8,y*8,&tile,&pal))continue;
-            page[y*32+x]=tile;
+            if(!mm2_world_shadow_tile(stage,wx,y*8,&tile,&pal))continue;
+            page[nt][y*32+x]=tile;
             int at=960+(y/4)*8+x/4,shift=((y/2)&1)*4+((x/2)&1)*2;
-            page[at]=(uint8_t)((page[at]&~(3<<shift))|(pal<<shift));
+            page[nt][at]=(uint8_t)((page[nt][at]&~(3<<shift))|(pal<<shift));
         }
-        if(!cyc_mod_ciram_upload((size_t)(screen&1)*1024,page,sizeof page)){C.failures++;return;}
     }
+    for(int nt=0;nt<2;nt++)
+        if(!cyc_mod_ciram_upload((size_t)nt*1024,page[nt],sizeof page[nt])){C.failures++;return;}
     int delta=(cam>>2)-(old>>2);
     int left=(RAM(0x16)|(RAM(0x17)<<8))+delta;
     int right=(RAM(0x18)|(RAM(0x19)<<8))+delta;
@@ -1037,7 +1056,10 @@ static void input(void *ctx,uint8_t b[2]) {
             mm2_weapons_read_input(blocked);
         }
         C.current=(uint8_t)previous;
-        b[0]=C.wiping?(uint8_t)(nes_input_seat(1)|nes_input_seat(2)):nes_input_seat(C.anchor+1);
+        /* Character ownership is local to the stage. Global menus always
+         * belong to seat one, even when seat two delivered the final shot. */
+        b[0]=mm2_scene_get()==MM2_SCENE_OFF?nes_input_seat(1):
+            C.wiping?(uint8_t)(nes_input_seat(1)|nes_input_seat(2)):nes_input_seat(C.anchor+1);
     }
 }
 static void frame_begin(void *ctx) {
@@ -1073,6 +1095,7 @@ static void draw_person(Player *p,int seat,const CycModRegs *original,int animat
         int x=(RAM((uint16_t)(A_obj_screen+obj))<<8)|RAM((uint16_t)(A_obj_x+obj));
         if(obj==0)x=mm2_coop_render_x(seat,(RAM(Z_screen_id)<<8)|RAM(Z_scroll_x),RAM(Z_scroll_dir));
         if(obj==0 && mm2_proto_extra(0,bp_rel_x(x)))continue;
+        if(obj==0 && mm2_slide_extra(bp_rel_x(x)))continue;
         if(obj && mm2_charge_kind(obj) && mm2_charge_extra(obj,bp_rel_x(x)))continue;
         BP_SET_OBJECT(obj);
         for(int i=0;i<n;i++) {
@@ -1085,6 +1108,7 @@ static void draw_person(Player *p,int seat,const CycModRegs *original,int animat
         }
         BP_SET_OBJECT(-1);
     }
+    mm2_slide_dust_extra();
     capture(p);
 }
 static int teleport_step(Player *p,int seat,const CycModRegs *original) {
@@ -1311,6 +1335,8 @@ static bool option(void *ctx,const char *name,const char *value) {
     s_on=strcmp(value,"off") && strcmp(value,"0");
     nes_mod_set_local_only("Two-player development",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.item-ride",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.block-screen",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.fish-palette",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.menu",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.death",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.restart",s_on);
@@ -1390,6 +1416,7 @@ void mm2_coop_register(void) {
     mm2_coop_menu_register();
     mm2_coop_weapons_register();
     if(!nes_mod_register_function_entry_plugin("mm2.coop.item-ride",0x8CF4,item_ride) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.block-screen",0xCBBD,block_screen) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.death",NATIVE_DEATH,death_hook) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.restart",0x80AB,restart_hook) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.boss-contact",CONTACT_BOSS,boss_contact) ||
