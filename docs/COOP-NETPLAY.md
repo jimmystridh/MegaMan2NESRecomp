@@ -10,8 +10,9 @@ own Mega Man 4 ROM when enabled. Player one may be Mega Man or Proto Man.
 The feature remains off by default.
 
 Either player triggers room transitions by default. **Both players must reach
-transitions** is an opt-in Co-op setting: the first player stays visible at a
-vertical edge and can move back into the room. The native transition starts
+transitions** is an opt-in Co-op setting: a player on a ladder stays visible
+at the vertical edge and can climb back into the room. A player falling
+through a downward exit waits offscreen without continuing to fall. The native transition starts
 when both reach the same exit. Opposing exit requests use Player 1's direction,
 regardless of which player reached an edge first. Death or withdrawal of the
 partner allows the survivor to continue.

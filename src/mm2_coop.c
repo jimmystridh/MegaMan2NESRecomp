@@ -805,8 +805,8 @@ static void start_departure(int seat) {
     restore_ram(saved,0);C.current=(uint8_t)owner;mm2_slide_select_context();
     C.transport|=(uint8_t)(1u<<seat);reset_select();queue_sound(0x3A);
 }
-/* Wait at a real section boundary. Shutters block movement and vertical
- * exits hold the first player visibly inside the edge with controls active.
+/* Wait at a real section boundary. Ladder users can retreat from the edge;
+ * a body falling through a downward exit waits quietly outside the room.
  * The native script owns the transition and progression flags. */
 static int wait_for_partner(int seat,int direction,int *winner) {
     int other=seat^1;Player *p=&C.players[seat];
@@ -842,12 +842,27 @@ static int wait_for_partner(int seat,int direction,int *winner) {
         }
         return 0;
     }
-    POKE(A_obj_y,(uint8_t)(direction==1?16:224));POKE(A_obj_yfrac,0);POKE(Z_out_of_screen,0);
+    if(direction==3 && RAM(Z_status)!=9 && RAM(Z_status)!=10) {
+        /* Re-running gravity against an inward clamp makes a falling body
+         * bounce forever. Suspend only this body, using the existing hidden
+         * transport path, until the native room script can carry both seats. */
+        p->teleport=TELE_HIDDEN;C.transport|=(uint8_t)(1u<<seat);
+        POKE(A_obj_y,248);POKE(Z_out_of_screen,1);
+    } else {
+        POKE(A_obj_y,(uint8_t)(direction==1?16:224));POKE(Z_out_of_screen,0);
+    }
+    POKE(A_obj_yfrac,0);
     POKE(A_yspd,0);POKE(A_yspd_frac,0);
     C.waiting|=(uint8_t)(1u<<seat);capture(p);return 1;
 }
 static void finish_wait(int seat) {
     (void)seat;
+    for(int i=0;i<2;i++)if((C.waiting&(1u<<i)) && C.players[i].teleport==TELE_HIDDEN) {
+        Player *p=&C.players[i];p->teleport=TELE_NONE;
+        C.transport&=(uint8_t)~(1u<<i);
+        personal_set(p,A_obj_y,C.exit_y[i]);personal_set(p,Z_out_of_screen,C.exit_out[i]);
+        if(i==C.current)project(p);
+    }
     C.waiting=0;
 }
 static void follow_partner(void) {
@@ -1002,7 +1017,10 @@ int mm2_coop_dispatch(void) {
         Player *p=&C.players[seat];int direction=C.exit_direction[seat],y=personal(p,A_obj_y);
         int back=(p->held&(BTN_LEFT|BTN_RIGHT|BTN_A)) ||
             (direction==1?(p->held&BTN_DOWN):(p->held&BTN_UP));
-        if(p->dead || (C.withdrawn&(1u<<seat)) || back || (direction==1?y>20:y<220)) {
+        if(p->dead || (C.withdrawn&(1u<<seat))) {
+            finish_wait(seat);continue;
+        }
+        if(p->teleport!=TELE_HIDDEN && (back || (direction==1?y>20:y<220))) {
             C.waiting&=(uint8_t)~(1u<<seat);continue;
         }
         if(C.players[seat^1].dead || (C.withdrawn&(1u<<(seat^1)))) {
@@ -1011,6 +1029,10 @@ int mm2_coop_dispatch(void) {
             scene_camera(RAM(A_obj_screen)*256);POKE(Z_scroll_dir,(uint8_t)direction);C.exit_ready=1;return 1;
         }
     }
+    /* A suspended falling body must not own the native controller or its
+     * death checks. Keep the partner active while the room waits. */
+    if((C.waiting&(1u<<C.anchor)) && C.players[C.anchor].teleport==TELE_HIDDEN)
+        change_anchor(C.anchor^1);
     unsigned requests=0;
     for(int seat=0;seat<2;seat++) {
         Player *candidate=&C.players[seat];
@@ -1444,18 +1466,24 @@ int mm2_coop_json(char *out,int cap) {
         C.initialized&&!C.players[0].dead&&!(C.transport&1)&&(mm2_coop_read(0,A_obj_flag)&OBJ_EXISTS)!=0,
         C.initialized&&!C.players[1].dead&&!(C.transport&2)&&(mm2_coop_read(1,A_obj_flag)&OBJ_EXISTS)!=0,s_wait_both,C.waiting,C.follow);
 }
-static int get(uint8_t *out,int cap) {if(cap<sizeof C)return -1;memcpy(C.magic,"CO18",4);C.pad=(uint8_t)s_on;C.simulation=(uint8_t)s_independent;C.roster=(uint8_t)s_roster;C.wait_mode=(uint8_t)s_wait_both;memcpy(out,&C,sizeof C);return sizeof C;}
+static int get(uint8_t *out,int cap) {if(cap<sizeof C)return -1;memcpy(C.magic,"CO19",4);C.pad=(uint8_t)s_on;C.simulation=(uint8_t)s_independent;C.roster=(uint8_t)s_roster;C.wait_mode=(uint8_t)s_wait_both;memcpy(out,&C,sizeof C);return sizeof C;}
 static int valid(const uint8_t *in,int len) {
     if(!len)return !s_on;
     if(!in || len!=sizeof C)return 0;
     Coop next;memcpy(&next,in,sizeof next);
-    if(memcmp(next.magic,"CO18",4)||next.initialized>1||next.anchor>1||next.ai_active>1||next.ai_seat>1||next.ai_depth>32||next.withdrawn>=3||
+    if(memcmp(next.magic,"CO19",4)||next.initialized>1||next.anchor>1||next.ai_active>1||next.ai_seat>1||next.ai_depth>32||next.withdrawn>=3||
        (!next.ai_active && next.ai_depth)||
        next.current!=(next.ai_active?next.ai_seat:next.anchor)||next.pad!=s_on||next.simulation!=s_independent||next.roster!=s_roster||next.wait_mode!=s_wait_both||
-       next.follow>3||next.waiting>=3||(next.waiting&next.transport)||next.exit_ready>1||
+       next.follow>3||next.waiting>=3||next.exit_ready>1||
        next.scene_active>1||next.wiping>1||next.restarting>1||next.checkpoint>5||next.revive_pending>3||next.transport>3||next.arrive_pending>3)return 0;
     for(int i=0;i<2;i++) {
-        if((next.waiting&(1u<<i)) && ((next.exit_direction[i]!=1 && next.exit_direction[i]!=3) || next.players[i].teleport!=TELE_NONE))return 0;
+        if(next.waiting&(1u<<i)) {
+            if(next.exit_direction[i]!=1 && next.exit_direction[i]!=3)return 0;
+            if(next.players[i].teleport==TELE_HIDDEN) {
+                int status=personal(&next.players[i],Z_status);
+                if(next.exit_direction[i]!=3 || !(next.transport&(1u<<i)) || status==9 || status==10)return 0;
+            } else if(next.players[i].teleport!=TELE_NONE || (next.transport&(1u<<i)))return 0;
+        }
         if(next.select_hold[i]>90 || next.select_armed[i]>1 || next.select_previous[i]>1)return 0;
         Player *p=&next.players[i];
         if(p->dead>1 || p->blast>1 || p->ticks>160 || p->teleport>TELE_OPEN || p->arrival_heal>1 ||

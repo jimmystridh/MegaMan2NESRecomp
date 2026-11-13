@@ -111,8 +111,10 @@ By default, either player can trigger a room transition. The partner follows
 the native room movement and joins the leader's ladder or entry position,
 keeping their own health and equipment. Enable **Both players must reach
 transitions** in Co-op to open a shutter when both players are against it.
-At vertical exits, the first player stays visible at the edge and can move
-back into the room. If the players request opposing exits, Player 1's exit wins.
+On ladders, the first player stays visible at the edge and can climb back into
+the room. A player falling through a downward exit waits offscreen without
+falling farther until the transition starts. If the players request opposing
+exits, Player 1's exit wins.
 A lone surviving player can still continue.
 
 Online rooms require two occupied seats and matching builds. Backports also
