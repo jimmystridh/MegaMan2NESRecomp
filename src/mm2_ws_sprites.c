@@ -158,6 +158,17 @@ static int object_begin_hook(uint16_t addr) {
     return 0;
 }
 
+static int clipped_press_y(int slot,int y) {
+    if(mm2_coop_enabled() && slot>=16 && slot<32 && RAM(RAM_aobject_pointer+slot)==0x30) {
+        int base=RAM(RAM_aobject_ycoord+slot);
+        /* Press chains extend upward from the crusher. An 8-bit negative
+         * sprite offset must not turn into a visible chain at the bottom. */
+        int true_y=base+(int8_t)(y-base);
+        if(true_y<0 || true_y>=240)return 0xF8;
+    }
+    return y;
+}
+
 static int part_hook(uint16_t addr) {
     (void)addr;
     CycModRegs r;
@@ -173,7 +184,7 @@ static int part_hook(uint16_t addr) {
     int rel = s_b.object_rel + offset;
     p->rel = (int16_t)rel;
     p->tile = RAM(RAM_OAM + 1 + slot_off);
-    p->y = RAM(RAM_OAM + slot_off);
+    p->y = (uint8_t)clipped_press_y(RAM(RAM_zsprites_pointer)&31,RAM(RAM_OAM + slot_off));
     p->attr = RAM(RAM_OAM + 2 + slot_off);
     if(RAM(RAM_zcurrent_stage)==1)p->attr|=0x20;
     p->key = (uint8_t)(slot_off >> 2);
@@ -242,7 +253,8 @@ int mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int
     Mm2Part *p = &s_b.parts[s_b.count];
     p->character_key=0;
     p->rel = (int16_t)rel;
-    p->y = (uint8_t)y;
+    int obj = s_add_obj >= 0 ? s_add_obj : RAM(RAM_zsprites_pointer) & 0x1F;
+    p->y = (uint8_t)clipped_press_y(obj,y);
     p->tile = (uint8_t)tile;
     p->attr = (uint8_t)attr;
     p->key = (uint8_t)key;
@@ -250,7 +262,6 @@ int mm2_sprites_add_native(int rel, int y, int tile, int attr, int oam_slot, int
      * native pass. Host parts have no OAM slot for that final update. */
     if(RAM(RAM_zcurrent_stage)==1)p->attr|=0x20;
     p->flags = (oam_slot >= 0 ? MM2_PART_EMITTED : 0) | (mm2_coop_seat() ? 32 : 0);
-    int obj = s_add_obj >= 0 ? s_add_obj : RAM(RAM_zsprites_pointer) & 0x1F;
     if (mm2_proto_death_particle(obj) || (mm2_proto_enabled() && mm2_charge_kind(obj)))
         p->flags |= MM2_PART_CHARACTER_EFFECT;
     int pickup=mm2_proto_pickup_flags(s_add_obj>=0?s_add_obj:RAM(RAM_zsprites_pointer));
@@ -405,7 +416,7 @@ static void flicker_complete_page(void) {
         int world = object_world_x(s, cam), parts = cyc_mod_peek(RAM_zoam_index) / 4, got = 0;
         if (parts && mm2_proto_extra(s, world - cam)) got = 1;
         else for (int q = 0; q < parts; q++) {
-            int y = cyc_mod_peek((uint16_t)(RAM_OAM + q * 4));
+            int y = clipped_press_y(s,cyc_mod_peek((uint16_t)(RAM_OAM + q * 4)));
             if (y >= 0xEF) continue;
             add_extra_part(world - cam + (cyc_mod_peek((uint16_t)(RAM_OAM + 3 + q * 4)) - 0x80), y,
                            cyc_mod_peek((uint16_t)(RAM_OAM + 1 + q * 4)), cyc_mod_peek((uint16_t)(RAM_OAM + 2 + q * 4)), s, 0);
