@@ -75,17 +75,20 @@ static int entry(int kind,int idx) {
     return sc==255?-1:(sc<<8)|x;
 }
 unsigned mm2_coop_spawn_targets(int slot) {
-    if(slot<16 || slot>=32 || RAM(RAM_aobject_pointer+slot)!=0x37)return 3;
+    if(slot<16 || slot>=32)return 3;
+    int type=RAM(RAM_aobject_pointer+slot);
+    int marker=type==0x37?0x39:type==0x47?0x4A:-1;
+    if(marker<0)return 3;
     int idx=RAM(0x100+slot-16),stage=mm2_coop_world_stage();
     if(idx==255)return 3;
     int left=-1,right=65536;
-    /* Pipi generators follow their target. Their authored removal markers,
+    /* Pipi and Mole generators follow their target. Their removal markers,
      * rather than that moving position, delimit which cameras can own them. */
     for(int i=idx-1;i>=0;i--)
-        if(mm2_world_bank_byte(stage,(uint16_t)(0xB900+i))==0x39){left=entry(0,i);break;}
+        if(mm2_world_bank_byte(stage,(uint16_t)(0xB900+i))==marker){left=entry(0,i);break;}
     for(int i=idx+1;i<256;i++) {
         int x=entry(0,i);if(x<0)break;
-        if(mm2_world_bank_byte(stage,(uint16_t)(0xB900+i))==0x39){right=x;break;}
+        if(mm2_world_bank_byte(stage,(uint16_t)(0xB900+i))==marker){right=x;break;}
     }
     unsigned mask=0;
     for(int seat=0;seat<2;seat++) {

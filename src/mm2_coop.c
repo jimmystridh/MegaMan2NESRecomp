@@ -135,6 +135,9 @@ static void addresses(void) {
     }
     for (int a=0x590;a<0x5A6;a++) s_addr[s_count++]=(uint16_t)a;
     for (int a=A_palette+0x11;a<A_palette+0x14;a++) s_addr[s_count++]=(uint16_t)a;
+    /* In ordinary controls $39 is the underwater bubble timer. Scrolling
+     * owns the same scratch byte only while personal controllers are stopped. */
+    s_addr[s_count++]=0x39;
     for(int i=0;i<s_count;i++)s_index[s_addr[i]]=(uint16_t)(i+1);
 }
 int mm2_coop_read(int seat,uint16_t addr) {
@@ -503,10 +506,21 @@ static int block_screen(uint16_t addr) {
     POKE((uint16_t)(0x100|(uint8_t)(r.s+2)),(uint8_t)(next>>8));
     cyc_mod_set_regs(&r);return 1;
 }
+static void commit_bubble(int k,const uint8_t *ram) {
+    int slot=16+k;
+    for(int base=0x100;base<=0x130;base+=0x10)POKE((uint16_t)(base+k),ram[base+k]);
+    POKE((uint16_t)(0x160+k),ram[0x160+k]);POKE((uint16_t)(0x170+k),ram[0x170+k]);
+    for(int base=0x400;base<=0x6E0;base+=0x20) {
+        if(base>=0x500 && base<0x600)continue;
+        POKE((uint16_t)(base+slot),ram[base+slot]);
+    }
+}
 static int player_call(uint16_t routine,CycModRegs *regs,int projectile_view,uint8_t *scroll) {
     if(scroll)*scroll=0;
     uint8_t stand_before[16];
+    uint8_t actor_before[16],bubbles[2048];unsigned bubble_mask=0;
     for(int k=0;k<16;k++)stand_before[k]=RAM((uint16_t)(A_obj_temp+16+k));
+    for(int k=0;k<16;k++)actor_before[k]=RAM((uint16_t)(A_obj_flag+16+k));
     if(!cyc_mod_isolate_begin())return 0;
     if(projectile_view) {
         int x=(RAM(A_obj_screen)<<8)|RAM(A_obj_x),cam=x-128;
@@ -540,15 +554,24 @@ static int player_call(uint16_t routine,CycModRegs *regs,int projectile_view,uin
         count=RAM(0x66);memcpy(sound,mm2_bp_ram+0x580,16);
         if(routine==0x84F9)for(int k=0;k<16;k++) {
             int slot=16+k;
+            /* The native terrain handler emits a harmless water bubble into
+             * the shared actor pool. Commit that new actor, without leaking
+             * the controller's speculative terrain, camera or device state. */
+            if(!(actor_before[k]&OBJ_EXISTS) && (RAM((uint16_t)(A_obj_flag+slot))&OBJ_EXISTS) &&
+               RAM((uint16_t)(A_obj_ptr+slot))==0x0E)bubble_mask|=1u<<k;
             if((RAM((uint16_t)(A_obj_flag+slot))&OBJ_EXISTS) && RAM((uint16_t)(A_obj_ptr+slot))==0x13 &&
                 RAM((uint16_t)(A_obj_temp+slot))==(uint8_t)(stand_before[k]+1))s_stand_triggers|=(uint16_t)(1u<<k);
         }
+        if(bubble_mask)memcpy(bubbles,mm2_bp_ram,sizeof bubbles);
     }
     cyc_mod_isolate_end();
     /* Native terrain queries switch MMC1 banks. Their device effects remain
      * in the scratch machine; only the personal result and sound requests
      * cross this boundary. Never commit the native caller's stack or world. */
     if(ok) {
+        for(int k=0;k<16;k++)if(bubble_mask&(1u<<k)) {
+            mm2_proto_forget_drop(16+k);commit_bubble(k,bubbles);
+        }
         for(int i=0;i<s_count;i++)POKE(s_addr[i],result[i]);
         if(count>=RAM(0x66) && count<=16) {
             for(int i=RAM(0x66);i<count;i++)POKE((uint16_t)(0x580+i),sound[i]);
@@ -794,14 +817,15 @@ static int wait_for_partner(int seat,int direction) {
     if((C.waiting&(1u<<other)) && C.exit_direction[other]==direction &&
        C.exit_screen[other]==RAM(A_obj_screen))return 0;
     if(C.waiting&(1u<<other)) {
-        /* Opposite exits cannot strand both players. Keep the second body
-         * inside this section so it can turn back toward its partner. */
-        int x=(RAM(A_obj_screen)<<8)|RAM(A_obj_x);
-        if(direction==2)x=(RAM(0x15)+1)*256-17;
-        else if(direction==4)x=RAM(0x14)*256+16;
-        POKE(A_obj_screen,(uint8_t)(x>>8));POKE(A_obj_x,(uint8_t)x);
-        POKE(A_obj_y,(uint8_t)(direction==1?24:direction==3?216:RAM(A_obj_y)));
-        POKE(Z_out_of_screen,0);POKE(Z_status,6);return 1;
+        /* An opposite exit cancels the earlier wait. Return that body just
+         * inside its edge, so the active player can wait at the new exit
+         * instead of being held indefinitely above the bottom of a shaft. */
+        int old_direction=C.exit_direction[other];
+        finish_wait(seat);
+        personal_set(peer,A_obj_y,old_direction==1?16:216);
+        personal_set(peer,A_obj_yfrac,0);personal_set(peer,Z_out_of_screen,0);
+        personal_set(peer,Z_ladder,0);personal_set(peer,Z_status,6);
+        personal_set(peer,A_yspd,0);personal_set(peer,A_yspd_frac,0);
     }
     C.exit_direction[seat]=(uint8_t)direction;C.exit_screen[seat]=RAM(A_obj_screen);
     C.exit_out[seat]=RAM(Z_out_of_screen);C.exit_flag[seat]=RAM(A_obj_flag);
@@ -883,6 +907,10 @@ static int transition_begin(uint16_t addr) {
 }
 static int stage_clear(uint16_t addr) {
     if(!s_on || !C.initialized || cyc_mod_isolated())return 0;
+    /* Air Shooter storms stop moving before Air Man's death animation.
+     * Retire those attacks when the encounter ends. */
+    if(RAM(RAM_zcurrent_boss)==1)for(int slot=16;slot<32;slot++)
+        if(RAM((uint16_t)(A_obj_ptr+slot))==0x5D)POKE((uint16_t)(A_obj_flag+slot),0);
     C.scene_active=1;
     return transition_begin(addr);
 }
@@ -916,7 +944,10 @@ static void scene_camera(int cam) {
      * its complete rolling window, including those prefetched columns;
      * page-aligned uploads overwrite them with the outgoing left page. */
     uint8_t page[2][1024]={{0}};
-    int start=(cam-128)&~31;
+    /* The final prefetched column can already be partly streamed. Include
+     * that whole column: its completed rows will not be written again as
+     * the survivor moves forward. */
+    int start=(cam-128+31)&~31;
     for(int c=0;c<64;c++) {
         int wx=start+c*8,nt=(wx>>8)&1,x=(wx>>3)&31;
         for(int y=0;y<30;y++) {
@@ -1012,8 +1043,16 @@ int mm2_coop_dispatch(void) {
         uint16_t trajectory=(uint16_t)(mm2_world_prg_byte(14,0x8188)|(mm2_world_prg_byte(14,0x8189)<<8));
         ok=player_call(trajectory,&regs,1,NULL);
     }
+    uint8_t bubble_result[2048];unsigned bubble_slots=0;
+    if(ok)for(int k=0;k<16;k++) {
+        int slot=16+k;
+        if(!(saved[A_obj_flag+slot]&OBJ_EXISTS) && (RAM((uint16_t)(A_obj_flag+slot))&OBJ_EXISTS) &&
+           RAM((uint16_t)(A_obj_ptr+slot))==0x0E)bubble_slots|=1u<<k;
+    }
+    if(bubble_slots)memcpy(bubble_result,mm2_bp_ram,sizeof bubble_result);
     if (ok) {capture(p);C.updates++;} else C.failures++;
     restore_ram(saved,1);
+    for(int k=0;k<16;k++)if(bubble_slots&(1u<<k))commit_bubble(k,bubble_result);
     /* The native standing test increments a drop platform's trigger. Keep
      * that shared result from the personal controller, without committing
      * its speculative terrain/camera/stack writes. */

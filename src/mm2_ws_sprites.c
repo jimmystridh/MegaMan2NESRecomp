@@ -492,10 +492,10 @@ static int oam_dma_hook(uint16_t addr) {
     Mm2Frame *f = &g_mm2_frame;
     f->stage = RAM(RAM_zcurrent_stage);
     f->native_arena = (uint8_t)mm2_native_arena();
-    /* The Dragon scrolls a scripted background independently of the stage
-     * map. Its actor coordinates still belong to the ordinary world. */
+    /* Dragon and Guts Tank draw and scroll their bodies in the native
+     * background. Their actor coordinates still belong to the stage. */
     f->native_background=(uint8_t)(s_scene_stage==MM2_SCENE_STAGE &&
-        f->stage==8 && RAM(RAM_zcurrent_boss)==8 && RAM(RAM_zboss_ai_pointer)!=0);
+        (f->stage==8 || f->stage==10) && RAM(RAM_zcurrent_boss)==f->stage && RAM(RAM_zboss_ai_pointer)!=0);
     f->scroll_direction = RAM(RAM_zscroll_direction);
     /* in the pause menu the camera is the one the stage was paused at: _open_menu moves $20/$1F for its own
      * drawing (Quick Man's beam rooms, the Wily boss rooms), which is not where the stage is */
