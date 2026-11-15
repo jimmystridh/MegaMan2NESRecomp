@@ -13,7 +13,7 @@ INCLUDE boot_to_select.route
 2300 SAVESTATE coop_capsule_waiting
 2600 1:LEFT
 2700 1:-
-# Step back right from the left side into the pod's narrow native footprint.
+# Both players enter the visible pod; exact pixel alignment is unnecessary.
 2710 1:RIGHT
 2710 2:RIGHT
 2720 1:-

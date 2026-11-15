@@ -419,7 +419,7 @@ static int boss_intro(void) {
     int ai=RAM(Z_boss_ai),boss=RAM(RAM_zcurrent_boss);
     /* Dragon's chase remains playable; only its bar refill pauses input.
      * Guts Tank also has a separate approach after loading its body. */
-    return ai==1 || (boss==8 && ai==4) || (boss==10 && ai==2);
+    return (ai==1 && boss!=8) || (boss==8 && ai==4) || (boss==10 && ai==2);
 }
 int mm2_coop_menu_ready(int seat) {
     if(!s_on || seat<0 || seat>1 || !C.initialized || C.wiping || C.ai_active || C.scene_active || s_inside ||
@@ -627,6 +627,26 @@ static int combat_world_field(int a) {
     return 0;
 }
 static int world_x(int slot) {return (RAM((uint16_t)(A_obj_screen+slot))<<8)|RAM((uint16_t)(A_obj_x+slot));}
+enum { CAPSULE_REACH=12 };
+static int capsule_kind(int slot) {
+    int type=RAM((uint16_t)(A_obj_ptr+slot));return type>=0x7C && type<=0x7E;
+}
+static int capsule_near(int seat,int target) {
+    const Player *p=&C.players[seat];
+    if(p->dead || ((C.withdrawn|C.transport)&(1u<<seat)))return 0;
+    int dx=((personal(p,A_obj_screen)<<8)|personal(p,A_obj_x))-world_x(target);
+    int dy=personal(p,A_obj_y)-RAM((uint16_t)(A_obj_y+target));
+    return abs(dx)<=CAPSULE_REACH && abs(dy)<24 && personal(p,Z_status)!=0 &&
+        !personal(p,Z_out_of_screen) && personal(p,A_obj_hp)>0;
+}
+int mm2_coop_capsule_waiter(void) {
+    if(!s_on || !C.initialized || C.wiping || C.scene_active || C.stage!=12 ||
+       C.players[0].dead || C.players[1].dead || C.withdrawn || C.transport)return -1;
+    for(int seat=0;seat<2;seat++)for(int slot=16;slot<32;slot++)
+        if((RAM((uint16_t)(A_obj_flag+slot))&OBJ_EXISTS) && capsule_kind(slot) &&
+           capsule_near(seat,slot) && !capsule_near(seat^1,slot))return seat;
+    return -1;
+}
 static int item_ride(uint16_t addr) {
     (void)addr;
     if(!s_on || !C.initialized || C.wiping || C.ai_active || mm2_coop_menu_active() ||
@@ -673,6 +693,10 @@ static int combat_call(int seat,int target,uint16_t routine,CycModRegs *r,int *c
     C.current=(uint8_t)seat;project(&C.players[seat]);mm2_slide_select_context();
     int weapon=routine==WEAPON_ENEMY || routine==WEAPON_BOSS,boss=target==1;
     int target_x=world_x(target),dx=world_x(0)-target_x;
+    /* Both bodies may enter anywhere inside the visible pod. Keep the
+     * native pose/vertical test and shared script, without requiring two
+     * controllers to align on the same two-pixel collision center. */
+    if(!weapon && !boss && capsule_kind(target) && abs(dx)<=CAPSULE_REACH)dx=0;
     uint8_t cx[10],flags[10],masked[10]={0};
     for(int s=2;s<10;s++) {
         cx[s]=RAM((uint16_t)(A_coll_x+s));flags[s]=RAM((uint16_t)(A_obj_flag+s));
@@ -709,29 +733,23 @@ static int combat_call(int seat,int target,uint16_t routine,CycModRegs *r,int *c
     C.current=(uint8_t)owner;project(&C.players[owner]);mm2_slide_select_context();
     return ok;
 }
-/* Test each participating body against this exact capsule in a scratch
- * machine. The retail collision test owns its narrow footprint and pose
- * rules; waiting never consumes a pod or lends it another pod's selector. */
+/* Test each participating body against this pod in a scratch machine.
+ * Native pose/height rules remain; horizontal entry covers the visible pod.
+ * Waiting never consumes a pod or lends it another pod's boss selector. */
 static int capsule_pair_ready(int target,const CycModRegs *original) {
     int owner=C.current,ready=1;
     for(int seat=0;seat<2;seat++) {
         Player *p=&C.players[seat];
         if(p->dead || (C.withdrawn&(1u<<seat)))continue;
-        if(C.transport&(1u<<seat)){ready=0;break;}
-        int dx=((personal(p,A_obj_screen)<<8)|personal(p,A_obj_x))-world_x(target);
-        int dy=personal(p,A_obj_y)-RAM((uint16_t)(A_obj_y+target));
-        if(dx<=-128 || dx>=128 || dy<=-64 || dy>=64){ready=0;break;}
+        if(!capsule_near(seat,target)){ready=0;break;}
         if(!cyc_mod_isolate_begin()){C.failures++;ready=0;break;}
         C.current=(uint8_t)seat;project(p);
-        int hit=0;
-        if(dx>-128 && dx<128) {
-            POKE(0x2D,(uint8_t)(128+dx));POKE(0x2E,128);POKE(0x2F,0);
-            POKE(Z_sprite_slot,(uint8_t)target);POKE(1,0);
-            CycModRegs r=*original;
-            int ok=cyc_mod_call(CONTACT_ENEMY,&r);
-            hit=ok && RAM(0xAD)==RAM((uint16_t)(A_obj_ptr+target));
-            if(!ok)C.failures++;
-        }
+        POKE(0x2D,128);POKE(0x2E,128);POKE(0x2F,0);
+        POKE(Z_sprite_slot,(uint8_t)target);POKE(1,0);
+        CycModRegs r=*original;
+        int ok=cyc_mod_call(CONTACT_ENEMY,&r);
+        int hit=ok && RAM(0xAD)==RAM((uint16_t)(A_obj_ptr+target));
+        if(!ok)C.failures++;
         cyc_mod_isolate_end();
         if(!hit){ready=0;break;}
     }

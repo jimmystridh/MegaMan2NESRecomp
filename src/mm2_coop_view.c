@@ -141,6 +141,41 @@ void mm2_coop_hud_capture(void) {
 static void pixel(uint32_t *out,int W,int H,int x,int y,uint32_t color) {
     if(x>=0&&x<W&&y>=0&&y<H)out[y*W+x]=color;
 }
+/* Small native-grid lettering for the shared-pod cue. No extra font asset
+ * or simulation state is needed, including paused/current-build pictures. */
+static uint64_t cue_letter(char c) {
+    switch(c) {
+    case 'A':return 0x4631fc62eULL;
+    case 'D':return 0x3e318c62fULL;
+    case 'E':return 0x7c217843fULL;
+    case 'F':return 0x4217843fULL;
+    case 'G':return 0x3a31e862eULL;
+    case 'I':return 0x7c842109fULL;
+    case 'J':return 0x19294211cULL;
+    case 'M':return 0x4631ad771ULL;
+    case 'N':return 0x4739ace71ULL;
+    case 'O':return 0x3a318c62eULL;
+    case 'P':return 0x4217c62fULL;
+    case 'R':return 0x45257c62fULL;
+    case 'T':return 0x10842109fULL;
+    case 'W':return 0x4775ac631ULL;
+    default:return 0;
+    }
+}
+static void capsule_cue(uint32_t *out,int W,int H,int own) {
+    int waiting=mm2_coop_capsule_waiter();if(waiting<0)return;
+    int subject=own==waiting?(waiting^1):waiting;
+    const char *name=mm2_coop_character(subject)?"PROTO MAN":"MEGA MAN";
+    char label[32];snprintf(label,sizeof label,"%s%s",own==waiting?"WAIT FOR ":"JOIN ",name);
+    int len=(int)strlen(label),left=(W-len*6+1)/2,top=H-11;
+    for(int y=top-2;y<top+9;y++)for(int x=left-3;x<left+len*6+1;x++)
+        pixel(out,W,H,x,y,0xFF000000u);
+    for(int i=0;i<len;i++) {
+        uint64_t bits=cue_letter(label[i]);
+        for(int y=0;y<7;y++)for(int x=0;x<5;x++)if(bits&(1ULL<<(y*5+x)))
+            pixel(out,W,H,left+i*6+x,top+y,0xFFFFFFFFu);
+    }
+}
 void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
     if(!mm2_coop_enabled())return;
     if(mm2_coop_menu_active()){mm2_coop_menu_draw(out,W,H,own);return;}
@@ -163,6 +198,7 @@ void mm2_coop_hud(uint32_t *out,int W,int H,int own) {
     if(s_boss_on)for(int y=0;y<56;y++)for(int x=0;x<8;x++) {
         int v=s_boss[y*8+x];if(v)pixel(out,W,H,W-16+x,20+y,cyc_render_color(16+v));
     }
+    capsule_cue(out,W,H,own);
     mm2_coop_menu_draw(out,W,H,own);
 }
 static int actor_x(int slot) {

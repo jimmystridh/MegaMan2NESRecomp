@@ -20,6 +20,7 @@ void mm2_coop_draw(void);
 void mm2_coop_tick(void);
 int mm2_coop_read(int seat, uint16_t addr);
 int mm2_coop_menu_ready(int seat);
+int mm2_coop_capsule_waiter(void);
 int mm2_coop_menu_select(int seat, int weapon);
 int mm2_coop_menu_tank(int seat);
 void mm2_coop_menu_resume(void);
