@@ -559,3 +559,9 @@ id = "mm2.coop.stage-clear" # native common stage completion entry
 addr = 0xC1F0
 length = 8
 crc32 = 0xA384ACE3
+
+[[mod_function_hook]]
+id = "mm2.coop.tank-reset" # native Game Over stock reset; observe and continue
+addr = 0xC1BC
+length = 8
+crc32 = 0x6AD06518

@@ -5,12 +5,13 @@
 
 static const char PACKAGE[] = "mega-man-2-usa.coop";
 static void activate(void) {
-    char view[16]="shared",p1[16]="megaman",wait[16]="false";
+    char view[16]="shared",p1[16]="megaman",wait[16]="false",tanks[16]="true";
     nes_mod_option_value(PACKAGE,"coop","coop-view",view,sizeof view);
     nes_mod_option_value(PACKAGE,"coop","player-one",p1,sizeof p1);
     nes_mod_option_value(PACKAGE,"coop","wait-both",wait,sizeof wait);
+    nes_mod_option_value(PACKAGE,"coop","separate-etanks",tanks,sizeof tanks);
     int mode=!strcmp(view,"split")?1:!strcmp(view,"p1")?2:!strcmp(view,"p2")?3:0;
-    mm2_coop_configure(1,mode!=0,!strcmp(p1,"protoman"),mode,!strcmp(wait,"true"));
+    mm2_coop_configure(1,mode!=0,!strcmp(p1,"protoman"),mode,!strcmp(wait,"true"),!strcmp(tanks,"true"));
 }
 NES_MOD_CONSTRUCTOR(register_mm2_coop_mod) {
     if (!nes_mod_register_activation_plugin("mega-man-2-usa.coop",activate))

@@ -36,7 +36,7 @@ typedef struct {
     uint8_t initialized, stage, current, pad,simulation;
     uint8_t roster, anchor, wiping, restarting, checkpoint, revive_pending, transport, arrive_pending;
     uint8_t ai_active,ai_seat,ai_z2d,ai_depth;
-    uint8_t scene_active;
+    uint8_t scene_active, tank_mode, tanks_initialized;
     uint8_t follow,waiting,wait_mode,exit_direction[2],exit_screen[2],exit_out[2],exit_y[2];
     uint8_t ai_stack[33];
     uint8_t withdrawn,select_hold[2],select_armed[2],select_previous[2],exit_ready;
@@ -53,6 +53,7 @@ static unsigned s_item_contacts;
 static int s_view,s_independent;
 static int s_roster;
 static int s_wait_both;
+static int s_separate_etanks=1;
 static uint16_t s_addr[MAX_PERSONAL];
 static int s_count;
 static uint16_t s_stand_triggers;
@@ -121,14 +122,15 @@ int mm2_coop_shared_left(int fallback,int width,int left,int right) {
     if(right-left<width)return left+(right-left-width)/2;
     if(view<left)view=left;if(view>right-width)view=right-width;return view;
 }
+static int personal_field(int addr) {return addr!=0xA7 || s_separate_etanks;}
 static void addresses(void) {
     if (s_count) return;
     /* Named player fields only: camera, RNG, stage, checkpoints, unlocks,
-     * lives and E-tanks are deliberately outside this domain. */
+     * lives stay shared. E-tanks are projected only in separate-stock mode. */
     static const uint8_t zp[] = {0x23,0x25,0x27,0x2C,0x30,0x31,0x35,0x36,
         0x3B,0x3C,0x3D,0x3E,0x3F,0x40,0x42,0x43,0x44,0x45,0x46,0x4B,
         0x4F,0x50,0x9C,0x9D,0x9E,0x9F,0xA0,0xA1,0xA2,0xA3,0xA4,0xA5,0xA6,
-        0xA9,0xAB,0xAC,0xAD,0xAF,0xF9,0xFB};
+        0xA7,0xA9,0xAB,0xAC,0xAD,0xAF,0xF9,0xFB};
     for (int i=0;i<sizeof zp;i++) s_addr[s_count++]=zp[i];
     for (int base=0x400;base<=0x6E0;base+=0x20) {
         if (base>=0x500 && base<0x600) continue;
@@ -143,7 +145,7 @@ static void addresses(void) {
 }
 int mm2_coop_read(int seat,uint16_t addr) {
     if(addr>=2048 || seat<0 || seat>1)return 0;
-    int i=s_index[addr];return C.initialized && i?C.players[seat].ram[i-1]:RAM(addr);
+    int i=s_index[addr];return C.initialized && i && personal_field(addr)?C.players[seat].ram[i-1]:RAM(addr);
 }
 int mm2_coop_native_chr(uint16_t addr,uint8_t value) {
     if(!s_on || addr<0x900 || addr>=0xA00)return 0;
@@ -172,19 +174,20 @@ int mm2_coop_view_mode(void) {return s_view;}
 int mm2_coop_independent(void) {return s_independent;}
 int mm2_coop_roster(void) {return s_roster;}
 int mm2_coop_wait_both(void) {return s_wait_both;}
+int mm2_coop_separate_etanks(void) {return s_separate_etanks;}
 int mm2_coop_simulation_width(void) {return s_independent?256:mm2_net_simulation_width(cyc_video_width());}
-void mm2_coop_configure(int enabled,int independent,int roster,int view,int wait_both) {
+void mm2_coop_configure(int enabled,int independent,int roster,int view,int wait_both,int separate_etanks) {
     if(mm2_net_locked())return;
-    s_independent=independent!=0;s_roster=roster!=0;s_view=view>=0&&view<=3?view:0;s_wait_both=wait_both!=0;
+    s_independent=independent!=0;s_roster=roster!=0;s_view=view>=0&&view<=3?view:0;s_wait_both=wait_both!=0;s_separate_etanks=separate_etanks!=0;
     if(s_independent&&!s_view)s_view=1;
     option(NULL,"--coop",enabled?"on":"off");
     if(s_on&&s_view)cyc_video_request_width(s_view==1?512:256);
 }
 static void capture(Player *p) {
-    for (int i=0;i<s_count;i++) p->ram[i]=RAM(s_addr[i]);
+    for (int i=0;i<s_count;i++) if(personal_field(s_addr[i]))p->ram[i]=RAM(s_addr[i]);
 }
 static void project(const Player *p) {
-    for (int i=0;i<s_count;i++) POKE(s_addr[i],p->ram[i]);
+    for (int i=0;i<s_count;i++) if(personal_field(s_addr[i]))POKE(s_addr[i],p->ram[i]);
 }
 int mm2_coop_busy(void) {return s_on && C.ai_active;}
 void mm2_coop_enemy_begin(int slot) {
@@ -339,6 +342,17 @@ static int restart_hook(uint16_t addr) {
     mm2_slide_select_context();mm2_coop_view_reset();
     return 0;
 }
+/* The native Game Over branch clears stock at this fixed-bank instruction.
+ * Do the same for both private inventories, then let native execution continue.
+ * A later new game/password seeds the next team's stock from its native value. */
+static int tank_reset(uint16_t addr) {
+    (void)addr;
+    if(s_on && !cyc_mod_isolated()) {
+        for(int seat=0;seat<2;seat++)personal_set(&C.players[seat],0xA7,0);
+        C.tanks_initialized=0;
+    }
+    return 0;
+}
 static int checkpoint_at(int world) {
     int result=0,screen=world>>8,bank=RAM(Z_stage)&7;
     for(int i=1;i<6;i++) {
@@ -381,6 +395,7 @@ static void initialize_players(void) {
             if(same_restart)POKE(Z_weapon,0);
             for(int a=0x9C;a<=0xA6;a++)POKE((uint16_t)a,(uint8_t)personal(&old[seat],a));
         }
+        if(s_separate_etanks && C.tanks_initialized)POKE(0xA7,(uint8_t)personal(&old[seat],0xA7));
         POKE(A_obj_hp,28);POKE(Z_invincible,0);
         mm2_weapons_refresh_graphics();
         Player *p=&C.players[seat];p->dead=p->blast=p->ticks=p->cause=p->teleport=p->arrival_heal=0;
@@ -389,7 +404,7 @@ static void initialize_players(void) {
         capture(p);if(!seat)capture_chr(p);
     }
     C.current=0;project(&C.players[0]);mm2_slide_select_context();
-    C.initialized=1;C.stage=RAM(Z_stage);C.checkpoint=RAM(0xB0);
+    C.initialized=1;C.tanks_initialized=1;C.stage=RAM(Z_stage);C.checkpoint=RAM(0xB0);
     C.wiping=C.restarting=C.revive_pending=C.transport=C.arrive_pending=C.scene_active=0;mm2_coop_view_reset();
     C.withdrawn=C.follow=C.waiting=C.exit_ready=0;reset_select();memset(C.select_previous,0,sizeof C.select_previous);
     C.ai_active=C.ai_depth=0;C.ai_seat=0;
@@ -444,9 +459,13 @@ int mm2_coop_menu_select(int seat,int weapon) {
     mm2_slide_select_context();return ok;
 }
 int mm2_coop_menu_tank(int seat) {
-    if(!mm2_coop_menu_ready(seat) || !RAM(0xA7) || personal(&C.players[seat],A_obj_hp)>=28)return 0;
-    /* One native shared stock, consumed serially in stable seat order. */
-    POKE(0xA7,(uint8_t)(RAM(0xA7)-1));personal_set(&C.players[seat],A_obj_hp,28);
+    if(!mm2_coop_menu_ready(seat) || !mm2_coop_read(seat,0xA7) || personal(&C.players[seat],A_obj_hp)>=28)return 0;
+    int stock=mm2_coop_read(seat,0xA7)-1;
+    if(s_separate_etanks) {
+        personal_set(&C.players[seat],0xA7,stock);
+        if(C.current==seat)POKE(0xA7,(uint8_t)stock);
+    } else POKE(0xA7,(uint8_t)stock); /* Shared requests retain stable seat order. */
+    personal_set(&C.players[seat],A_obj_hp,28);
     if(C.current==seat)POKE(A_obj_hp,28);
     return 1;
 }
@@ -588,7 +607,7 @@ static int player_call(uint16_t routine,CycModRegs *regs,int projectile_view,uin
         for(int k=0;k<16;k++)if(bubble_mask&(1u<<k)) {
             mm2_proto_forget_drop(16+k);commit_bubble(k,bubbles);
         }
-        for(int i=0;i<s_count;i++)POKE(s_addr[i],result[i]);
+        for(int i=0;i<s_count;i++)if(personal_field(s_addr[i]))POKE(s_addr[i],result[i]);
         if(count>=RAM(0x66) && count<=16) {
             for(int i=RAM(0x66);i<count;i++)POKE((uint16_t)(0x580+i),sound[i]);
             POKE(0x66,(uint8_t)count);
@@ -620,7 +639,7 @@ static int collect_pickup(void) {
 }
 static int combat_world_field(int a) {
     if((a>=0x100 && a<0x160) || a==0x66 || (a>=0x580 && a<0x590) ||
-       a==0xA7 || a==0xA8 || a==0xB4)return 1;
+       (a==0xA7 && !s_separate_etanks) || a==0xA8 || a==0xB4)return 1;
     if(a>=0x400 && a<0x700 && !(a>=0x500 && a<0x600)) {
         int slot=a&31;return slot==1 || slot>=16;
     }
@@ -1461,6 +1480,10 @@ static bool option(void *ctx,const char *name,const char *value) {
         s_test_pokes[i].addr=(uint16_t)addr;s_test_pokes[i].value=(uint8_t)byte;return true;
     }
     if(mm2_net_locked())return false;
+    if(!strcmp(name,"--coop-separate-etanks")) {
+        if(strcmp(value,"on") && strcmp(value,"off"))return false;
+        s_separate_etanks=!strcmp(value,"on");return true;
+    }
     if(!strcmp(name,"--coop-wait-both")) {
         if(strcmp(value,"on") && strcmp(value,"off"))return false;
         s_wait_both=!strcmp(value,"on");return true;
@@ -1483,6 +1506,7 @@ static bool option(void *ctx,const char *name,const char *value) {
     nes_mod_set_function_hook_enabled("mm2.coop.weapon-enemy",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.weapon-boss",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.pickup",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.tank-reset",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.scene-frame",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.scene-frame-wily",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.stage-clear",s_on);
@@ -1521,23 +1545,23 @@ int mm2_coop_json(char *out,int cap) {
         shot?mm2_coop_read(1,(uint16_t)(A_obj_y+shot)):0,shot?mm2_coop_read(1,(uint16_t)(A_wcoll_index+shot)):0,
         C.transport,(unsigned long long)C.arrivals[0],(unsigned long long)C.arrivals[1]);
     if(n<=0 || n>=cap)return n;
-    return n-1+snprintf(out+n-1,cap-n+1,",\"positions\":[[%d,%d],[%d,%d]],\"ai\":[%d,%d,%d],\"scene_active\":%d,\"teleport\":[[%d,%d,%d],[%d,%d,%d]],\"withdrawn\":%d,\"select_hold\":[%d,%d],\"select_armed\":[%d,%d],\"withdrawals\":[%llu,%llu],\"rejoins\":[%llu,%llu],\"present\":[%d,%d],\"wait_both\":%d,\"waiting\":%d,\"follow\":%d}",
+    return n-1+snprintf(out+n-1,cap-n+1,",\"positions\":[[%d,%d],[%d,%d]],\"ai\":[%d,%d,%d],\"scene_active\":%d,\"teleport\":[[%d,%d,%d],[%d,%d,%d]],\"withdrawn\":%d,\"select_hold\":[%d,%d],\"select_armed\":[%d,%d],\"withdrawals\":[%llu,%llu],\"rejoins\":[%llu,%llu],\"present\":[%d,%d],\"wait_both\":%d,\"waiting\":%d,\"follow\":%d,\"separate_etanks\":%d,\"etanks\":[%d,%d]}",
         (mm2_coop_read(0,A_obj_screen)<<8)|mm2_coop_read(0,A_obj_x),mm2_coop_read(0,A_obj_y),
         (mm2_coop_read(1,A_obj_screen)<<8)|mm2_coop_read(1,A_obj_x),mm2_coop_read(1,A_obj_y),C.ai_active,C.ai_seat,C.ai_depth,C.scene_active,
         C.players[0].teleport,C.players[0].beam_y,C.players[0].beam_floor,C.players[1].teleport,C.players[1].beam_y,C.players[1].beam_floor,
         C.withdrawn,C.select_hold[0],C.select_hold[1],C.select_armed[0],C.select_armed[1],
         (unsigned long long)C.withdrawals[0],(unsigned long long)C.withdrawals[1],(unsigned long long)C.rejoins[0],(unsigned long long)C.rejoins[1],
         C.initialized&&!C.players[0].dead&&!(C.transport&1)&&(mm2_coop_read(0,A_obj_flag)&OBJ_EXISTS)!=0,
-        C.initialized&&!C.players[1].dead&&!(C.transport&2)&&(mm2_coop_read(1,A_obj_flag)&OBJ_EXISTS)!=0,s_wait_both,C.waiting,C.follow);
+        C.initialized&&!C.players[1].dead&&!(C.transport&2)&&(mm2_coop_read(1,A_obj_flag)&OBJ_EXISTS)!=0,s_wait_both,C.waiting,C.follow,s_separate_etanks,mm2_coop_read(0,0xA7),mm2_coop_read(1,0xA7));
 }
-static int get(uint8_t *out,int cap) {if(cap<sizeof C)return -1;memcpy(C.magic,"CO19",4);C.pad=(uint8_t)s_on;C.simulation=(uint8_t)s_independent;C.roster=(uint8_t)s_roster;C.wait_mode=(uint8_t)s_wait_both;memcpy(out,&C,sizeof C);return sizeof C;}
+static int get(uint8_t *out,int cap) {if(cap<sizeof C)return -1;memcpy(C.magic,"CO20",4);C.pad=(uint8_t)s_on;C.simulation=(uint8_t)s_independent;C.roster=(uint8_t)s_roster;C.wait_mode=(uint8_t)s_wait_both;C.tank_mode=(uint8_t)s_separate_etanks;memcpy(out,&C,sizeof C);return sizeof C;}
 static int valid(const uint8_t *in,int len) {
     if(!len)return !s_on;
     if(!in || len!=sizeof C)return 0;
     Coop next;memcpy(&next,in,sizeof next);
-    if(memcmp(next.magic,"CO19",4)||next.initialized>1||next.anchor>1||next.ai_active>1||next.ai_seat>1||next.ai_depth>32||next.withdrawn>=3||
+    if(memcmp(next.magic,"CO20",4)||next.initialized>1||next.anchor>1||next.ai_active>1||next.ai_seat>1||next.ai_depth>32||next.withdrawn>=3||
        (!next.ai_active && next.ai_depth)||
-       next.current!=(next.ai_active?next.ai_seat:next.anchor)||next.pad!=s_on||next.simulation!=s_independent||next.roster!=s_roster||next.wait_mode!=s_wait_both||
+       next.current!=(next.ai_active?next.ai_seat:next.anchor)||next.pad!=s_on||next.simulation!=s_independent||next.roster!=s_roster||next.wait_mode!=s_wait_both||next.tank_mode!=s_separate_etanks||next.tanks_initialized>1||
        next.follow>3||next.waiting>=3||next.exit_ready>1||
        next.scene_active>1||next.wiping>1||next.restarting>1||next.checkpoint>5||next.revive_pending>3||next.transport>3||next.arrive_pending>3)return 0;
     for(int i=0;i<2;i++) {
@@ -1550,6 +1574,7 @@ static int valid(const uint8_t *in,int len) {
         }
         if(next.select_hold[i]>90 || next.select_armed[i]>1 || next.select_previous[i]>1)return 0;
         Player *p=&next.players[i];
+        if(s_separate_etanks && next.tanks_initialized && personal(p,0xA7)>4)return 0;
         if(p->dead>1 || p->blast>1 || p->ticks>160 || p->teleport>TELE_OPEN || p->arrival_heal>1 ||
            (p->arrival_status && p->arrival_status!=3 && p->arrival_status!=6 && p->arrival_status!=9 && p->arrival_status!=10) ||
            p->beam_y < -8 || p->beam_y>239 || p->beam_floor<0 || p->beam_floor>239)return 0;
@@ -1568,6 +1593,7 @@ void mm2_coop_register(void) {
        !nes_mod_register_function_entry_plugin("mm2.coop.weapon-enemy",WEAPON_ENEMY,weapon_collision) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.weapon-boss",WEAPON_BOSS,weapon_collision) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.pickup",PICKUP,pickup_hook) ||
+       !nes_mod_register_function_entry_plugin("mm2.coop.tank-reset",0xC1BC,tank_reset) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.scene-frame",0x8171,scene_frame) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.scene-frame-wily",0x8226,scene_frame) ||
        !nes_mod_register_function_entry_plugin("mm2.coop.stage-clear",0xC1F0,stage_clear) ||
@@ -1585,6 +1611,7 @@ void mm2_coop_register(void) {
     nes_mod_set_function_hook_enabled("mm2.coop.weapon-enemy",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.weapon-boss",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.pickup",s_on);
+    nes_mod_set_function_hook_enabled("mm2.coop.tank-reset",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.scene-frame",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.scene-frame-wily",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.stage-clear",s_on);
@@ -1601,6 +1628,7 @@ const CycHostExtras *mm2_coop_extras(void) {
         {"--coop-view",true,"shared|split|p1|p2: co-op display"},
         {"--coop-p1",true,"megaman|protoman: player one's character"},
         {"--coop-wait-both",true,"on|off: wait for both players at room transitions (default off)"},
+        {"--coop-separate-etanks",true,"on|off: per-player E-tanks (default on)"},
         {"--coop-test-poke",true,"QA FRAME:PLAYER:ADDR_HEX:BYTE_HEX: set one personal RAM field"}};
-    static const CycHostExtras e={.power_on=power,.frame_begin=frame_begin,.state_loaded=state_loaded,.input=input,.option=option,.options=opts,.option_count=5};return &e;
+    static const CycHostExtras e={.power_on=power,.frame_begin=frame_begin,.state_loaded=state_loaded,.input=input,.option=option,.options=opts,.option_count=6};return &e;
 }

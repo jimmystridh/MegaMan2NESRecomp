@@ -97,7 +97,10 @@ to solo play, while Co-op owns its roster, view and online controls. Existing
 settings from the former Two players option migrate to the new Co-op entry.
 The other player uses the complementary character. Assign a controller and
 keyboard, or two controllers, in Controls. Each player keeps their own HP,
-ammo, weapons and abilities; unlocks, lives and E-tanks are shared.
+ammo, weapons, abilities and E-tanks. **Separate E-tanks** is enabled by default
+in Co-op: each pickup belongs to its collector, each player can hold four, and
+using a tank heals only its owner. Turn the option off to share one stock of
+four E-tanks. Unlocks and lives are shared.
 
 Choose a shared screen, split screen or an individual online view. Start pauses
 the common world; independent views show each player's inventory, and only the

@@ -63,7 +63,8 @@ static void capture_menu(void) {
         uint8_t hp=(uint8_t)mm2_coop_read(seat,A_obj_hp),ammo[11];
         for(int i=0;i<11;i++)ammo[i]=(uint8_t)mm2_coop_read(seat,(uint16_t)(0x9C+i));
         if(!cyc_mod_isolate_begin()){M.capture_failures++;return;}
-        POKE(A_obj_hp,hp);for(int i=0;i<11;i++)POKE((uint16_t)(0x9C+i),ammo[i]);
+        POKE(A_obj_hp,hp);POKE(0xA7,(uint8_t)mm2_coop_read(seat,0xA7));
+        for(int i=0;i<11;i++)POKE((uint16_t)(0x9C+i),ammo[i]);
         POKE(0x52,0x80);POKE(Z_scroll_x,0);POKE(0xFD,(uint8_t)row(seat));POKE(0xFE,M.page[seat]);
         CycModRegs r=original;r.a=13;
         int ok=cyc_mod_call(0xC000,&r);r.a=0;
@@ -220,7 +221,7 @@ const CycHostExtras *mm2_coop_menu_extras(void) {
 }
 int mm2_coop_menu_json(char *out,int cap) {
     return snprintf(out,cap,"\"coop_menu\":{\"active\":%d,\"owner\":%d,\"pending\":%d,\"cursor\":[%d,%d],\"page\":[%d,%d],\"tanks\":%d,\"capture_failures\":%llu,\"opens\":[%llu,%llu],\"uses\":[%llu,%llu],\"selections\":[%llu,%llu]}",
-        mm2_coop_menu_active(),M.owner,M.pending,M.cursor[0],M.cursor[1],M.page[0],M.page[1],RAM(0xA7),(unsigned long long)M.capture_failures,
+        mm2_coop_menu_active(),M.owner,M.pending,M.cursor[0],M.cursor[1],M.page[0],M.page[1],mm2_coop_read(M.owner,0xA7),(unsigned long long)M.capture_failures,
         (unsigned long long)M.opens[0],(unsigned long long)M.opens[1],
         (unsigned long long)M.tanks[0],(unsigned long long)M.tanks[1],
         (unsigned long long)M.selections[0],(unsigned long long)M.selections[1]);

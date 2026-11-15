@@ -35,7 +35,9 @@ INCLUDE boot_to_select.route
 1686 -
 1686 2:-
 # Atomic Fire -> Buster -> NEXT -> E-tank follows the retail first page.
-# Both request the last shared tank together.
+# Both request a tank together. For the shared-stock gate use
+# --coop-separate-etanks off. Separate-stock tests additionally seed each
+# personal $A7 through --coop-test-poke, just like the HP/ammo fixtures above.
 1700 UP
 1700 2:UP
 1702 -

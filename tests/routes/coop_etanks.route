@@ -1,0 +1,69 @@
+# Actual native E-tank contacts, followed by both inventories.
+# Run --coop on --protoman on --coop-view split. Preconditions:
+# --coop-test-poke 1590:1:0460:84 --coop-test-poke 1590:2:0460:44
+# --coop-test-poke 1660:1:00A7:04 --coop-test-poke 1680:2:00A7:03
+# --coop-test-poke 1800:1:06C0:07 --coop-test-poke 1800:2:06C0:0B
+# --coop-test-poke 1860:1:00A7:00 --coop-test-poke 1860:2:00A7:01
+# --coop-test-poke 1860:1:06C0:07 --coop-test-poke 1860:2:06C0:0B
+# Stock/HP pokes establish cap/full/empty preconditions; pickups and use must
+# execute through native contact and each player's ordinary menu buttons.
+INCLUDE coop_equipment_setup.route
+1595 UNHOLD 0430
+1600 POKE 0410 7A
+1600 POKE 0430 81
+1600 POKE 0450 00
+1600 POKE 0470 84
+1600 POKE 04B0 A4
+1608 SAVESTATE coop_etank_p1
+1620 POKE 0410 7A
+1620 POKE 0430 81
+1620 POKE 0450 00
+1620 POKE 0470 44
+1620 POKE 04B0 A4
+1630 SAVESTATE coop_etank_p2
+1670 POKE 0410 7A
+1670 POKE 0430 81
+1670 POKE 0450 00
+1670 POKE 0470 84
+1670 POKE 04B0 A4
+1690 POKE 0410 7A
+1690 POKE 0430 81
+1690 POKE 0450 00
+1690 POKE 0470 44
+1690 POKE 04B0 A4
+1710 POKE 0410 7A
+1710 POKE 0430 81
+1710 POKE 0450 00
+1710 POKE 0470 44
+1710 POKE 04B0 A4
+1740 START
+1742 -
+1760 UP
+1760 2:UP
+1762 -
+1762 2:-
+1770 UP
+1770 2:UP
+1772 -
+1772 2:-
+1775 SAVESTATE coop_etanks_full
+1780 A
+1780 2:A
+1782 -
+1782 2:-
+1815 SAVESTATE coop_etanks_hurt
+1820 A
+1820 2:A
+1822 -
+1822 2:-
+1840 A
+1840 2:A
+1842 -
+1842 2:-
+1875 SAVESTATE coop_etanks_asymmetric
+1880 A
+1880 2:A
+1882 -
+1882 2:-
+1890 SAVESTATE coop_etanks_used
+1910 -

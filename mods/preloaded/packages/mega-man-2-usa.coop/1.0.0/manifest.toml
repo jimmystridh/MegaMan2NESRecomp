@@ -80,3 +80,11 @@ label = "Player 1 bindings"
 [[option.choice]]
 value = "device2"
 label = "Player 2 bindings"
+
+[[option]]
+feature = "coop"
+id = "separate-etanks"
+label = "Separate E-tanks"
+description = "Each player collects and uses their own E-tanks, up to four each. Turn off to share one stock of four tanks."
+type = "boolean"
+default = true
