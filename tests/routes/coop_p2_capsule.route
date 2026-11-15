@@ -1,5 +1,5 @@
-# Seat two walks into a real Wily rematch capsule. Native contact chooses the
-# script actor; native teleport, tileset and boss initialization happen once.
+# Seat two reaches a Wily rematch capsule first and waits for seat one.
+# Both participating bodies must touch the same pod to start the native script.
 INCLUDE boot_to_select.route
 850 HOLD 009A FF
 850 HOLD 009B 07
@@ -10,6 +10,20 @@ INCLUDE boot_to_select.route
 1990 SAVESTATE coop_capsule_before
 2000 2:LEFT
 2120 2:-
-2170 SAVESTATE coop_capsule_departed
-2350 SAVESTATE coop_capsule_boss_intro
-2749 -
+2300 SAVESTATE coop_capsule_waiting
+2600 1:LEFT
+2700 1:-
+# Step back right from the left side into the pod's narrow native footprint.
+2710 1:RIGHT
+2710 2:RIGHT
+2720 1:-
+2720 2:-
+2780 SAVESTATE coop_capsule_departed
+2950 SAVESTATE coop_capsule_boss_intro
+3200 SAVESTATE coop_capsule_fight
+3270 1:START
+3272 1:-
+3280 2:DOWN
+3282 2:-
+3300 SAVESTATE coop_capsule_first_menu
+3349 -

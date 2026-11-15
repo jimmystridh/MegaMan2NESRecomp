@@ -15,7 +15,7 @@ rom_crc32 = "0fcfc04d"
 [[feature]]
 id = "coop"
 name = "Co-op"
-description = "Cooperative play for two simultaneous players. Hold Select for 1.5 seconds to leave and press again to return safely. Assign each controller or keyboard in Controls."
+description = "Cooperative play for two simultaneous players. Wily 5 teleporters wait for both active players to enter the same pod. Hold Select for 1.5 seconds to leave and press again to return safely. Assign each controller or keyboard in Controls."
 group = "Gameplay"
 default_enabled = false
 requires = ["mega-man-2-usa.character.protoman/protoman"]
@@ -48,7 +48,7 @@ label = "Independent: player two"
 feature = "coop"
 id = "wait-both"
 label = "Both players must reach transitions"
-description = "Shutters stay closed until both players reach them. At vertical exits, the first player waits offscreen. When disabled, either player moves the team onward. A lone surviving player can always continue."
+description = "Shutters stay closed until both players reach them. At vertical exits, the first player waits offscreen. When disabled, either player starts these room transitions. Wily 5 teleporters always wait for both active players. A lone surviving player can always continue."
 type = "boolean"
 default = false
 

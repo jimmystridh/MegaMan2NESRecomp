@@ -415,11 +415,17 @@ static void restore_ram(const uint8_t saved[2048],int sounds) {
     }
     mm2_coop_stop_restore();
 }
+static int boss_intro(void) {
+    int ai=RAM(Z_boss_ai),boss=RAM(RAM_zcurrent_boss);
+    /* Dragon's chase remains playable; only its bar refill pauses input.
+     * Guts Tank also has a separate approach after loading its body. */
+    return ai==1 || (boss==8 && ai==4) || (boss==10 && ai==2);
+}
 int mm2_coop_menu_ready(int seat) {
     if(!s_on || seat<0 || seat>1 || !C.initialized || C.wiping || C.ai_active || C.scene_active || s_inside ||
        C.players[seat].dead || (C.transport&(1u<<seat)) ||
        mm2_scene_get()!=MM2_SCENE_STAGE || RAM(Z_scroll_dir) || (RAM(Z_time_stopper)&4) ||
-       RAM(Z_boss_ai)==1 || RAM(Z_boss_ai)==0xFF || RAM(0xBD))return 0;
+       boss_intro() || RAM(Z_boss_ai)==0xFF || RAM(0xBD))return 0;
     int status=personal(&C.players[seat],Z_status);
     return status>=3 && status<=10 && personal(&C.players[seat],A_obj_hp)>0;
 }
@@ -703,6 +709,35 @@ static int combat_call(int seat,int target,uint16_t routine,CycModRegs *r,int *c
     C.current=(uint8_t)owner;project(&C.players[owner]);mm2_slide_select_context();
     return ok;
 }
+/* Test each participating body against this exact capsule in a scratch
+ * machine. The retail collision test owns its narrow footprint and pose
+ * rules; waiting never consumes a pod or lends it another pod's selector. */
+static int capsule_pair_ready(int target,const CycModRegs *original) {
+    int owner=C.current,ready=1;
+    for(int seat=0;seat<2;seat++) {
+        Player *p=&C.players[seat];
+        if(p->dead || (C.withdrawn&(1u<<seat)))continue;
+        if(C.transport&(1u<<seat)){ready=0;break;}
+        int dx=((personal(p,A_obj_screen)<<8)|personal(p,A_obj_x))-world_x(target);
+        int dy=personal(p,A_obj_y)-RAM((uint16_t)(A_obj_y+target));
+        if(dx<=-128 || dx>=128 || dy<=-64 || dy>=64){ready=0;break;}
+        if(!cyc_mod_isolate_begin()){C.failures++;ready=0;break;}
+        C.current=(uint8_t)seat;project(p);
+        int hit=0;
+        if(dx>-128 && dx<128) {
+            POKE(0x2D,(uint8_t)(128+dx));POKE(0x2E,128);POKE(0x2F,0);
+            POKE(Z_sprite_slot,(uint8_t)target);POKE(1,0);
+            CycModRegs r=*original;
+            int ok=cyc_mod_call(CONTACT_ENEMY,&r);
+            hit=ok && RAM(0xAD)==RAM((uint16_t)(A_obj_ptr+target));
+            if(!ok)C.failures++;
+        }
+        cyc_mod_isolate_end();
+        if(!hit){ready=0;break;}
+    }
+    C.current=(uint8_t)owner;
+    return ready;
+}
 static int contact_pair(uint16_t routine) {
     if(!s_on || !C.initialized || C.wiping || s_inside || cyc_mod_isolated())return 0;
     CycModRegs original,r;cyc_mod_regs(&original);r=original;
@@ -719,6 +754,9 @@ static int contact_pair(uint16_t routine) {
     CycModRegs response_regs=original;
     capture(&C.players[owner]);s_inside=1;
     int kind=RAM((uint16_t)(A_obj_ptr+target));
+    if(target>=16 && kind>=0x7C && kind<=0x7E && !capsule_pair_ready(target,&original)) {
+        s_inside=0;POKE(1,0);cyc_mod_set_regs(&original);return 1;
+    }
     int ballistic=target>=16 && (kind==0x35 || kind==0x5A || kind==0x6E || kind==0x6F);
     for(int order=0;order<2;order++) {
         int seat=ballistic?(owner^order):order;
@@ -1004,13 +1042,21 @@ int mm2_coop_dispatch(void) {
     if (!C.initialized || C.stage!=RAM(Z_stage)) {
         initialize_players();
     }
-    if(RAM(Z_boss_ai)==1 && RAM(RAM_zcurrent_boss)<8) {
+    if(boss_intro()) {
+        /* The room upload has finished. Materialize the partner during the
+         * native intro so the first inventory open can serve both seats. */
+        C.scene_active=0;
+        for(int seat=0;seat<2;seat++)
+            if((C.transport&(1u<<seat)) && !((C.withdrawn|C.waiting)&(1u<<seat)) && C.players[seat].teleport==TELE_HIDDEN)
+                C.arrive_pending|=(uint8_t)(1u<<seat);
         /* The native intro controls the anchor and fills the boss bar.
          * Do not run the other controller independently during that phase. */
-        Player *guest=&C.players[C.anchor^1];
-        guest->previous=guest->held;
-        personal_set(guest,Z_joy_new,0);
-        return 0;
+        for(int seat=0;seat<2;seat++) {
+            Player *p=&C.players[seat];p->previous=p->held;
+            personal_set(p,Z_joy_new,0);
+        }
+        POKE(Z_joy_held,0);POKE(Z_joy_new,0);POKE(Z_joy_edge,0);
+        return 2; /* native scripted motion, without player enhancements */
     }
     follow_partner();C.follow=0;
     for(int seat=0;seat<2;seat++)if(C.waiting&(1u<<seat)) {
@@ -1127,7 +1173,7 @@ static void input(void *ctx,uint8_t b[2]) {
             C.current=(uint8_t)seat;int status=mm2_coop_read(seat,Z_status);
             int blocked=mm2_coop_menu_active() || C.scene_active || !C.initialized || C.wiping || (C.transport&(1u<<seat)) || C.players[seat].dead ||
                 status<3 || status>10 || RAM(Z_scroll_dir) || mm2_coop_stop_blocks() ||
-                RAM(Z_boss_ai)==1 || mm2_scene_get()!=MM2_SCENE_STAGE;
+                boss_intro() || mm2_scene_get()!=MM2_SCENE_STAGE;
             mm2_weapons_read_input(blocked);
         }
         C.current=(uint8_t)previous;
@@ -1306,7 +1352,7 @@ static void select_tick(void) {
     int status=personal(&C.players[C.anchor],Z_status);
     int gameplay=!mm2_coop_menu_active() && !C.scene_active && mm2_scene_get()==MM2_SCENE_STAGE && status>=2 && status<=10 &&
         !C.wiping && !(C.transport&~C.withdrawn) && !RAM(Z_scroll_dir) &&
-        !(RAM(Z_time_stopper)&4) && !RAM(0xBD) && RAM(Z_boss_ai)!=1 && !(RAM(Z_boss_ai)&0x80);
+        !(RAM(Z_time_stopper)&4) && !RAM(0xBD) && !boss_intro() && !(RAM(Z_boss_ai)&0x80);
     for(int seat=0;seat<2;seat++) {
         Player *p=&C.players[seat];int held=(p->held&BTN_SELECT)!=0,fresh=held&&!C.select_previous[seat];
         C.select_previous[seat]=(uint8_t)held;
