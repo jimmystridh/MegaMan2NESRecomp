@@ -33,6 +33,7 @@ SITES = [
     ('mm2.widescreen.oam-dma', 0xD019, 'nmi: STA OAM_DMA, the OAM page is final (latch the wide list)'),
     ('mm2.widescreen.find-objects', 0xD670, '_find_objects: spawn window computed in $08-$0B (widen it)'),
     ('mm2.coop.find-objects', 0xD658, 'co-op authored activation before the stage-bank switch'),
+    ('mm2.game.enemy-spawn', 0xD753, 'skip excluded authored enemies during native spawning'),
     ('mm2.coop.fish-palette', 0x998D, 'retain regional large-fish background palette updates'),
     ('mm2.coop.block-screen', 0xCBBD, 'appearing-block match must belong to the query world page'),
     ('mm2.coop.enemies-loop', 0x925B, 'native actor processing epoch'),

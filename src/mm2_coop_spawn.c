@@ -174,6 +174,7 @@ int mm2_coop_spawn_find(void) {
     }
     for(int kind=0;kind<2;kind++)for(int idx=0;idx<(kind?64:256);idx++) {
         int p=entry(kind,idx);if(p<0)break;
+        if(!kind && mm2_game_skip_enemy(stage,idx))continue;
         if(!contains(rect,n,p)) {S.seen[kind][idx]=0;continue;}
         if(alive[kind][idx]) {S.seen[kind][idx]=1;continue;}
         if(S.seen[kind][idx] || (kind&&!RAM(0x140+idx)))continue;

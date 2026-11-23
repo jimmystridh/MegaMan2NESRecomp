@@ -138,12 +138,24 @@ static void limit_window(int *l, int *r, int cam, int stage, int right) {
     for (int kind = 0; kind < 2; kind++) {
         if (right) {
             int idx = RAM(kind ? RAM_zright_items_index : RAM_zright_enemies_index), p;
-            while ((p = entry_pos(stage, kind, idx)) >= 0 && p <= cam + 255) { n0++; idx++; }
-            while ((p = entry_pos(stage, kind, idx)) >= 0 && p <= *r && n_extra < 300) { extra[n_extra++] = p; idx++; }
+            while ((p = entry_pos(stage, kind, idx)) >= 0 && p <= cam + 255) {
+                if (kind || !mm2_game_skip_enemy(stage, idx)) n0++;
+                idx++;
+            }
+            while ((p = entry_pos(stage, kind, idx)) >= 0 && p <= *r && n_extra < 300) {
+                if (kind || !mm2_game_skip_enemy(stage, idx)) extra[n_extra++] = p;
+                idx++;
+            }
         } else {
             int idx = RAM(kind ? RAM_zleft_items_index : RAM_zleft_enemies_index) - 1, p;
-            while ((p = entry_pos(stage, kind, idx)) >= 0 && p >= cam) { n0++; idx--; }
-            while ((p = entry_pos(stage, kind, idx)) >= 0 && p >= *l && n_extra < 300) { extra[n_extra++] = -p; idx--; }
+            while ((p = entry_pos(stage, kind, idx)) >= 0 && p >= cam) {
+                if (kind || !mm2_game_skip_enemy(stage, idx)) n0++;
+                idx--;
+            }
+            while ((p = entry_pos(stage, kind, idx)) >= 0 && p >= *l && n_extra < 300) {
+                if (kind || !mm2_game_skip_enemy(stage, idx)) extra[n_extra++] = -p;
+                idx--;
+            }
         }
     }
     int budget = free - SLOT_RESERVE - n0;
@@ -185,6 +197,13 @@ static int slot_full_hook(uint16_t addr) {
 }
 static int coop_find_objects_hook(uint16_t addr) {
     (void)addr;return mm2_coop_spawn_find();
+}
+
+static int generate_enemy_hook(uint16_t addr) {
+    (void)addr;
+    CycModRegs regs;
+    cyc_mod_regs(&regs);
+    return mm2_game_skip_enemy(RAM(RAM_zcurrent_stage), regs.y);
 }
 
 /* ---- objects beyond the 4:3 picture ----
@@ -715,7 +734,8 @@ int mm2_game_json(char *buf, int cap) {
 
 void mm2_game_register(void) {
     mm2_coop_spawn_register();
-    if (!nes_mod_register_function_entry_plugin("mm2.coop.find-objects", 0xD658, coop_find_objects_hook) ||
+    if (!nes_mod_register_function_entry_plugin("mm2.game.enemy-spawn", 0xD753, generate_enemy_hook) ||
+        !nes_mod_register_function_entry_plugin("mm2.coop.find-objects", 0xD658, coop_find_objects_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.find-objects", 0xD670, find_objects_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.init-checkpoint", 0xC4CD, init_checkpoint_hook) ||
         !nes_mod_register_function_entry_plugin("mm2.widescreen.enemy-dispatch-a", 0x9296, enemy_dispatch_hook) ||
@@ -742,4 +762,5 @@ void mm2_game_register(void) {
         !nes_mod_register_savestate_hook("mm2.widescreen.game", game_save, game_load) ||
         !nes_mod_register_savestate_validator("mm2.widescreen.game", game_accept))
         fprintf(stderr, "[Widescreen] Failed to register the game hooks\n");
+    nes_mod_set_function_hook_enabled("mm2.game.enemy-spawn", 1);
 }

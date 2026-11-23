@@ -81,6 +81,12 @@ length = 8
 crc32 = 0x0665389B
 
 [[mod_function_hook]]
+id = "mm2.game.enemy-spawn"   # skip excluded authored enemies during native spawning
+addr = 0xD753
+length = 8
+crc32 = 0x8C3B41E1
+
+[[mod_function_hook]]
 id = "mm2.coop.enemies-loop"   # establish native actor processing epoch
 addr = 0x925B
 length = 8

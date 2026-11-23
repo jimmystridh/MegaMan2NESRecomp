@@ -53,6 +53,10 @@ static inline uint8_t RAM(uint16_t a) { return mm2_ram[a & 0x7FF]; }
 static inline void    POKE(uint16_t a, uint8_t v) { cyc_mod_poke(a, v); }
 #endif
 static inline int     camera16(void) { return RAM(RAM_zscreen_id) << 8 | RAM(RAM_zscreen_xcoord); }
+/* These two Metal Man Springer placements sit inside the shutter approach floor. */
+static inline bool mm2_game_skip_enemy(int stage, int index) {
+    return stage == 6 && (index == 20 || index == 21);
+}
 /* Alien's stars use screen-local X; its lab replaces the stage nametables
  * and increments the camera page without moving those objects. */
 static inline int mm2_native_arena(void) {
