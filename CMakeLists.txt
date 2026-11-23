@@ -9,6 +9,7 @@ set(NESRECOMP_ROOT "${CMAKE_SOURCE_DIR}/nesrecomp" CACHE PATH "NESRecomp engine 
 # Cycle backend only (no legacy generation for this title); declared so shared
 # tooling (tools/package_cycle_windows.ps1) can verify the backend.
 set(NESRECOMP_BACKEND "cycle" CACHE STRING "CPU backend (Mega Man 2 supports cycle only)")
+set(NESRECOMP_PPU_IMPL "HLE" CACHE STRING "Cycle PPU implementation (HLE or LLE)")
 if(NOT NESRECOMP_BACKEND STREQUAL "cycle")
     message(FATAL_ERROR "Mega Man 2 supports only NESRECOMP_BACKEND=cycle")
 endif()

@@ -39,7 +39,6 @@ SITES = [
     ('mm2.coop.world-clean', 0x9220, 'native transition cleanup also clears overflow children'),
     ('mm2.coop.world-allocate', 0xDA43, 'preserve anonymous Copipi when the native pool fills'),
     ('mm2.coop.world-count', 0x96CF, 'count overflow Copipi in native generator limits'),
-    ('mm2.game.metal-springer-floor', 0xB01B, 'correct the last two Metal Man Springer placements before movement'),
     ('mm2.widescreen.init-checkpoint', 0xC4CD, '_init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)'),
     # a hook runs BEFORE its instruction: these two are the LDY/LDA after `STA $2F`, so $2E/$2F are final
     ('mm2.widescreen.enemy-a', 0x9283, '_run_enemies_ai: after STA $2F, slot X is about to dispatch ($2E/$2F computed from the camera)'),

@@ -105,12 +105,6 @@ length = 8
 crc32 = 0x8175244B
 
 [[mod_function_hook]]
-id = "mm2.game.metal-springer-floor"   # correct the last two Metal Man Springer placements before movement
-addr = 0xB01B
-length = 8
-crc32 = 0x443D656A
-
-[[mod_function_hook]]
 id = "mm2.widescreen.init-checkpoint"   # _init_checkpoint: a stage start or respawn redraws the screens (forget the remembered terrain)
 addr = 0xC4CD
 length = 8
