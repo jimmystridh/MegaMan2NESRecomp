@@ -74,16 +74,18 @@ static int entry(int kind,int idx) {
     int x=mm2_world_bank_byte(stage,(unsigned short)(base+(kind?0x40:0x100)+idx));
     return sc==255?-1:(sc<<8)|x;
 }
-unsigned mm2_coop_spawn_targets(int slot) {
-    if(slot<16 || slot>=32)return 3;
-    int type=RAM(RAM_aobject_pointer+slot);
-    int marker=type==0x37?0x39:type==0x47?0x4A:-1;
-    if(marker<0)return 3;
-    int idx=RAM(0x100+slot-16),stage=mm2_coop_world_stage();
-    if(idx==255)return 3;
+static unsigned generator_targets(int type,int idx) {
+    int marker;
+    switch(type) {
+        case 0x1E: marker=0x20; break; /* Kukku */
+        case 0x37: marker=0x39; break; /* Pipi */
+        case 0x47: marker=0x4A; break; /* Mole */
+        default: return 3;
+    }
+    int stage=mm2_coop_world_stage();
     int left=-1,right=65536;
-    /* Pipi and Mole generators follow their target. Their removal markers,
-     * rather than that moving position, delimit which cameras can own them. */
+    /* These generators follow their target. Their removal markers delimit
+     * which cameras can own them, even after they move away from their entry. */
     for(int i=idx-1;i>=0;i--)
         if(mm2_world_bank_byte(stage,(uint16_t)(0xB900+i))==marker){left=entry(0,i);break;}
     for(int i=idx+1;i<256;i++) {
@@ -99,6 +101,12 @@ unsigned mm2_coop_spawn_targets(int slot) {
         if(x>left && x+255<right)mask|=1u<<seat;
     }
     return mask;
+}
+unsigned mm2_coop_spawn_targets(int slot) {
+    if(slot<16 || slot>=32)return 3;
+    int idx=RAM(0x100+slot-16);
+    if(idx==255)return 3;
+    return generator_targets(RAM(RAM_aobject_pointer+slot),idx);
 }
 static void retire(int slot) {
     int j=slot-16,enemy=RAM(0x100+j),item=RAM(0x130+j);
@@ -169,6 +177,10 @@ int mm2_coop_spawn_find(void) {
         if(!contains(rect,n,p)) {S.seen[kind][idx]=0;continue;}
         if(alive[kind][idx]) {S.seen[kind][idx]=1;continue;}
         if(S.seen[kind][idx] || (kind&&!RAM(0x140+idx)))continue;
+        /* A rooster generator can create a child on its first turn. Leave
+         * its entry pending until a player is past the approach marker. */
+        if(!kind && mm2_world_bank_byte(stage,(uint16_t)(0xB900+idx))==0x1E &&
+           !generator_targets(0x1E,idx))continue;
         /* A full pool never consumes an authored record. Retry while visible;
          * qualification must establish whether capacity needs expanding. */
         if(!free) {S.deferred++;continue;}
