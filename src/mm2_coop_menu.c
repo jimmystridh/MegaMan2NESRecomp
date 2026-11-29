@@ -82,11 +82,11 @@ static void capture_menu(void) {
                 for(int i=5;i<=7;i++)M.palette[seat][i]=0x0F;
             /* The retail panel is fifteen 32x32 blocks at x128,y32. Its
              * row-major tile/attribute tables remain in the original ROM. */
-            int pal=mm2_world_prg_byte(13,(uint16_t)(0x961E+stage))&3;
+            int pal=mm2_world_prg_byte(13,(uint16_t)(0x961E + stage))&3;
             for(int block=0;block<15;block++) {
                 int index=mm2_world_prg_byte(13,(uint16_t)(0x9570+block));
                 for(int y=0;y<32;y++)for(int x=0;x<32;x++) {
-                    int tile=mm2_world_prg_byte(13,(uint16_t)(0x958E+index*16+(y/8)*4+x/8));
+                    int tile=mm2_world_prg_byte(13,(uint16_t)(0x958E + index*16+(y/8)*4+x/8));
                     int a=bg+tile*16+(y&7),bit=7-(x&7);
                     uint8_t lo=a>=0x1000?cyc_render_chr((uint16_t)a):mm2_tp_native_byte((uint16_t)a);
                     uint8_t hi=a>=0x1000?cyc_render_chr((uint16_t)(a+8)):mm2_tp_native_byte((uint16_t)(a+8));

@@ -72,6 +72,8 @@ extern int          g_mm2_flicker_free;   /* No sprite flicker: draw every part 
                                              the widescreen draws its sprites the same way when it is on. */
 void mm2_noflicker_set(int enabled);   /* the feature's switch (mods/noflicker_plugin.c, --no-flicker) */
 int  mm2_ws_composing(void);           /* the compositor is on: the widescreen or No sprite flicker */
+void mm2_ws_set_mod_enabled(int enabled);
+void mm2_ws_configure(const char *aspect, const char *spawns, const char *hud);
 extern Mm2SpawnMode g_mm2_spawns;
 
 /* ---- stage data and the visible window (mm2_ws_world.c) ---- */

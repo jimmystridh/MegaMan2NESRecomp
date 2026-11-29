@@ -224,6 +224,7 @@ static void toggles_apply(void);
 #ifdef MM2_HAS_WIDESCREEN
 void mm2_ws_set_mod_enabled(int enabled);
 void mm2_noflicker_set(int enabled);
+void mm2_sprites_pose(int *emit, int *total, int *mism);
 #endif
 static void x_frame_end(void *ctx) {
     (void)ctx;
