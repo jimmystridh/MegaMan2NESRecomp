@@ -6,12 +6,6 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
 set(NESRECOMP_ROOT "${CMAKE_SOURCE_DIR}/nesrecomp" CACHE PATH "NESRecomp engine checkout")
-# Cycle backend only (no legacy generation for this title); declared so shared
-# tooling (tools/package_cycle_windows.ps1) can verify the backend.
-set(NESRECOMP_BACKEND "cycle" CACHE STRING "CPU backend (Mega Man 2 supports cycle only)")
-if(NOT NESRECOMP_BACKEND STREQUAL "cycle")
-    message(FATAL_ERROR "Mega Man 2 supports only NESRECOMP_BACKEND=cycle")
-endif()
 set(NESRECOMP_ROM "" CACHE FILEPATH "Original North American Mega Man 2 ROM")
 if(NOT NESRECOMP_ROM AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Mega Man 2 (USA).nes")
     set(NESRECOMP_ROM "${CMAKE_CURRENT_SOURCE_DIR}/Mega Man 2 (USA).nes" CACHE FILEPATH "Original Mega Man 2 ROM" FORCE)
