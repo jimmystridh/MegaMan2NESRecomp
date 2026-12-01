@@ -10,6 +10,7 @@
 #include "cyc_video.h"
 #include "cyc_session.h"
 #include "mod_runtime.h"
+#include "cyc_widescreen.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -31,11 +32,9 @@ void mm2_net_note_option(const char *name) {
 #include "cyc_net.h"
 #include "nes_netplay.h"
 #include "nes_netplay_identity.h"
+#include "nes_netplay_seat.h"
 #ifdef CYC_WITH_RECOMP_UI
 #include "recomp_launcher.h"
-#endif
-#ifndef MM2_NETPLAY_QUALIFIED
-#define MM2_NETPLAY_QUALIFIED 0
 #endif
 typedef struct {
     int coop,independent,roster,proto,shield,damage,recoil,shots;
@@ -71,36 +70,16 @@ static Settings offer(void) {
     if(!(s_cli&4)){c.slide=selected("mega-man-2-usa.backport.mm4","slide");c.charge=selected("mega-man-2-usa.backport.mm4","charge");}
     if(!(s_cli&8))c.weapons=selected("mega-man-2-usa.enhancement.weapons","weapons");
     if(!(s_cli&16)) {
-        c.wide=selected("mega-man-2-usa.enhancement.widescreen","widescreen");
-        c.spawns=option_is("mega-man-2-usa.enhancement.widescreen","widescreen","spawns","classic","widened")?MM2_SPAWN_CLASSIC:MM2_SPAWN_WIDENED;
-        c.hud=!option_is("mega-man-2-usa.enhancement.widescreen","widescreen","hud","center","edges");
+        c.wide=selected(CYC_WIDESCREEN_PACKAGE,"widescreen");
+        c.spawns=option_is(CYC_WIDESCREEN_PACKAGE,"widescreen","spawns","classic","widened")?MM2_SPAWN_CLASSIC:MM2_SPAWN_WIDENED;
+        c.hud=!option_is(CYC_WIDESCREEN_PACKAGE,"widescreen","hud","center","edges");
         c.flicker=selected("mega-man-2-usa.enhancement.noflicker","noflicker");
     }
     if(!(s_cli&32))c.lines=selected("mega-man-2-usa.enhancement.slowdown","slowdown")?262:0;
     return c;
 }
-static int catalog_supported(void) {
-    if(!cyc_session_mods_enabled())return 1;
-#ifdef CYC_WITH_RECOMP_UI
-    const RecompLauncherCModProvider *p=nes_mod_runtime_launcher_provider_c();
-    if(!p||!p->feature_count||!p->feature_get)return 0;
-    static const char *known[][2]={
-        {"mega-man-2-usa.coop","coop"},{"mega-man-2-usa.character.protoman","protoman"},{"mega-man-2-usa.backport.mm4","slide"},{"mega-man-2-usa.backport.mm4","charge"},
-        {"mega-man-2-usa.enhancement.weapons","weapons"},{"mega-man-2-usa.enhancement.widescreen","widescreen"},
-        {"mega-man-2-usa.enhancement.noflicker","noflicker"},{"mega-man-2-usa.enhancement.slowdown","slowdown"},{"nesrecomp.developer.replay","replay-capture"}};
-    for(int i=0;i<p->feature_count(p->ctx);i++) {
-        RecompLauncherCModFeature f;if(!p->feature_get(p->ctx,i,&f))return 0;if(!f.enabled)continue;
-        int found=0;for(unsigned j=0;j<sizeof known/sizeof *known;j++)if(!strcmp(f.package_id,known[j][0])&&!strcmp(f.id,known[j][1]))found=1;
-        if(!found){fprintf(stderr,"[netplay] unqualified selected feature: %s/%s\n",f.package_id,f.id);return 0;}
-    }
-    return 1;
-#else
-    return 0;
-#endif
-}
 static int sources(Settings c) {
     char why[160];uint8_t hash[32];
-    if(!catalog_supported())return 0;
     if((c.slide||c.charge)&&!g_mm4.prg) {
         const char *donor=nes_mod_netplay_external_rom_path("mega-man-2-usa.backport.mm4",c.slide?"slide":"charge","mm4-usa");
         if(!mm4_donor_load(donor,why,sizeof why)) {
@@ -123,7 +102,7 @@ static void apply(Settings c) {
     mm2_proto_set(c.proto,c.shield);
     mm2_bp_set_feature(0,c.slide);mm2_bp_set_feature(1,c.charge);mm2_weapons_set(c.weapons);
     char aspect[32];const char *local_aspect=NULL;
-    if(cyc_session_mods_enabled() && !(s_cli&16) && nes_mod_option_value("mega-man-2-usa.enhancement.widescreen","widescreen","aspect",aspect,sizeof aspect))local_aspect=aspect;
+    if(cyc_session_mods_enabled() && !(s_cli&16) && nes_mod_option_value(CYC_WIDESCREEN_PACKAGE,"widescreen","aspect",aspect,sizeof aspect))local_aspect=aspect;
     mm2_ws_set_mod_enabled(c.wide);mm2_ws_configure(local_aspect,c.spawns==MM2_SPAWN_CLASSIC?"classic":"widened",c.hud?"edges":"center");
     mm2_noflicker_set(c.flicker);mm2_slowdown_set((unsigned)c.lines);
     int view=mm2_coop_view_mode();
@@ -145,27 +124,18 @@ static int settings_apply(const char *value) {
        c.wait_both<0||c.wait_both>1||c.separate_etanks<0||c.separate_etanks>1||c.damage!=1+c.shield||c.recoil!=1||c.shots!=3-c.shield||c.slide<0||c.slide>1||c.charge<0||c.charge>1||c.weapons<0||c.weapons>1||
        c.wide<0||c.wide>1||(c.spawns!=MM2_SPAWN_CLASSIC&&c.spawns!=MM2_SPAWN_WIDENED)||c.flicker<0||c.flicker>1||c.hud<0||c.hud>1||c.lines<0||c.lines>262||
        (c.coop&&!c.proto)||(c.independent&&c.coop&&s_width!=256)||!sources(c))return 0;
-    if(!c.coop){fprintf(stderr,"[netplay] enable two-player co-op before opening an MM2 room\n");return 0;}
+    /* Co-op is what makes the game two-player: the engine's seat point seats
+     * both players and picks this peer's binding row (nes_netplay_seat.h). */
+    if(!c.coop||!nes_netplay_seat_point_enter(COOP,"coop",2))return 0;
     if(!s_saved){s_offline=current();s_saved=1;}
-    if(!getenv("NES_NET_INPUT_PLAYER")) {
-        char input[16]="seat";if(cyc_session_mods_enabled())nes_mod_option_value(COOP,"coop","online-input",input,sizeof input);
-        nes_netplay_set_input_player(!strcmp(input,"device1")?0:!strcmp(input,"device2")?1:nes_netplay_local_slot());
-    }
     mm2_proto_start_as(1); /* Solo starting choice is not an online simulation input. */
-    apply(c);s_sealed=1;nes_netplay_require_capabilities(c.coop);nes_netplay_require_player_count(2);
-#if MM2_NETPLAY_QUALIFIED
-    nes_mod_set_local_only("MM2 unqualified simulation profile",0);
-    static const char *names[]={"Two-player development","Proto Man","Mega Man 4 slide","Mega Man 4 charged buster","Quick weapon switching","Mega Man 2 slowdown reduction"};
-    for(unsigned i=0;i<sizeof names/sizeof *names;i++)nes_mod_set_local_only(names[i],0);
-#else
-    nes_mod_set_local_only("MM2 unqualified simulation profile",c.coop||c.proto||c.slide||c.charge||c.weapons||c.wide||c.flicker||c.lines);
-#endif
+    apply(c);s_sealed=1;
     if(cyc_extra_scanlines()!=(unsigned)c.lines)return 0;
     return 1;
 }
 static void settings_restore(void) {
     s_sealed=0;if(s_saved){apply(s_offline);s_saved=0;}
-    nes_netplay_require_capabilities(0);nes_netplay_require_player_count(0);nes_netplay_set_input_player(-1);nes_mod_set_local_only("MM2 unqualified simulation profile",0);s_cli=0;
+    nes_netplay_seat_point_leave();s_cli=0;
 }
 static int timing_get(char *out,int cap){return snprintf(out,cap,"%d:%u",(int)cyc_region(),cyc_extra_scanlines());}
 static int timing_offer(char *out,int cap){Settings c=offer();return snprintf(out,cap,"%d:%d",(int)cyc_region(),c.lines);}
@@ -180,29 +150,13 @@ static int width_offer(char *out,int cap) {
 static int width_apply(const char *v) {
     char *end;long w=strtol(v,&end,10);if(end==v||*end||w<256||w>CYC_VIDEO_MAX_WIDTH||(w&1))return 0;s_width=(int)w;return 1;
 }
-static void hex(const uint8_t d[32],char out[65]) {for(int i=0;i<32;i++)snprintf(out+i*2,3,"%02x",d[i]);}
-static int sheet_describe(Settings c,char *out,int cap) {
-    uint8_t d[32];if(!c.proto)return snprintf(out,cap,"-");
-    if(!sources(c)||!mm2_proto_source_hash(d))return snprintf(out,cap,"unavailable");
-    char h[65];hex(d,h);return snprintf(out,cap,"%s",h);
-}
-static int donor_describe(Settings c,char *out,int cap) {
-    if(!c.slide&&!c.charge)return snprintf(out,cap,"-");
-    if(!sources(c))return snprintf(out,cap,"unavailable");
-    uint8_t d[32];char h[65];nes_sha256(g_mm4.prg,MM4_PAYLOAD_SIZE,d);hex(d,h);return snprintf(out,cap,"%s",h);
-}
-static int sheet_get(char *out,int cap){return sheet_describe(current(),out,cap);}
-static int donor_get(char *out,int cap){return donor_describe(current(),out,cap);}
-static int sheet_offer(char *out,int cap){return sheet_describe(s_offer,out,cap);}
-static int donor_offer(char *out,int cap){return donor_describe(s_offer,out,cap);}
-static int sheet_apply(const char *v){char actual[96];sheet_get(actual,sizeof actual);return !strcmp(v,actual);}
-static int donor_apply(const char *v){char actual[96];donor_get(actual,sizeof actual);return !strcmp(v,actual);}
+/* The Proto Man sheet and the Mega Man 4 donor need no keys of their own: the
+ * engine's "mods" key covers the packages' content, and a donor image is
+ * accepted only when it matches the manifest's normalized SHA-1. */
 NES_MOD_CONSTRUCTOR(register_mm2_net_profile) {
     nes_runner_register_session_keys();
     nes_netplay_session_register("timing",timing_get,timing_apply,NULL);nes_netplay_session_set_offer("timing",timing_offer);
     nes_netplay_session_register("vw",width_get,width_apply,NULL);nes_netplay_session_set_offer("vw",width_offer);
     nes_netplay_session_register("mm2",settings_get,settings_apply,settings_restore);nes_netplay_session_set_offer("mm2",settings_offer);
-    nes_netplay_session_register("sheet",sheet_get,sheet_apply,NULL);nes_netplay_session_set_offer("sheet",sheet_offer);
-    nes_netplay_session_register("donor",donor_get,donor_apply,NULL);nes_netplay_session_set_offer("donor",donor_offer);
 }
 #endif

@@ -6,12 +6,6 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
 set(NESRECOMP_ROOT "${CMAKE_SOURCE_DIR}/nesrecomp" CACHE PATH "NESRecomp engine checkout")
-# Cycle backend only (no legacy generation for this title); declared so shared
-# tooling (tools/package_cycle_windows.ps1) can verify the backend.
-set(NESRECOMP_BACKEND "cycle" CACHE STRING "CPU backend (Mega Man 2 supports cycle only)")
-if(NOT NESRECOMP_BACKEND STREQUAL "cycle")
-    message(FATAL_ERROR "Mega Man 2 supports only NESRECOMP_BACKEND=cycle")
-endif()
 set(NESRECOMP_ROM "" CACHE FILEPATH "Original North American Mega Man 2 ROM")
 if(NOT NESRECOMP_ROM AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Mega Man 2 (USA).nes")
     set(NESRECOMP_ROM "${CMAKE_CURRENT_SOURCE_DIR}/Mega Man 2 (USA).nes" CACHE FILEPATH "Original Mega Man 2 ROM" FORCE)
@@ -93,7 +87,7 @@ nesrecomp_add_cycle_game(MegaMan2Recomp
     PLAYERS 2
     REGION "${megaman2_region}"
     BOXART "${CMAKE_CURRENT_SOURCE_DIR}/boxart.tga"
-    MODS GAME_ID "mega-man-2-${megaman2_variant}"
+    WIDESCREEN WIDESCREEN_OPTIONS "${CMAKE_CURRENT_SOURCE_DIR}/mods/widescreen_options.toml"
     HOST_EXTRAS ${MM2_HOST_EXTRAS})
 target_compile_definitions(MegaMan2Recomp PRIVATE MM2_HAS_WIDESCREEN=1)
 target_include_directories(MegaMan2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_BINARY_DIR}" "${NESRECOMP_ROOT}/runner/src")
@@ -105,14 +99,8 @@ add_custom_command(TARGET MegaMan2Recomp POST_BUILD
         "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded" "$<TARGET_FILE_DIR:MegaMan2Recomp>/mods"
     COMMENT "Staging the preloaded mod packages")
 
-option(MM2_ENABLE_NETPLAY "Build the shared rollback netplay and lobby" ON)
-option(MM2_NETPLAY_QUALIFIED "Enable the qualified MM2 simulation profile" ON)
-if(MM2_ENABLE_NETPLAY OR NESRECOMP_ENABLE_NET)
-    nesrecomp_enable_recomp_net(MegaMan2Recomp)
-    if(MM2_NETPLAY_QUALIFIED)
-        target_compile_definitions(MegaMan2Recomp PRIVATE MM2_NETPLAY_QUALIFIED=1)
-    endif()
-endif()
+# Online co-op: this title opts in to the engine's netplay.
+nesrecomp_enable_recomp_net(MegaMan2Recomp)
 
 # Disposable rollback fixtures never enter a production build.
 option(MM2_NETPLAY_TEST_BOOT "Allow exact current-build preadmission QA fixtures" OFF)

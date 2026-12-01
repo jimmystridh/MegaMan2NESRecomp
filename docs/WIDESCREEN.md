@@ -1,15 +1,18 @@
-# Adaptive widescreen (experimental)
+# Widescreen
 
-Enable **Adaptive Widescreen (Experimental)** in the launcher's **Mods** screen
-or the in-game menu's **Mods** section. It is off by default; with it off the
-program runs exactly as without it (identical per-frame machine hashes), and the
-ROM image is never changed.
+**Widescreen** is the engine's Widescreen mod (nesrecomp `cyc_widescreen.h`,
+package `nesrecomp.widescreen`) on the launcher's **Mods** screen and the in-game
+menu's **Mods** section. It is on by default; turning it off is the original
+4:3 picture, with the program running exactly as without it (identical
+per-frame machine hashes), and the ROM image is never changed. Mega Man 2
+supplies the projection hook (`mods/widescreen_plugin.c`) and its own two
+choices (`mods/widescreen_options.toml`).
 
 Options:
 
 | Option | Values |
 | --- | --- |
-| Aspect | **Fit window** (adaptive, 16:15 .. 32:9), 16:9 (426), 21:9 (560), 32:9 (854) |
+| Aspect | **Fit to screen** (adaptive, 16:15 .. 32:9), 16:9 (426), 21:9 (560), 32:9 (854) |
 | Enemies and items | **Spawn across the wide view** (default) / **4:3 spawns** (original activation timing) |
 | Health bars | **Screen edge** (default) / beside the playfield |
 

@@ -30,7 +30,6 @@ void mm2_weapons_set(int enabled) {
     if(mm2_net_locked())return;
     s_on = enabled != 0;
     W.pending = W.previous = 0;
-    nes_mod_set_local_only("Quick weapon switching", s_on);
     mm2_bp_refresh_hooks();
 }
 static int acquired(int id) {

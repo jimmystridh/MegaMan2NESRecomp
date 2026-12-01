@@ -33,13 +33,11 @@ static int load_donor(const char *feature) {
 static void activate_slide(void) {
     if (!load_donor("slide")) return;
     mm2_bp_set_feature(0, 1);
-    nes_mod_set_local_only("Mega Man 4 slide", 1);   /* host state outside the rollback machine */
 }
 
 static void activate_charge(void) {
     if (!load_donor("charge")) return;
     mm2_bp_set_feature(1, 1);
-    nes_mod_set_local_only("Mega Man 4 charged buster", 1);
 }
 
 NES_MOD_CONSTRUCTOR(register_mm2_backport_plugins) {
