@@ -92,6 +92,7 @@ nesrecomp_add_cycle_game(MegaMan2Recomp
     GAME_ID "mega-man-2-${megaman2_variant}"
     PLAYERS 2
     REGION "${megaman2_region}"
+    BOXART "${CMAKE_CURRENT_SOURCE_DIR}/boxart.tga"
     MODS GAME_ID "mega-man-2-${megaman2_variant}"
     HOST_EXTRAS ${MM2_HOST_EXTRAS})
 target_compile_definitions(MegaMan2Recomp PRIVATE MM2_HAS_WIDESCREEN=1)
