@@ -18,7 +18,6 @@ static void reset_slowdown(void) {
 
 static void activate_slowdown(void) {
     mm2_slowdown_set(MM2_SLOWDOWN_LINES);
-    nes_mod_set_local_only("Mega Man 2 slowdown reduction", 1);   /* guest timing: not negotiated for netplay */
 }
 
 NES_MOD_CONSTRUCTOR(register_mm2_slowdown_plugin) {

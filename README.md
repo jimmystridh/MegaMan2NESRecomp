@@ -5,8 +5,9 @@ Supply your own ROM: `Mega Man 2 (USA).nes`, payload CRC32 `0FCFC04D`
 (MMC1/SGROM). The ROM is never committed or bundled.
 
 ```bat
-setup.bat
-_build.cmd            rem Release build in build\ (set NESRECOMP_ROOT_OVERRIDE for an engine worktree)
+git submodule update --init --recursive
+cmake -S . -B build -G Ninja -DNESRECOMP_ROM="Mega Man 2 (USA).nes"
+cmake --build build
 build\MegaMan2Recomp.exe "Mega Man 2 (USA).nes"
 ```
 

@@ -1495,7 +1495,6 @@ static bool option(void *ctx,const char *name,const char *value) {
     }
     if(strcmp(name,"--coop"))return false;
     s_on=strcmp(value,"off") && strcmp(value,"0");
-    nes_mod_set_local_only("Two-player development",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.item-ride",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.block-screen",s_on);
     nes_mod_set_function_hook_enabled("mm2.coop.fish-palette",s_on);

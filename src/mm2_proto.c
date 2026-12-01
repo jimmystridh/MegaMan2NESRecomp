@@ -669,7 +669,6 @@ void mm2_proto_set(int enabled, int mode) {
         memset(&D,0,sizeof D);D.stage=255;
     }
     s_on = enabled && s_loaded;
-    nes_mod_set_local_only("Proto Man", s_on);
     mode=mode!=0;
     s_config.shield=(uint8_t)mode;
     s_config.damage=(uint8_t)(1+mode);

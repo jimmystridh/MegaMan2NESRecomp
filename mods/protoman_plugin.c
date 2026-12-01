@@ -17,7 +17,6 @@ static void activate(void) {
     char mode[16]="megaman";
     nes_mod_option_value(PACKAGE,"protoman","mode",mode,sizeof mode);
     mm2_proto_set(1,!strcmp(mode,"protoman"));
-    nes_mod_set_local_only("Proto Man", 1);
 }
 NES_MOD_CONSTRUCTOR(register_mm2_protoman) {
     mm2_proto_register();

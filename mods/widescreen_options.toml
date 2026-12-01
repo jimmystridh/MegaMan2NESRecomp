@@ -1,0 +1,27 @@
+# Mega Man 2's own choices on the engine Widescreen mod (nesrecomp.widescreen).
+
+[[option]]
+feature = "widescreen"
+id = "spawns"
+label = "Enemies and items"
+type = "choice"
+default = "widened"
+[[option.choice]]
+value = "widened"
+label = "Spawn across the wide view"
+[[option.choice]]
+value = "classic"
+label = "4:3 spawns (original timing)"
+
+[[option]]
+feature = "widescreen"
+id = "hud"
+label = "Health bars"
+type = "choice"
+default = "edges"
+[[option.choice]]
+value = "edges"
+label = "Screen edge"
+[[option.choice]]
+value = "center"
+label = "Beside the playfield"

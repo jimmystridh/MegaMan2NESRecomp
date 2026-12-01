@@ -36,14 +36,15 @@ The host seals the transition policy, character/stats, slide/charge, weapon swit
 simulation options, flicker removal, CPU timing and exact source hashes.
 Peers use the bundled artwork and, when backports are enabled, read their
 own selected MM4 ROM; no ROM, artwork or local path is sent.
-The room requires exactly two occupied player seats. A room with co-op off,
-unavailable sources or an unsupported active feature is refused. Online
+The room requires exactly two occupied player seats, through the engine's
+co-op seat point (nesrecomp `runner/src/netplay/nes_netplay_seat.h`). A room
+with co-op off or unavailable sources is refused; every other mod stays on
+online and is part of the session's identity (the engine's `mods` key). Online
 spectators are currently unsupported by this co-op profile; a dead player's
 view of the surviving partner is separate and remains available.
 
-The networking build option is `MM2_ENABLE_NETPLAY`. Release builds enable
-the qualified co-op profile with `MM2_NETPLAY_QUALIFIED`; disabling that
-option keeps the gameplay modifications local-only. Disposable test targets may additionally enable
+Netplay is always built for this title (it opts in to the engine's netplay);
+every gameplay mod plays online. Disposable test targets may additionally enable
 `MM2_NETPLAY_TEST_BOOT` for exact, current-build preadmission fixtures;
 production builds never read that fixture environment variable and continue
 to reject local save-state loads during an online match.
