@@ -1,6 +1,160 @@
-# Mega Man 2 (NES) — NESRecomp
+> [!NOTE]
+> A special thank you to Thomu for his extensive playtesting of the Co-op mod, and for his generous support towards the project's development.
 
-Static recompilation of *Mega Man 2* (USA) on the NESRecomp cycle backend.
+# Mega Man 2 Recompiled
+
+**Mega Man and Proto Man. Together.**
+
+Play *Mega Man 2* on PC with two-player co-op, Proto Man as a playable
+character, Mega Man 4's slide and charge shot, and widescreen. Every mod is
+optional: turn them all off and it's the game you remember.
+
+**[Download](https://github.com/mstan/MegaMan2NESRecomp/releases/latest)** · [Getting started](#getting-started) · [Features](#features)
+
+<p align="center">
+  <img src="docs/screenshots/coop.png" width="852" alt="Mega Man and Proto Man fighting through Flash Man's stage together in 16:9, each with their own health bar">
+  <br><em>Mega Man and Proto Man in Flash Man's stage, with separate health bars.</em>
+</p>
+
+## Two-player co-op with Proto Man
+
+Bring a friend through all of Dr. Wily's robots. One player is Mega Man, the
+other is Proto Man, and you're both on screen at the same time.
+
+- **Your own stuff.** Each player has their own health, weapons, weapon energy
+  and E-tanks. Lives and unlocked weapons are shared.
+- **Your view.** Play on one shared screen, or side by side in split screen.
+- **Nobody gets left behind.** Either player can lead into the next room and
+  the partner comes along. Prefer to wait for each other? Turn on **Both
+  players must reach transitions**.
+- **Drop in, drop out.** Hold Select for 1.5 seconds to step out, then press
+  it again to jump back in. A fallen player comes back at the checkpoint, and
+  the team only loses a life if both players go down.
+- **Pick your hero.** Player 1 chooses Mega Man or Proto Man; Player 2 is the other one.
+
+Plug in two controllers, or use a controller and the keyboard. Co-op also works online; see [netplay](#netplay)¹.
+
+## Switch between Mega Man and Proto Man
+
+<p align="center">
+  <img src="docs/screenshots/switch.gif" width="448" alt="Mega Man teleports out and Proto Man teleports in, then they switch back">
+</p>
+
+Playing alone? Enable **Proto Man** and press **Select** to teleport between
+Mega Man and Proto Man during a stage. Health, weapons and progress carry over.
+Choose who you start as in Proto Man's settings.
+
+By default Proto Man plays exactly like Mega Man. Choose **Proto Man mode**
+for his signature style: a shield that bounces small bullets back while he jumps,
+in exchange for taking double damage and firing two shots at a time instead of three.
+
+## Slide and charge shot from Mega Man 4
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/slide.gif" width="420" alt="Mega Man sliding back and forth along the floor">
+      <br><strong>Slide</strong><br>Down + Jump to slide under gaps and away from danger.
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/charge.gif" width="420" alt="Mega Man glowing as he charges, then firing a large charged shot">
+      <br><strong>Charge shot</strong><br>Hold Fire to charge the Mega Buster, then release.
+    </td>
+  </tr>
+</table>
+
+Two of Mega Man 4's best moves, brought back to Mega Man 2 with their
+original animations and sounds. They work for both Mega Man and Proto Man, in
+solo play and in co-op. Each can be turned on separately in **Mods**.
+
+These need your own **Mega Man 4 (USA)** ROM, which you select in the
+launcher. The graphics and sounds are read from it on your computer; nothing
+from Mega Man 4 is included in the download.
+
+## Widescreen
+
+See more of every stage. **Fit** (on by default) fills your window, or choose
+a fixed **16:9**, **21:9** or **32:9** view. Menus and cutscenes keep their
+original framing; the pause menu stays wide.
+
+<p align="center">
+  <img src="docs/screenshots/aspect-21x9.png" width="880" alt="Air Man's stage in 21:9, with Mega Man jumping over an Air Tikki and the next platforms visible far ahead">
+  <br><em>21:9</em>
+</p>
+
+<table>
+  <tr>
+    <td width="40%" align="center">
+      <img src="docs/screenshots/aspect-4x3.png" width="330" alt="The same Air Man moment at the original 4:3">
+      <br><em>Original 4:3</em>
+    </td>
+    <td width="60%" align="center">
+      <img src="docs/screenshots/aspect-16x9.png" width="540" alt="The same Air Man moment in 16:9">
+      <br><em>16:9</em>
+    </td>
+  </tr>
+</table>
+
+## Features
+
+| Feature | What it does | Default |
+|---|---|:---:|
+| **Co-op** | Two players at once as Mega Man and Proto Man, locally or online. | Off |
+| **Proto Man** | Play as Proto Man, and switch characters with Select. | Off |
+| **Slide** | Mega Man 4's slide. Needs your Mega Man 4 ROM. | Off |
+| **Charge shot** | Mega Man 4's charged Mega Buster. Needs your Mega Man 4 ROM. | Off |
+| **Widescreen** | Fit, 16:9, 21:9 or 32:9. | On (Fit) |
+| **Quick weapon switching** | L/R shoulder buttons cycle through your weapons and items. Start still opens the menu. | On |
+| **No sprite flicker** | Every enemy and shot stays visible, even when the screen is busy. | On |
+| **Reduce slowdown** | Keeps the action smooth in crowded rooms. | On |
+
+Turn features on and off in the launcher's **Mods** page. Remap controls in
+**Controls**, for controllers and keyboard.
+
+## Getting started
+
+1. [Download](https://github.com/mstan/MegaMan2NESRecomp/releases/latest) the
+   Windows ZIP and extract it.
+2. Run `MegaMan2Recomp.exe` and select your own **Mega Man 2 (USA)** ROM.
+3. Set up your controller in **Controls**.
+4. Pick your mods in **Mods**, then press **Play**.
+
+For co-op, enable **Co-op** in Mods and assign a controller to each player in
+Controls. For slide and charge shot, select your **Mega Man 4 (USA)** ROM when
+you enable them.
+
+No ROMs are included. Use an unmodified Mega Man 2 (USA) ROM.
+
+**Handy controls:** Alt+Enter toggles fullscreen. Press Escape, or both stick
+clicks on a controller, for the system menu.
+
+## Netplay
+
+¹ Co-op can also be played online from the launcher: one
+player hosts, the other joins. Both players need the same release, and the host's
+mod choices apply to both. If slide or charge shot is enabled, each player needs
+their own Mega Man 4 ROM. Each player keeps their own view and controls. See
+[co-op and netplay settings](docs/COOP-NETPLAY.md).
+
+## Credits
+
+- **Thomu**: co-op playtesting, and generous support for the project's development.
+- **Proto Man sprites**: ripped and edited by **Mister Man**, via
+  [The Spriters Resource](https://www.spriters-resource.com/wii/mm9/asset/68438/).
+  Original character graphics: Capcom.
+- **[lsmmega/mm2](https://github.com/lsmmega/mm2)**: the Mega Man 2 disassembly.
+- Built with [NESRecomp](https://github.com/mstan/nesrecomp) and
+  [recomp-ui](https://github.com/mstan/recomp-ui).
+  [R.A.I.D. community](https://discord.gg/Ad9BwSzctP).
+
+*Mega Man 2* and its characters belong to Capcom. This is an unofficial fan
+project; you supply the game.
+
+<details>
+<summary>Building from source and developer notes</summary>
+
+### Building
+
 Supply your own ROM: `Mega Man 2 (USA).nes`, payload CRC32 `0FCFC04D`
 (MMC1/SGROM). The ROM is never committed or bundled.
 
@@ -11,7 +165,18 @@ cmake --build build
 build\MegaMan2Recomp.exe "Mega Man 2 (USA).nes"
 ```
 
-## QA routes
+`tools/make_release.ps1` builds the ROM-free Windows package.
+
+### Developer options
+
+`--protoman on`, `--coop on`, `--widescreen fit|16:9|21:9|32:9|off`, and
+`--mm4-rom <MM4-ROM> --slide on --charge on`. `--present-out` captures the
+presented picture; `--screenshot` keeps the console's indexed picture for
+diagnostics. Design notes: [backports](docs/BACKPORTS.md),
+[widescreen](docs/WIDESCREEN.md), [weapons](docs/WEAPONS.md),
+[co-op](docs/COOP-PLAN.md).
+
+### QA routes
 
 `tests/routes/*.route` are headless input schedules with QA cheats
 (`runner/cyc/README.md`, "QA cheats"). `tools/qa_route.py ROUTE` runs a
@@ -25,106 +190,7 @@ from his screen (`$0440`, `home/megaman_death.asm` in the
 [lsmmega/mm2](https://github.com/lsmmega/mm2) disassembly), so a route pokes
 the screen of the wanted checkpoint and drops him into a pit (`$04A0` ≥ `$E8`).
 
-## Quick weapon switching
-
-The default-on **Quick weapon switching** mod uses controller L/R (LB/RB) to
-select the previous/next acquired weapon or item. It wraps around, skips locked
-equipment and keeps empty weapons selectable. Holding a shoulder does not repeat.
-Switching cancels the current charge and removes the previous weapon's projectiles
-and item platforms. Start still opens the original inventory.
-
-MM2's controller shortcut for the system menu is **both stick clicks together**;
-Escape still works. Remap these controls in the launcher. Existing customized
-bindings are preserved; old factory shoulder shortcuts migrate once. Keyboard
-weapon switching starts unbound. See [weapon controls](docs/WEAPONS.md).
-
-## Proto Man
-
-The opt-in **Proto Man** package includes its credited sprite sheet.
-Proto Man and co-op need no additional source files. The separate slide and
-charge mods still require your own Mega Man 4 ROM for their graphics, tables
-and sounds. **Character behavior** defaults to a reskin with Mega Man's normal
-damage, knockback and three uncharged shots. The optional **Proto Man mode**
-combines double incoming damage, an airborne front shield and two uncharged
-shots in one choice. The shared slide and charged-buster mods control
-those abilities for both characters and remain off by default. MM2's weapons, items,
-boss immunities and progression remain available. The movement and charge
-implementation reuses the MM4 backports rather than claiming frame-exact MM9
-timing. The shield reflects supported small bullets back as friendly buster
-shots, including when a special weapon is selected; bodies, large attacks
-and terrain hazards remain dangerous.
-
-Choose **Starting character** in Proto Man's settings. The default remains
-Proto Man. Press Select during solo play to teleport between Mega Man and Proto Man, preserving
-health, weapons and progression. Switching pauses player movement briefly and
-cancels a pending charge. A slide under a low ceiling must clear before switching.
-The chosen behavior follows Proto Man when switching characters. Slide and charge
-use the same feature switches for Mega Man and Proto Man.
-
-Sprite-sheet ripping and edits: **Mister Man**, via
-[The Spriters Resource](https://www.spriters-resource.com/wii/mm9/asset/68438/).
-Original character graphics: Capcom. Credits also accompany the bundled sheet
-in the character package's `assets/CREDITS.txt`.
-
-Developer overrides, after supplying the base game ROM:
-
-```text
---protoman on
-```
-
-Add `--mm4-rom <MM4-ROM> --slide on --charge on` to enable both abilities for
-either character. `--proto-sheet <PNG>` remains an optional developer override.
-
-Use `--present-out` to capture the character's full-colour presented picture.
-`--screenshot` retains the console's indexed hardware picture for diagnostics.
-Current-build save/load is supported; older snapshots may be rejected.
-
-Fresh launcher profiles enable adaptive Fit widescreen. Existing saved display
-choices are preserved. Proto Man remains disabled until explicitly selected.
-
-## Two players
-
-Split view uses two native 256×240 panels in a 512×240 picture. Individual
-player views retain a 256×240 pixel grid. The Display integer-scaling option
-scales these grids in whole steps, keeping sprite columns even during scrolling.
-
-Enemy weapon energy drops use the defeating player's palette. When Proto Man
-causes an extra life to drop, it uses his portrait.
-
-Enable the separate **Co-op** mod and choose player one's character there.
-It automatically enables **Proto Man** as a dependency; no second toggle or
-character-file prompt is required. Proto Man's starting-character option applies
-to solo play, while Co-op owns its roster, view and online controls. Existing
-settings from the former Two players option migrate to the new Co-op entry.
-The other player uses the complementary character. Assign a controller and
-keyboard, or two controllers, in Controls. Each player keeps their own HP,
-ammo, weapons, abilities and E-tanks. **Separate E-tanks** is enabled by default
-in Co-op: each pickup belongs to its collector, each player can hold four, and
-using a tank heals only its owner. Turn the option off to share one stock of
-four E-tanks. Unlocks and lives are shared.
-
-Choose a shared screen, split screen or an individual online view. Start pauses
-the common world; independent views show each player's inventory, and only the
-original pauser resumes play. Hold Select for 1.5 seconds to withdraw, then
-release and press again on safe ground to return with the same HP and equipment.
-A fallen player returns at a checkpoint with their Buster selected and their
-weapon energy retained. The survivor continues, and only a team wipe spends
-a shared life.
-
-By default, either player can trigger a room transition. The partner follows
-the native room movement and joins the leader's ladder or entry position,
-keeping their own health and equipment. Enable **Both players must reach
-transitions** in Co-op to open a shutter when both players are against it.
-On ladders, the first player stays visible at the edge and can climb back into
-the room. A player falling through a downward exit waits offscreen without
-falling farther until the transition starts. If the players request opposing
-exits, Player 1's exit wins.
-A lone surviving player can still continue.
-
-Online rooms require two occupied seats and matching builds. Backports also
-require each player's verified local MM4 source. Views and control bindings remain local. See
-[co-op settings and netplay](docs/COOP-NETPLAY.md) for configuration and
-[the implementation contract](docs/COOP-PLAN.md) for mechanics and qualification.
+</details>
 
 ## License
 
