@@ -75,19 +75,22 @@ a fixed **16:9**, **21:9** or **32:9** view. Menus and cutscenes keep their
 original framing; the pause menu stays wide.
 
 <p align="center">
-  <img src="docs/screenshots/aspect-4x3.png" width="512" alt="Air Man's stage at the original 4:3">
-  <br><em>Original 4:3</em>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/aspect-16x9.png" width="852" alt="The same Air Man moment in 16:9">
-  <br><em>16:9</em>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/aspect-21x9.png" width="880" alt="The same Air Man moment in 21:9, with the next platforms visible far ahead">
+  <img src="docs/screenshots/aspect-21x9.png" width="880" alt="Air Man's stage in 21:9, with Mega Man jumping over an Air Tikki and the next platforms visible far ahead">
   <br><em>21:9</em>
 </p>
+
+<table>
+  <tr>
+    <td width="40%" align="center">
+      <img src="docs/screenshots/aspect-4x3.png" width="330" alt="The same Air Man moment at the original 4:3">
+      <br><em>Original 4:3</em>
+    </td>
+    <td width="60%" align="center">
+      <img src="docs/screenshots/aspect-16x9.png" width="540" alt="The same Air Man moment in 16:9">
+      <br><em>16:9</em>
+    </td>
+  </tr>
+</table>
 
 ## Features
 
