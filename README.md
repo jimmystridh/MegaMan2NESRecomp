@@ -50,18 +50,15 @@ in exchange for taking double damage and firing two shots at a time instead of t
 
 ## Slide and charge shot from Mega Man 4
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/slide.gif" width="420" alt="Mega Man sliding back and forth along the floor">
-      <br><strong>Slide</strong><br>Down + Jump to slide under gaps and away from danger.
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/charge.gif" width="420" alt="Mega Man glowing as he charges, then firing a large charged shot">
-      <br><strong>Charge shot</strong><br>Hold Fire to charge the Mega Buster, then release.
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/slide.gif" width="448" alt="Mega Man sliding back and forth along the floor">
+  <br><strong>Slide</strong>: Down + Jump to slide under gaps and away from danger.
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/charge.gif" width="448" alt="Mega Man glowing as he charges, then firing a large charged shot">
+  <br><strong>Charge shot</strong>: hold Fire to charge the Mega Buster, then release.
+</p>
 
 Two of Mega Man 4's best moves, brought back to Mega Man 2 with their
 original animations and sounds. They work for both Mega Man and Proto Man, in
@@ -78,22 +75,19 @@ a fixed **16:9**, **21:9** or **32:9** view. Menus and cutscenes keep their
 original framing; the pause menu stays wide.
 
 <p align="center">
-  <img src="docs/screenshots/aspect-21x9.png" width="880" alt="Air Man's stage in 21:9, with Mega Man jumping over an Air Tikki and the next platforms visible far ahead">
-  <br><em>21:9</em>
+  <img src="docs/screenshots/aspect-4x3.png" width="512" alt="Air Man's stage at the original 4:3">
+  <br><em>Original 4:3</em>
 </p>
 
-<table>
-  <tr>
-    <td width="40%" align="center">
-      <img src="docs/screenshots/aspect-4x3.png" width="330" alt="The same Air Man moment at the original 4:3">
-      <br><em>Original 4:3</em>
-    </td>
-    <td width="60%" align="center">
-      <img src="docs/screenshots/aspect-16x9.png" width="540" alt="The same Air Man moment in 16:9">
-      <br><em>16:9</em>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/aspect-16x9.png" width="852" alt="The same Air Man moment in 16:9">
+  <br><em>16:9</em>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/aspect-21x9.png" width="880" alt="The same Air Man moment in 21:9, with the next platforms visible far ahead">
+  <br><em>21:9</em>
+</p>
 
 ## Features
 
