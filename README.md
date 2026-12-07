@@ -142,7 +142,6 @@ their own Mega Man 4 ROM. Each player keeps their own view and controls. See
 - **[lsmmega/mm2](https://github.com/lsmmega/mm2)**: the Mega Man 2 disassembly.
 - Built with [NESRecomp](https://github.com/mstan/nesrecomp) and
   [recomp-ui](https://github.com/mstan/recomp-ui).
-  [R.A.I.D. community](https://discord.gg/Ad9BwSzctP).
 
 *Mega Man 2* and its characters belong to Capcom. This is an unofficial fan
 project; you supply the game.
@@ -200,3 +199,13 @@ built with it, or their updates, features, or game content, including early acce
 Matthew Stanley has authority from the relevant copyright holders to grant
 these permissions for the project's PolyForm-covered code. Third-party
 components and code explicitly licensed under other terms retain those terms.
+
+---
+
+<p align="center">
+  <sub><b>R.A.I.D. — Retro AI Development</b> · a Discord for AI-assisted retro reverse-engineering, decomp &amp; recomp</sub>
+</p>
+
+<p align="center">
+  <a href="https://discord.gg/Ad9BwSzctP"><img src=".github/raid-discord.png" alt="Join the Retro AI Development (R.A.I.D.) Discord" width="200"></a>
+</p>
